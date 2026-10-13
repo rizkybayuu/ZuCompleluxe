@@ -1,0 +1,11 @@
+LIBRARY zumares.dll
+EXPORTS
+DecrementTrial @1
+_DoExitPopup@16 @2
+DoMessage @3
+GetLicensee @4
+GetPurchaseURL @5
+PauseTrialCountdown @6
+TrialsRemaining @7
+getTrialString @8
+isTrial @9

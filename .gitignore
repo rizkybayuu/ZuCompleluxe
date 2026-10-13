@@ -1,0 +1,24 @@
+# Logs
+*.log
+build_*.log
+
+# Temporary and backup directories
+.backup/
+.testing/
+
+# Raw intermediate decompiler dumps and local tools
+.functions/
+.tools/
+.levels_path_json/
+.userdata_json/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+thumbs.af
+*.swp
+*.bak

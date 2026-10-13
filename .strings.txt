@@ -1,0 +1,2534 @@
+004fe3a0: , 
+	
+004fe58c: sequence
+004fe598: random
+004fe5a0: userdata/user%d.dat
+004fe610: p_%s_%d_%d
+004fe620: invalid map/set<T> iterator
+004fe63c: list<T> too long
+004fe650: vector<T> too long
+004fe664: map/set<T> too long
+004fe67c: %s/%s.png
+004fe688: levels/cached_thumbnails
+004fe6ac: Last Life
+004fe6b8: Survival
+004fe6c4: PAUSED
+004fe6d4: Failed to open file
+004fe6ec:  in File '
+004fe6f8:  on Line 
+004fe704: cutout
+004fe720: image
+004fe728: dist%d
+004fe758: images/nebula1
+004fe76a: pAFile corrupt
+004fe77c: Invalid file version
+004fe794: File is corrupt
+004fe7a4: Invalid file header
+004fe7d3: >Random
+004fe7dc: IMAGE_MENU_BAR
+004fe800: spiral
+004fe808: userdata
+004fe814: CONTINUE
+004fe8ec: LeVeL %d-%d
+004fe8f8: LVL %d-%d
+004fe904: %s %d
+004fe90c: NewLevel: %d
+004fe91c: NewGame
+004fe924: ACCURACY Ball
+004fe934: BACKWARDS Ball
+004fe944: SLOWDOWN Ball
+004fe954: CHAIN BONUS x%d
+004fe964: GAP BONUS
+004fe970: DOUBLE GAP BONUS
+004fe984: TRIPLE GAP BONUS
+004fe998: COMBO x%d
+004fe9bc: BONUS +%d
+004fe9c8: LevelProgression size mismatch.
+004fe9e8: Setting not found: 
+004fe9fc: difficulty
+004fea08: settings
+004fea14: LevelProgression already defined.
+004fea3c: space
+004fea44: inversespiral
+004fea54: overunder
+004fea60: serpents
+004fea6c: tunnellevel
+004fea78: squaresville
+004fea88: coaster
+004fea90: triangle
+004fea9c: spaceinvaders
+004feaac: groovefest
+004feab8: snakepit
+004feac4: loopy
+004feacc: warshak
+004fead4: underover
+004feae0: tiltspiral
+004feaec: longrange
+004feaf8: turnaround
+004feb04: blackswirley
+004feb14: targetglyph
+004feb20: riverbed
+004feb2c: e_space
+004feb34: e_inversespiral
+004feb44: e_overunder
+004feb50: e_serpents
+004feb5c: e_tunnellevel
+004feb6c: Splam11
+004feb74: gregslagel 
+004feb80: e_squaresville
+004feb94: WildKitty
+004feba0: Cerebus
+004feba8: e_coaster
+004febb4: Mungoon
+004febbc: Illyria
+004febc4: JustAKidAtHeart
+004febd4: e_triangle
+004febe0: Hottentots
+004febf0: GrukX
+004febf8: e_spaceinvaders
+004fec10: Caliban
+004fec18: Canny
+004fec20: e_groovefest
+004fec30: Journey
+004fec38: Panther
+004fec40: Rainsford
+004fec4c: e_snakepit
+004fec58: Elias
+004fec60: TresserMckay
+004fec70: RavensTrumpet
+004fec80: e_loopy
+004fec88: Darkthought
+004fec94: Numfive
+004fec9c: Chris
+004feca4: e_warshak
+004fecb0: Cheryl
+004fecb8: FaereMoon
+004fecc4: HomerJay
+004fecd0: e_underover
+004fecdc: BlueSky
+004fecec: Baasi1
+004fecf4: e_tiltspiral
+004fed04: Emerald
+004fed0c: ClaireBear
+004fed18: Bugsymcd24
+004fed24: e_longrange
+004fed38: HRACH
+004fed40: Vexrm
+004fed48: e_turnaround
+004fed60: MrsDbolt
+004fed6c: Meatboy Dogfood
+004fed7c: e_blackswirley
+004fed8c: Syrinx
+004fed94: WendigoWolf
+004feda0: Javansdaddy
+004fedac: e_targetglyph
+004fedbc: Dachsx2
+004fedcc: Hermitcrab
+004fedd8: e_riverbed
+004fedec: Wolfpackmama
+004fedfc: Inmost Light
+004fee0c: e_claw
+004fee14: Kingdom
+004fee1c: Arkeri
+004fee24: WhatGall
+004fee30: e_spiral
+004fee3c: e_random
+004fee48: adventure
+004fee64: Jason
+004fee6c: Shawn
+004fee74: Tysen
+004fee7c: Sukhbir
+004fee8c: Tristan
+004fee94: Kathy
+004fee9c: Brenna
+004feea8: Scott
+004feeb8: Walter
+004feedc: Brian
+004feeec: Shanon
+004feefc: Alison
+004fef04: Jordin
+004fef0c: userdata/highscores.dat
+004fef24: userdata/users.dat
+004fef4c: LevelProgression not found: 
+004fef6c: pardiff
+004fef74: difficultydiff
+004fef84: progression
+004fef90: 33s?zumaback
+004fefa0: zumaslow
+004fefac: slowspeed
+004fefb8: slowfactor
+004fefc4: slowdistance
+004fefd4: danger
+004fefdc: mergespeed
+004fefe8: single
+004feff0: repeat
+004feff8: backfreq
+004ff005: ccfreq
+004ff00c: slowfreq
+004ff018: bombfreq
+004ff024: accrate
+004ff02c: skullrot
+004ff038: score
+004ff040: balls
+004ff048: colors
+004ff050: start
+004ff058: maxspeed
+004ff064: speed
+004ff06c: destroyall
+004ff078: drawtunnels
+004ff084: drawcurve
+004ff090: curvecolor
+004ff09c: Graphics not found: 
+004ff0b4: Settings not found: 
+004ff0cd: urve3
+004ff0d5: urve2
+004ff0dd: urve1
+004ff0e4: curve
+004ff0ec: powerfreq
+004ff0f8: partime
+004ff100: treasurefreq
+004ff110: huerot
+004ff118: reloaddelay
+004ff124: firespeed
+004ff138: bgcolor
+004ff140: graphics
+004ff14c: settings%d
+004ff158: dispname
+004ff16c: levels/
+004ff180: Level not found: 
+004ff194: diffi%d
+004ff19c: stage%d
+004ff1a4: StageProgression already defined.
+004ff1c8: Element Not Expected '
+004ff1e0: Invalid Section '
+004ff1f4: TreasurePoint
+004ff204: StageProgression
+004ff218: LevelProgression
+004ff22c: Cutout
+004ff234: BackgroundAlpha
+004ff244: Sprite
+004ff24c: Settings
+004ff258: Graphics
+004ff264: Level
+004ff26c: Expecting Levels tag
+004ff284: Levels
+004ff2b3: :COMPLETE
+004ff2c2:  CCONGRATULATIONS!
+004ff2e0: Excellent work, mighty frog one!  You obtained your lawful place of the stars, at the side of the ancient ruler of the Zuma.  In the future, as for me, you are known as our sibling.  I will call you brother, and we control the outer space together!  It is joyous news!  Now we are to the dance!
+004ff408: We come from the star, return to the star!  It is of you to rescue of my star.
+004ff458: The final temple of Zuma was struck!  Your extreme power is not possible to be defeated!  As for me it can taste the taste whose almost freedom is sweet sweetly.  But God of the sun can be imprisoned at only that true house.
+004ff540: As for me it is not possible to believe!  Your power namely that is large!  But there is one more temple which you do not find, that the Zuma deeply buried under the land.  It was hidden, it is the temple of secret!  You the final temple must fight in order to take the cover of position of my jail!!
+004ff670: I see what?!?  You have lived still.  Is it possible to be the one of which the ancient prophecy speaks?  It was sent in order perhaps to release me from my wicked capture person finally.  But no namely this was the story of the exactly old wive.  You want to live, now retreat!
+004ff788: Interloper of puny!  You suppose the secret of Zuma it is possible to take the knowing so easily?  No!  There is defect for your thinking!  Our cryptic hidden nature cannot be discovered so directly.  Three mystery shrines protect method!  Never you will strike past them!
+004ff89c: Ribbit!  (Werd!)
+004ff8b0: Ribbit?  (In space?)
+004ff8c8: Ribbit.  (I will fulfill the prophecy.)
+004ff8f0: Ribbit.  (I shall never give up.)
+004ff914: Ribbit.  (I beg to differ.)
+004ff930: Ribbit!
+004ff938: Ribbit?
+004ff940: Ribbit.
+004ff948: LAST LIFE!
+004ff954: %d LIVES LEFT
+004ff964: GAME OVER
+004ff970: STAGE %d
+004ff998: SUNGOD
+004ff9a0: JAGUAR
+004ff9a8: EAGLE
+004ff9b0: RABBIT
+004ff9ec: FONT_MAIN8OUTLINE
+004ffa00: FONT_MAIN8
+004ffa0c: FONT_MAIN12
+004ffa18: FONT_BROWNTITLE
+004ffa28: FONT_MONODIGIT
+004ffa38: FONT_HUGE
+004ffa44: SOUND_UFO
+004ffa50: SOUND_POP
+004ffa5c: SOUND_CHORAL1
+004ffa6c: SOUND_BUTTON2
+004ffa7c: SOUND_COMBO
+004ffa88: SOUND_BALLDESTROYED5
+004ffaa0: SOUND_BALLDESTROYED4
+004ffab8: SOUND_BALLDESTROYED3
+004ffad0: SOUND_BALLDESTROYED2
+004ffae8: SOUND_BALLDESTROYED1
+004ffb00: SOUND_BONUS_EXPLOSION
+004ffb18: SOUND_TEMPLE_COMPLETE
+004ffb30: SOUND_STAGE_COMPLETE
+004ffb48: SOUND_GAME_OVER
+004ffb58: SOUND_LOST_LIFE
+004ffb68: SOUND_BAR_FULL
+004ffb78: SOUND_LEVEL_UP
+004ffb88: SOUND_GAME_START
+004ffb9c: SOUND_TRAIL_LIGHT_END
+004ffbb4: SOUND_TRAIL_LIGHT
+004ffbc8: SOUND_ACCURACY_BALL
+004ffbdc: SOUND_BACKWARDS_BALL
+004ffbf4: SOUND_SLOWDOWN_BALL
+004ffc08: SOUND_EXTRA_LIFE
+004ffc1c: SOUND_ROLLING
+004ffc2c: SOUND_GAP_BONUS
+004ffc3c: SOUND_CHAIN_BONUS
+004ffc50: SOUND_JEWEL_HIT
+004ffc60: SOUND_JEWEL_DISAPPEAR
+004ffc78: SOUND_JEWEL_APPEAR
+004ffc8c: SOUND_FROGLAND
+004ffc9c: SOUND_EARTHQUAKE
+004ffcb0: SOUND_EXPLODE
+004ffcc0: SOUND_WARNING
+004ffcd0: SOUND_BALLFIRE
+004ffce0: SOUND_BALLCLICK2
+004ffcf4: SOUND_BALLCLICK1
+004ffd08: IMAGE_FROG_LIVES
+004ffd1c: IMAGE_ZUMA_BAR_DONE
+004ffd30: IMAGE_ZUMA_BAR
+004ffd40: IMAGE_MENU_BUTTON
+004ffd54: IMAGE_RIGHT_MOUSE
+004ffd68: IMAGE_COIN
+004ffd74: IMAGE_HOLE_COVER
+004ffd88: IMAGE_HOLE
+004ffd94: IMAGE_GOD_HEAD
+004ffda4: IMAGE_UPDATE_BAR
+004ffdb8: IMAGE_SLIDER_THUMB
+004ffdcc: IMAGE_SLIDER_TRACK
+004ffde0: IMAGE_DIALOG_CHECKBOXLINE
+004ffdfc: IMAGE_DIALOG_CHECKBOXCAP
+004ffe18: IMAGE_DIALOG_CHECKBOX
+004ffe30: IMAGE_EYE_BLINK
+004ffe40: IMAGE_SHOOTER_TONGUE
+004ffe58: IMAGE_SHOOTER_TOP
+004ffe6c: IMAGE_SHOOTER_BOTTOM
+004ffe84: IMAGE_SPARKLE
+004ffe94: IMAGE_SLOW_LIGHT
+004ffea8: IMAGE_ACCURACY_LIGHT
+004ffec0: IMAGE_BACKWARDS_LIGHT
+004ffed8: IMAGE_WHITE_LIGHT
+004ffeec: IMAGE_PURPLE_LIGHT
+004fff00: IMAGE_GREEN_LIGHT
+004fff14: IMAGE_RED_LIGHT
+004fff24: IMAGE_YELLOW_LIGHT
+004fff38: IMAGE_BLUE_LIGHT
+004fff4c: IMAGE_WHITE_BOMB
+004fff60: IMAGE_PURPLE_BOMB
+004fff74: IMAGE_GREEN_BOMB
+004fff88: IMAGE_RED_BOMB
+004fff98: IMAGE_YELLOW_BOMB
+004fffac: IMAGE_BLUE_BOMB
+004fffbc: IMAGE_EXPLOSION
+004fffcc: IMAGE_GRAY_EXPLOSION
+004fffe4: IMAGE_WHITE_SLOW
+004ffff8: IMAGE_PURPLE_SLOW
+0050000c: IMAGE_GREEN_SLOW
+00500020: IMAGE_RED_SLOW
+00500030: IMAGE_YELLOW_SLOW
+00500044: IMAGE_BLUE_SLOW
+00500054: IMAGE_WHITE_BACKWARDS
+0050006c: IMAGE_PURPLE_BACKWARDS
+00500084: IMAGE_GREEN_BACKWARDS
+0050009c: IMAGE_RED_BACKWARDS
+005000b0: IMAGE_YELLOW_BACKWARDS
+005000c8: IMAGE_BLUE_BACKWARDS
+005000e0: IMAGE_WHITE_ACCURACY
+005000f8: IMAGE_PURPLE_ACCURACY
+00500110: IMAGE_GREEN_ACCURACY
+00500128: IMAGE_RED_ACCURACY
+0050013c: IMAGE_YELLOW_ACCURACY
+00500154: IMAGE_BLUE_ACCURACY
+00500168: IMAGE_BALL_SHADOW
+0050017c: IMAGE_BALL_ALPHA
+00500190: IMAGE_NEXT_BALL
+005001a0: IMAGE_WHITE_BALL
+005001b4: IMAGE_PURPLE_BALL
+005001c8: IMAGE_GREEN_BALL
+005001dc: IMAGE_RED_BALL
+005001ec: IMAGE_YELLOW_BALL
+00500200: IMAGE_BLUE_BALL
+00500210: IMAGE_SUNGLOW
+00500220: IMAGE_GAUNTSURVIVALBUTTON
+0050023c: IMAGE_GAUNTPRACTICEBUTTON
+00500258: IMAGE_GAUNTHIGHSCORE
+00500270: IMAGE_GAUNTTITLE
+00500284: IMAGE_GAUNTSUNGEM
+00500298: IMAGE_GAUNTJAGUARGEM
+005002b0: IMAGE_GAUNTEAGLEGEM
+005002c4: IMAGE_GAUNTPLAYBUTTON
+005002dc: IMAGE_GAUNTNEXTBUTTON
+005002f4: IMAGE_GAUNTMAINMENUBUTTON
+00500310: IMAGE_GAUNTBACKBUTTON
+00500328: IMAGE_GAUNTDOOR4
+0050033c: IMAGE_GAUNTDOOR3
+00500350: IMAGE_GAUNTDOOR2
+00500364: IMAGE_GAUNTDOOR1
+00500378: IMAGE_GAUNTSKY
+00500388: IMAGE_GAUNTSCREEN
+0050039c: IMAGE_ADVHIGHSCORE
+005003b0: IMAGE_ADVTITLE
+005003c0: IMAGE_ADVSTAGE
+005003d0: IMAGE_ADVPLAYBUTTON
+005003e4: IMAGE_ADVMAINMENUBUTTON
+005003fc: IMAGE_ADVDOOR4C
+0050040c: IMAGE_ADVDOOR4B
+0050041c: IMAGE_ADVDOOR4A
+0050042c: IMAGE_ADVDOOR3C
+0050043c: IMAGE_ADVDOOR3B
+0050044c: IMAGE_ADVDOOR3A
+0050045c: IMAGE_ADVDOOR2C
+0050046c: IMAGE_ADVDOOR2B
+0050047c: IMAGE_ADVDOOR2A
+0050048c: IMAGE_ADVDOOR1C
+0050049c: IMAGE_ADVDOOR1B
+005004ac: IMAGE_ADVDOOR1A
+005004bc: IMAGE_ADVTEMPLE3V
+005004d0: IMAGE_ADVTEMPLE2V
+005004e4: IMAGE_ADVTEMPLE4
+005004f8: IMAGE_ADVTEMPLE3
+0050050c: IMAGE_ADVTEMPLE2
+00500520: IMAGE_ADVTEMPLE1
+00500534: IMAGE_ADVMIDDLE
+00500544: IMAGE_ADVBACK
+00500554: IMAGE_ADVSKY
+00500564: IMAGE_MM_HAT
+00500574: IMAGE_MM_SKY
+00500584: IMAGE_MM_SUN
+00500594: IMAGE_MM_EYEMASK
+005005a8: IMAGE_MM_EYERIGHT
+005005bc: IMAGE_MM_EYELEFT
+005005d0: IMAGE_MM_QUIT
+005005e0: IMAGE_MM_OPTIONS
+005005f4: IMAGE_MM_MOREGAMES
+00500608: IMAGE_MM_ARCADE
+00500618: IMAGE_MM_GAUNTLET
+0050062c: IMAGE_MM_BACK
+0050063c: IMAGE_HELP_BACK
+0050064c: IMAGE_HELP_FRONT
+00500660: IMAGE_MOREGAMES_BUTTON
+00500678: IMAGE_MOREGAMES_SCREEN
+00500690: SOUND_BUTTON1
+005006a0: FONT_PLAIN
+005006ac: FONT_TITLE
+005006b8: IMAGE_DIALOG_BACK
+005006cc: IMAGE_DIALOG_BUTTON
+005006e0: FONT_FLOAT
+005006ec: FONT_MAIN10OUTLINE3
+00500700: FONT_MAIN10OUTLINE2
+00500714: FONT_MAIN10OUTLINE
+00500728: FONT_DIALOG
+00500734: FONT_MAIN10
+00500740: IMAGE_CURSOR_TEXT
+00500754: IMAGE_CURSOR_DRAGGING
+0050076c: IMAGE_CURSOR_HAND
+00500780: IMAGE_CURSOR_POINTER
+00500798: IMAGE_LOADERBAR
+005007a8: IMAGE_LOADING_SCREEN
+005007c4: %2d:%02d:%02d
+005007d4: %d:%02d
+005007dc: userdata/%s%d.sav
+005007f8: Register
+00500804: MoreGames
+00500810: MainMenu
+0050081c: LoadingThread
+00500834: HelpScreen
+00500840: GauntletScreen
+00500850: AdventureScreen
+00500944: images/happyending
+00500958: Whatever
+00500964: Tristan Monnastes
+00500978: Juho Uuraslahti
+00500988: Dave Haas
+00500994: Alison Kruse
+005009a4: Josh Langley
+005009b4: Ian Greenhoe
+005009c4: Kathy Bacon
+005009d0: Architekt
+005009dc: Nick Newhard
+005009ec: John Raptis
+005009f8: Tysen "Black Ops" Henderson
+00500a14: Sukhbir Sidhu
+00500a24: Shanon Lyon
+00500a30: John Vechey
+00500a3c: Jordin Baugh
+00500a4c: Special Thanks To
+00500a60: Don Walters
+00500a6c: Biz Dev
+00500a74: Brian Fiete
+00500a80: PopCap Framework
+00500a94: Chad Zoellner
+00500aa4: Brenna Flood
+00500ab4: Shawn Conard
+00500ac4: Eric Harman
+00500ad4: Ben Lyon
+00500ae0: Level Design
+00500af0: Phillipe Charon
+00500b00: Music
+00500b08: Stephane Brault
+00500b18: Sound FX
+00500b24: Walter "Straitjacket" Wilson
+00500b48: Brian "Ace" Rothstein
+00500b60: Programming
+00500b6c: Jason Kapalka
+00500b7c: Game Design
+00500b88: CREDITS
+00500c4f: ?(If this is not you, click here.)
+00500d3c: Welcome to Zuma!
+00500d58: Welcome to Zuma,
+00500d6f: >MoreGamesLink
+00500d80: images/mmufo
+00500e98: CLICK HERE TO GET REGISTRATION CODE
+00500ebc: Cancel
+00500ec4: Register Zuma
+00500ed4: You must obtain a registration code online and enter it below.
+00500f14: YOUR REGISTRATION CODE
+00500f2c: YOUR NAME
+005019e4: Click on a doorway to select a different stage.
+00501a14: Uncover the secret temples of Zuma!
+00501a38: YOU ENTER THE RUINS ONE LAST TIME...
+00501a60: THE FINAL SECRET OF ZUMA BECKONS...
+00501a84: A RUINED TEMPLE RISES FROM THE EARTH.
+00501aac: THE LAST STAGE (?)
+00501ac0: CAN YOU FULFILL THE PROPHECY?
+00501ae0: ANOTHER LOST TEMPLE...
+00501af8: DO YOU DARE ENTER THE LAST CHAMBER?
+00501b1c: THE GOLDEN SECRETS OF ZUMA AWAIT YOU.
+00501b44: YOU HAVE UNCOVERED A HIDDEN DOOR!
+00501b68: WILL YOU DESCEND TO THE THIRD LEVEL?
+00501b90: THE 2ND LEVEL OF THE TEMPLE AWAITS.
+00501bb4: DO YOU DARE ENTER THE ANCIENT RUINS?
+00501bdc: SECRET SHRINE OF ZUMA
+00501bf4: POPO POYOLLI
+00501c04: QUETZAL QUATL
+00501c14: TEMPLE OF ZUKULKAN
+00501c28: (Create a New User)
+00501c3c: Delete
+00501c44: Rename
+00501c4c: Who are you?
+00501c5c: NEW USER
+00501c68: RENAME USER
+00501c74: Please enter your name.
+00501c8d: LICK!
+00501c98: The gem in the back of the frog shows the color of the next ball.
+00501ce0: Shoot balls by clicking on screen where you want the ball to go.
+00501d24: Like colored balls attract and can create chain reactions!
+00501d60: Clear balls by getting three or more of the same color in a row.
+00501da4: Right mouse button will swap the balls.
+00501dcc: Shoot coins for extra points!
+00501dec: Don't let the balls reach the skull!
+00501e18: Don't show this screen at startup.
+00501e3c: YOU HAVE %d FREE PLAYS REMAINING!
+00501e60: YOU HAVE 1 FREE PLAY REMAINING!
+00501e80: YOU HAVE %d MINUTES LEFT IN THIS TRIAL!
+00501ea8: YOU HAVE 1 MINUTE LEFT IN THIS TRIAL!
+00501ed0: Click Here To Register!
+00501ee8: Click Here To Play!
+00501fc4: IMAGE_LOADERBARBW
+00501fd8: THANKS FOR REGISTERING!
+00501ff0: Back to Main Menu
+00502004: Back To Main Menu
+00502018: Check For Updates
+00502034: OPTIONS
+0050204c: Back To Game
+0050205c:     3-D Hardware Acceleration          
+00502084: Custom Cursors
+00502094: Fullscreen
+005020a0: Sound Effects
+005020b0: Music Volume
+005020c0: No Windowed Mode
+005020d8: Windowed mode is only available if your desktop is running in either 16 bit or 32 bit color mode, which it is not.
+0050214c: Warning
+00502158: Your video card may not fully support this feature.
+If you experience slower performance, please disable Hardware Acceleration.
+005021d8: Not Supported
+005021e8: Hardware Acceleration cannot be enabled on this computer.
+Your video card does not meet the minimum requirements for this game.
+00502268: HOW LONG CAN YOU SURVIVE AN ENDLESS STREAM OF ZUMAIC INSANITY?
+005022a8: PLAY THROUGH ALL THE LEVELS YOU HAVE UNLOCKED IN ADVENTURE MODE IN RANDOM ORDER!
+005022fc: PLAY A RANDOM LEVEL THAT YOU HAVE UNLOCKED IN ADVENTURE MODE.
+0050233c: YOU MUST FIRST UNLOCK THIS LEVEL IN ADVENTURE MODE.
+00502370: PRACTICE A SINGLE BOARD UNTIL MASTERED.  CAN YOU BECOME A SUN GOD?
+005023b4: Practice
+005023c0: levels/perm_thumbnails/
+005023d8: levels/cached_thumbnails/
+005023f4: Best Time 
+00502400: Press the 's' key to toggle star scrolling.
+0050242c: WINNING TOTALS
+00502440: Good luck is often with the man who doesn't include it in his plans.
+00502488: A good plan today is better than a perfect plan tomorrow.
+005024c8: Honest criticism is hard to take, particularly from a relative, a friend, an acquaintance, or a stranger.
+00502538: The fact that no one understands you doesn't make you an artist.
+00502580: Good timber does not grow with ease. The stronger the wind the stronger the trees.
+005025d8: It is always wise to look ahead but difficult to look farther than you can see.
+00502628: There is only one corner of the universe you can be certain of improving and that is your own self.
+00502690: Once you can accept the universe as matter expanding into nothing that is something, wearing stripes with plaid comes easy.
+0050270c: Press 't' to show the amount of time left to get an Ace time.
+0050274c: Press space bar to pause the game.
+00502770: Shoot balls through two or more gaps to score a double gap bonus!
+005027b4: Get an extra frog every 50,000 points!
+005027dc: Finish a level quickly and you can get bonus points!
+00502818: Get a coin for a big point boost to finish the level more quickly!
+0050285c: Close gaps by placing balls of the same color on either side.
+005028a0: Create combos of 2 or more explosions to score big points and push the curve backwards!
+005028f8: Shoot balls through a gap to score a gap bonus!  The smaller the gap, the larger the bonus!
+00502958: Click the right mouse button to swap the current ball with the next ball.
+005029a8: Score points to fill the orange gauge.  The more points, the faster the gauge fills.
+00502a00: Fill the orange gauge to complete a level. No new balls will enter the screen.
+00502a50: STATS
+00502a5c: NO TIME BONUS
+00502a6c: ACE TIME
+00502a78: YOUR TIME
+00502a84: POINTS
+00502a8c: MAX COMBO
+00502a98: MAX CHAIN
+00502aac: COINS
+00502ab4: COMBOS
+00502abc: TOTAL TIME
+00502ac8: EXTRA LIFE BONUS
+00502ae0: LoCKED
+00502c7c: PopCap\Zuma
+00502c90: Zuma Deluxe 
+00502da0: music/zuma.mo3
+00502db0: Outline3
+00502dbc: Outline2
+00502dc8: Outline
+00502dd0: Shadow1
+00502dd8: No levels defined in levels.xml
+00502df8: levels/levels.xml
+00502e0c: CurUser
+00502e14: MaxTime
+00502e1c: MaxPlays
+00502e28: MaxExecutions
+00502e38: Open Browser
+00502e48: .  For your convenience, this URL has already been copied to your clipboard.
+00502e98: Please open the following URL in your browser 
+00502ec8: Opening Browser
+00502ed8: Get Ready!
+00502ee8: Updates
+00502ef0: Do you want to check for updates to Zuma?  New versions may offer new features and bug fixes.  This requires an active Internet connection.
+00502f7c: &referid=
+00502f88: &ver=
+00502f90: http://www.popcap.com/win32updatecheck2.php?prod=
+00502fc4: Name Conflict
+00502fd8: The name you entered is already being used.  Please enter a unique player name.
+00503028: Enter Your Name
+00503038: Enter your name to create a new user profile for storing high score data and games in progress.
+00503098: This will permanently remove '%s' from the player roster!
+005030d4: Are You Sure?
+005030e4: New Game
+005030f0: Continue
+00503100: Your game was saved when you quit.  If you do not continue now, the game will be lost.
+
+Do you want to continue your last game?
+
+
+00503188: CONTINUE?
+00503194: %s (%s)
+Score: %d
+
+005031ac: Enter Next Temple
+005031c0: You are now going to enter the next temple.
+Get Ready!
+005031f8: Invalid Code
+00503208: The license code you entered is not valid for that name.
+
+Make sure the name and registration number are entered correctly.
+00503284: Already Registered
+00503298: You have already registered Zuma.
+005032bd: uit Zuma?
+005032c8: Are you sure you want to
+quit the game?
+005032f0: Leave
+005032f8: Leave Game?
+00503308: Your game session will be saved upon leaving.  Do you want to continue?
+00503358: PLEASE REGISTER!
+00503370: Your trial version of Zuma has expired!
+
+You must register your copy
+to continue playing.
+0050344c: radeon
+00503454: nvidia
+00503610: bad cast
+00503674: FailureReason
+00503684: DisplayGUID
+00503690: RecVidMemory
+005036a0: MinVidMemory
+005036b0: Version
+0050372c: false
+00503734: 0123456789abcdefABCDEF
+00503750: RESULT_UNKNOWN
+00503760: RESULT_INVALID_COLORDEPTH
+0050377c: RESULT_DISPCHANGE_FAIL
+00503794: RESULT_EXCLUSIVE_FAIL
+005037ac: RESULT_SURFACE_FAIL
+005037c0: RESULT_DD_CREATE_FAIL
+005037d8: RESULT_FAIL
+005037e4: RESULT_OK
+005037f0: %s: %s
+005037f8: Redraw FullScreen Blt
+00503810: Redraw FullScreen Flip
+00503828: Redraw Windowed
+0050383c: CreateDevice IID_IDirect3DHALDevice
+00503860: QueryInterface IID_IDirect3D7
+00503880: Query DrawSurface
+00503894: SetTexture NULL
+005038a4: Texture Unlock
+005038b4: Lock Texture
+005038c4: SetTextureStageState Point
+005038e0: SetTextureStageState LINEAR
+005038fc: DrawPrimitive (Tri)
+00503910: SetTexture gTexture
+00503924: DrawPrimitive (Line)
+0050393c: DrawPrimitive (Rect)
+00503954: DXError - 
+00503960: Invalid Color Depth
+00503974: Can't test 24-bit mode.
+0050398c: CopyPrimary Lock
+00503a58: Undefined Layer
+00503a70: DrawPrimitive
+00503a80: SetTexture theTexture
+00503a9b: <CreateSurface (TextureSurfacd2)
+00503abc: CreateSurface (TextureSurface1)
+00503adc: A4R4G4B4 and A8R8G8B8 texture formats not supported.
+00503b14: A8R8G8B8 texture format not supported.
+00503b3c: EnumTextureFormats
+00503b50: CreateDevice
+00503b60: CreateSurface (Primary)
+00503b78: SetCooperativeLevel
+00503b8c: Unsupported video card.
+00503ba4: Low video memory.
+00503bb8: Not enough video memory.
+00503bd4: GetAvailableVidMem
+00503be8: GetDeviceIdentifier
+00503bfc: No DirectDrawCreateEx
+00503c14: DirectDrawCreateEx
+00503c28: \Test3D
+00503c30: SOFTWARE\
+00503c3c: Alpha blend Not Supported
+00503c58: Alpha blend test not uniform.
+00503c78: D3DRENDERSTATE_CULLMODE, D3DCULL_NONE
+00503ca0: D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA
+00503cd0: D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA
+00503cfc: D3DRENDERSTATE_ALPHABLENDENABLE, TRUE
+00503d24: Clear
+00503d2c: Additive blend not supported.
+00503d4c: Additive blend test not uniform.
+00503d70: D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE
+00503d98: D3DRENDERSTATE_SRCBLEND, D3DBLEND_ONE
+00503dc0: AlphaAdd blend not supported.
+00503de0: AlphaAdd blend test not uniform.
+00503e04: AlphaModulated blend not supported.
+00503e28: AlphaModulated blend test not uniform.
+00503e50: D3DTSS_ALPHAOP, D3DTOP_MODULATE
+00503e70: Clip problem detected.
+00503efc: 3D init error: 
+00503f0c: CreateSurface NewCursorArea
+00503f28: CreateSurface OldCursorArea
+00503f44: CreateClipper FullScreen
+00503f60: CreateSurface FullScreen DrawSurface
+00503f88: GetAttachedSurface
+00503f9c: CreateSurface FullScreen Primary
+00503fc0: SetDisplayMode FullScreen
+00503fdc: SetCooperativeLevel FullScreen
+00503ffc: CreateClipper Windowed
+00504014: CreateSurface Windowed DrawSurface
+00504038: CreateSurface Windowed Primary
+00504058: DirectDrawCreate
+0050406c: QueryrInterface IID_IDirectDraw
+00504090: Unable to Dereference "
+005040a8: Unterminated List
+005040bc: Unterminated Double Quotes
+005040d8: Unexpected List Start
+005040f0: Unexpected List End
+00504104: Unterminated Single Quotes
+00504120: Missing Command
+00504130: Unknown Command
+00504140: List Size Mismatch
+00504154: Invalid Number of Parameters
+00504174: LayerSetCharOrders
+00504188: LayerSetBaseOrder
+0050419c: LayerSetKerningPairs
+005041b4: LayerSetCharOffsets
+005041c8: Layer image not set
+005041dc: Image rectangle out of bounds
+005041fc: LayerSetImageMap
+00504210: LayerSetSpacing
+00504220: LayerSetCharWidths
+00504234: LayerSetOffset
+00504244: LayerSetLineSpacingOffset
+00504260: LayerSetAscentPadding
+00504278: LayerSetAscent
+00504288: LayerSetColorAdd
+005042a6: o@LayerSetColorMult
+005042bc: LayerSetDrawMode
+005042d0: Failed to Load Image
+005042e8: LayerSetImage
+005042f8: LayerSetPointSize
+0050430c: LayerPointRange
+0050431c: LayerExcludeTags
+00504330: LayerRequireTags
+00504344: CreateLayerFrom
+00504354: Layer Already Exists
+0050436c: CreateLayer
+00504378: Invalid Paramater Type
+00504390: SetCharMap
+0050439c: SetDefaultPointSize
+005043b0: CreateHorzSpanRectList
+005043c8: Define
+005043d0: Line %d:
+
+
+005043e4: Font Descriptor Error in 
+00504408: DYN00000PACPOPPOPCAPPACPOPPOPCAPBUILDINFOMARKERPACPOPPOPCAPPACPOPPOPCAPXXXXXXXXX00000101Thu Dec 04 17:05:02 2003
+00504479: UILDINFOMARKERPACPOPPOPCAPPACPOPPOPCAPXXXXXXXXX49931927
+00504598: Resource Loading Time: %d
+
+005045ec: FATAL ERROR
+005045fc: %s (%02d:%02d:%02d)
+00504610: Tahoma
+00504618: Marker List
+00504634: Avg FPS       = %d
+
+0050464c: Screen Blt    = %d
+
+00504664: Draw Time     = %d
+
+0050467c: Draw Count    = %d
+
+00504694: Update Count  = %d
+
+005046ac: Sleep Count   = %d
+
+005046c4: Count         = %d
+
+005046dc: Seconds       = %g
+
+00504751: 2BF94023BBA6D040C8B81D9
+00504774: \StringFileInfo\040904E4\ProductVersion
+0050479c: \StringFileInfo\040904B0\ProductVersion
+005047c4: VerQueryValueA
+005047d4: GetFileVersionInfoA
+005047e8: GetFileVersionInfoSizeA
+00504808: RegCode
+00504810: RegName
+00504818: WaitForVSync
+00504828: InProgress
+00504834: LastVerCheckQueryTime
+0050484c: TimesExecuted
+0050485c: TimesPlayed
+00504868: ITSuccess
+00504874: CustomCursors
+00504884: ScreenMode
+00504890: Muted
+00504898: SfxVolume
+005048ae: Y@MusicVolume
+005048c0: popcinfo.dat
+005048d0: Variation
+005048dc: DownloadId
+005048e8: DontUpdate
+005048f4: RegisterLink
+00504904: http://www.popcap.com/register.php?theGame=
+00504930: ReferId
+00504938: RegistryKey
+00504944: Primary ThreadId: 
+00504958: Fullscreen: 
+00504968: Times Played: 
+00504978: Time Loaded: 
+00504990: ReferId: 
+0050499c: Build Date: 
+005049ac: Build Num: 
+005049b8: Version: 
+005049c4: Product: 
+005049d4: %02d:%02d:%02d
+005049e4: FPS: %d
+005049f9: 99BC76AB7B2578738E606F7
+00504a1c: Signature check failed on '
+00504a38: Unable to open properties file: 
+00504a5c: properties\resources.xml
+00504a78: Invalid Command Line Param: 
+00504a98: -crash
+00504aa0: Version Info
+00504ab0: -version
+00504abc: -demofile
+00504ac8: -record
+00504ad0: -play
+00504ad8: Failed to initialize DirectDraw: 
+00504b04: Please set your desktop color depth to 16 bit.
+00504b3c: MainWindow
+00504b57: ?DESTROYED HWND: %d
+
+00504b80: This demo file appears to be for '
+00504ba4: Invalid demo file.
+00504bb8: Demo file not found: 
+00504bd0: temp\tpl%04d.html
+00504bf4: temp\tpl*.html
+00504c08: This application requires DirectX to run.  You can get DirectX at http://www.microsoft.com/directx
+00504c6c: You need DirectX
+00504c80: InvisWindow
+00504c8c: IDI_MAIN_ICON
+00504c9c: Title
+00504ca4: DefaultWindowed
+00504cb4: ProdName
+00504cc0: NoReg
+00504cc8: properties\partner.xml
+00504ce0: Mutex
+00504ce8: Notify
+00504cf0: BuildDate: %s
+
+00504d00: BuildNum: %d
+
+00504d10: Product: %s
+
+00504d20: </TABLE></CENTER></BODY></HTML>
+00504d40: <TD>&nbsp;</TD>
+00504d50: <TD>Totals</TD>
+00504d61: dump\
+00504d68: </TR>
+00504d70: RLAdditive<BR>%s
+00504d84: RLAlpha<BR>%s
+00504d94: NativeAlpha<BR>%s
+00504da8: HasTrans
+00504db4: HasAlpha
+00504dc0: Forced
+00504dc8: Volatile
+00504dd4: Texture<BR>%s
+00504de4: DDSurface<BR>%s
+00504df4: Palletized<BR>%s
+00504e10: &nbsp;
+00504e18: mBits<BR>%s
+00504e24: <TD ALIGN=RIGHT>
+00504e38: </TD>
+00504e40: %d x %d<BR>%s bytes
+00504e54: <TD><A HREF=
+00504e64: ><IMG SRC=
+00504e70:  WIDTH=
+00504e78:  HEIGHT=
+00504e84: ></A></TD>
+00504e98: thumb%04d.jpg
+00504ea8: img%04d.png
+00504eb4: <TABLE BORDER=1 CELLSPACING=0 CELLPADDING=4>
+00504ee4: Total Image Allocation: 
+00504f00:  bytes<BR>
+00504f0c: <HTML><BODY BGCOLOR=EEEEFF><CENTER><FONT SIZE=+2><B>
+00504f44: </B></FONT><BR>
+00504f54: _dump\imagelist.html
+00504f74: Memory Usage
+00504f84: Palette8: %d - %s KB
+
+00504f9c: R5G6B5: %d - %s KB
+
+00504fb4: A4R4G4B4: %d - %s KB
+
+00504fcc: A8R8G8B8: %d - %s KB
+
+00504fe4: Texture Memory: %s KB
+
+00504ffc: Video Memory: %s/%s KB
+
+
+00505018: 3D-Mode %s (3D is %s on this system)
+
+
+0050504c: Unsupported
+00505058: Supported
+00505064: Recommended
+00505070: Perf Results
+00505080: Perf Monitoring: ON
+00505094: Perf Monitoring
+005050a4: Mode Switch
+005050b0: 3D-Mode: %s
+005050c4: register.tpl
+005050d4: Stats
+005050e8: TimedOut
+00505100: Hardware Acceleration was switched on during this session.
+If this resulted in slower performance, it should be switched off.
+Would you like to keep Hardware Acceleration switched on?
+005051bc: PopCap Hardware Acceleration Confirmation
+005052e8: popcap.dmo
+005052f4: NEW_VERSION_BODY
+00505308: There is an update available for this product.  Would you like to visit the web site to download it?
+00505370: NEW_VERSION_TITLE
+00505384: New Version
+00505390: UP_TO_DATE_BODY
+005053a0: There are no updates available for this product at this time.
+005053e0: UP_TO_DATE_TITLE
+005053f4: Up to Date
+00505400: UPDATE_CHECK_BODY
+00505418: Contacting PopCap.com to determine if there are any updates available for this product ...
+00505474: UPDATE_CHECK_TITLE
+00505488: Update Check
+00505498: DIALOG_BUTTON_CANCEL
+005054b0: CANCEL
+005054b8: DIALOG_BUTTON_OK
+005054cc: ingame
+005054d5: exyApp
+005054dc: Product
+005054e4: user32.dll
+005054f0: GetLastInputInfo
+00505504: dsound.dll
+00505510: ddraw.dll
+0050551c: version.dll
+00505bc8: SansSerif
+00506088: .-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+005060cc: Ctrl+C Exit
+005060d8: Stack Overflow
+005060e8: Privileged Instruction
+00506100: Integer Overflow
+00506114: Integer Divide by Zero
+0050612c: Float Underflow
+0050613c: Float Stack Check
+00506150: Float Overflow
+00506160: Float Invalid Operation
+00506178: Float Inexact Result
+00506190: Divide by Zero
+005061a0: Float Denormal Operand
+005061b8: Array Bounds Exceeded
+005061d0: Invalid Disposition
+005061e4: Noncontinuable Exception
+00506200: Illegal Instruction
+00506214: No Memory
+00506220: In Page Error
+00506230: Access Violation
+00506244: Data Type Misalignment
+0050625c: Guard Page Violation
+00506274: Pending
+0050627c: Timeout
+00506284: User APC
+00506290: Abandoned Wait 0
+005062a4: Wait 0
+005062ac: Single step
+005062b8: Breakpoint
+005062c4: Segment Notification
+005062dc: SymGetSymFromAddr
+005062f0: SymGetModuleBase
+00506304: SymFunctionTableAccess
+0050631c: StackWalk
+00506328: UnDecorateSymbolName
+00506340: SymCleanup
+0050634c: SymSetOptions
+0050635c: SymInitialize
+0050636c: IMAGEHLP.DLL
+00506390: This product is intended only for authorized members of
+the PopCap Beta program.  Any unauthorized distribution
+should be reported to beta@popcap.com.
+00506428: Password
+00506434: Email Address
+0050644c: Software\PopCap\Beta
+0050646c: file://
+005064c0: %s (%d calls, %%%.2f time): %.2f (%.2f avg)
+
+005064f0: Total Time: %.2f
+
+00506504: 0123456789ABCDEF
+00506538: Unable to open file 
+00506554: DSound Ver: 
+00506564: DDraw Ver: 
+00506570: Build 
+00506578: %d.%d
+00506588: Windows Ver: 
+0050659d: ttp://
+005065a4: DSERR_UNINITIALIZED
+005065b8: DSERR_PRIOLEVELNEEDED
+005065d0: DSERR_OTHERAPPHASPRIO
+005065e8: DSERR_NODRIVER
+005065f8: DSERR_INVALIDCALL
+0050660c: DSERR_CONTROLUNAVAIL
+00506624: DSERR_BUFFERLOST
+00506638: DSERR_BADFORMAT
+00506648: DSERR_ALREADYINITIALIZED
+00506664: DSERR_ALLOCATED
+00506674: D3DERR_UNSUPPORTEDTEXTUREFILTER
+00506694: D3DERR_UNSUPPORTEDFACTORVALUE
+005066b4: D3DERR_TOOMANYPRIMITIVES
+005066d0: D3DERR_TOOMANYOPERATIONS
+005066ec: D3DERR_NOTINBEGINSTATEBLOCK
+00506708: D3DERR_INVALIDSTATEBLOCK
+00506724: D3DERR_INVALIDMATRIX
+0050673c: D3DERR_INBEGINSTATEBLOCK
+00506758: D3DERR_CONFLICTINGRENDERSTATE
+00506778: D3DERR_CONFLICTINGTEXTUREPALETTE
+0050679c: D3DERR_CONFLICTINGTEXTUREFILTER
+005067bc: D3DERR_UNSUPPORTEDALPHAARG
+005067d8: D3DERR_ZBUFFER_NOTPRESENT
+005067f4: D3DERR_WRONGTEXTUREFORMAT
+00506810: D3DERR_VERTEXBUFFERUNLOCKFAILED
+00506830: D3DERR_VERTEXBUFFEROPTIMIZED
+00506850: D3DERR_VERTEXBUFFERLOCKED
+0050686c: D3DERR_VBUF_CREATE_FAILED
+00506888: D3DERR_UNSUPPORTEDCOLOROPERATION
+005068ac: D3DERR_UNSUPPORTEDCOLORARG
+005068c8: D3DERR_UNSUPPORTEDALPHAOPERATION
+005068ec: D3DERR_STENCILBUFFER_NOTPRESENT
+0050690c: D3DERR_COLORKEYATTACHED
+00506924: D3DERR_INVALIDVERTEXFORMAT
+00506940: D3DERR_NOCURRENTVIEWPORT
+0050695c: D3DERR_VIEWPORTDATANOTSET
+00506978: D3DERR_VIEWPORTHASNODEVICE
+00506994: D3DERR_NOVIEWPORTS
+005069a8: D3DERR_SCENE_NOT_IN_SCENE
+005069c4: D3DERR_SCENE_END_FAILED
+005069dc: D3DERR_SCENE_BEGIN_FAILED
+005069f8: D3DERR_NOTINBEGIN
+00506a0c: D3DERR_INBEGIN
+00506a1c: D3DERR_SCENE_IN_SCENE
+00506a34: D3DERR_ZBUFF_NEEDS_VIDEOMEMORY
+00506a54: D3DERR_ZBUFF_NEEDS_SYSTEMMEMORY
+00506a74: D3DERR_TEXTURE_UNLOCK_FAILED
+00506a94: D3DERR_TEXTURE_SWAP_FAILED
+00506ab0: D3DERR_TEXTURE_NOT_LOCKED
+00506acc: D3DERR_TEXTURE_NO_SUPPORT
+00506ae8: D3DERR_TEXTURE_LOCKED
+00506b00: D3DERR_TEXTURE_LOCK_FAILED
+00506b1c: D3DERR_TEXTURE_LOAD_FAILED
+00506b38: D3DERR_TEXTURE_GETSURF_FAILED
+00506b58: D3DERR_TEXTURE_DESTROY_FAILED
+00506b78: D3DERR_TEXTURE_CREATE_FAILED
+00506b98: D3DERR_TEXTURE_BADSIZE
+00506bb0: D3DERR_SURFACENOTINVIDMEM
+00506bcc: D3DERR_SETVIEWPORTDATA_FAILED
+00506bec: D3DERR_MATRIX_SETDATA_FAILED
+00506c0c: D3DERR_MATRIX_GETDATA_FAILED
+00506c2c: D3DERR_MATRIX_DESTROY_FAILED
+00506c4c: D3DERR_MATRIX_CREATE_FAILED
+00506c68: D3DERR_MATERIAL_SETDATA_FAILED
+00506c88: D3DERR_MATERIAL_GETDATA_FAILED
+00506ca8: D3DERR_MATERIAL_DESTROY_FAILED
+00506cc8: D3DERR_MATERIAL_CREATE_FAILED
+00506ce8: D3DERR_LIGHTNOTINTHISVIEWPORT
+00506d08: D3DERR_LIGHTHASVIEWPORT
+00506d20: D3DERR_LIGHT_SET_FAILED
+00506d38: D3DERR_INVALIDVERTEXTYPE
+00506d54: D3DERR_INVALIDRAMPTEXTURE
+00506d70: D3DERR_INVALIDPRIMITIVETYPE
+00506d8c: D3DERR_INVALIDPALETTE
+00506da4: D3DERR_INVALIDCURRENTVIEWPORT
+00506dc4: D3DERR_INVALID_DEVICE
+00506ddc: D3DERR_INITFAILED
+00506df0: D3DERR_DEVICEAGGREGATED
+00506e08: D3DERR_BADMINORVERSION
+00506e20: D3DERR_BADMAJORVERSION
+00506e38: DDERR_VIDEONOTACTIVE
+00506e50: DDERR_NOTPAGELOCKED
+00506e64: DDERR_NONONLOCALVIDMEM
+00506e7c: DDERR_MOREDATA
+00506e8c: DDERR_EXPIRED
+00506e9c: DDERR_DEVICEDOESNTOWNSURFACE
+00506ebc: DDERR_CANTPAGEUNLOCK
+00506ed4: DDERR_CANTPAGELOCK
+00506ee8: DDERR_DCALREADYCREATED
+00506f00: DDERR_UNSUPPORTEDMODE
+00506f18: DDERR_NOTPALETTIZED
+00506f2c: DDERR_NOTLOADED
+00506f3c: DDERR_NOOPTIMIZEHW
+00506f50: DDERR_NOMIPMAPHW
+00506f64: DDERR_NOFOCUSWINDOW
+00506f78: DDERR_INVALIDSURFACETYPE
+00506f94: DDERR_IMPLICITLYCREATED
+00506fac: DDERR_XALIGN
+00506fbc: DDERR_WRONGMODE
+00506fcc: DDERR_WASSTILLDRAWING
+00506fe4: DDERR_VERTICALBLANKINPROGRESS
+00507004: DDERR_UNSUPPORTEDMASK
+0050701c: DDERR_UNSUPPORTEDFORMAT
+00507034: DDERR_TOOBIGWIDTH
+00507048: DDERR_TOOBIGSIZE
+0050705c: DDERR_TOOBIGHEIGHT
+00507070: DDERR_SURFACENOTATTACHED
+0050708c: DDERR_SURFACELOST
+005070a0: DDERR_SURFACEISOBSCURED
+005070b8: DDERR_SURFACEBUSY
+005070cc: DDERR_SURFACEALREADYDEPENDENT
+005070ec: DDERR_SURFACEALREADYATTACHED
+0050710c: DDERR_REGIONTOOSMALL
+00507124: DDERR_PRIMARYSURFACEALREADYEXISTS
+00507148: DDERR_PALETTEBUSY
+0050715c: DDERR_OVERLAYNOTVISIBLE
+00507174: DDERR_OVERLAYCOLORKEYONLYONEACTIVE
+00507198: DDERR_OVERLAYCANTCLIP
+005071b0: DDERR_OUTOFVIDEOMEMORY
+005071c8: DDERR_NOTLOCKED
+005071d8: DDERR_NOTFLIPPABLE
+005071ec: DDERR_NOTAOVERLAYSURFACE
+00507208: DDERR_NOPALETTEHW
+0050721c: DDERR_NOPALETTEATTACHED
+00507234: DDERR_NOHWND
+00507244: DDERR_NOEMULATION
+00507258: DDERR_NODIRECTDRAWHW
+00507270: DDERR_NODDROPSHW
+00507284: DDERR_NODC
+00507290: DDERR_NOCLIPPERATTACHED
+005072a8: DDERR_NOBLTHW
+005072b8: DDERR_INVALIDSTREAM
+005072cc: DDERR_INVALIDPOSITION
+005072e4: DDERR_INVALIDDIRECTDRAWGUID
+00507300: DDERR_HWNDSUBCLASSED
+00507318: DDERR_HWNDALREADYSET
+00507330: DDERR_EXCLUSIVEMODEALREADYSET
+00507350: DDERR_DIRECTDRAWALREADYCREATED
+00507370: DDERR_COLORKEYNOTSET
+00507388: DDERR_CLIPPERISUSINGHWND
+005073a4: DDERR_CANTLOCKSURFACE
+005073bc: DDERR_CANTDUPLICATE
+005073d0: DDERR_CANTCREATEDC
+005073e4: DDERR_BLTFASTCANTCLIP
+005073fc: DDERR_OUTOFCAPS
+0050740c: DDERR_OVERLAPPINGRECTS
+00507424: DDERR_NOZOVERLAYHW
+00507438: DDERR_NOZBUFFERHW
+0050744c: DDERR_NOVSYNCHW
+0050745c: DDERR_NOTFOUND
+0050746c: DDERR_NOTEXTUREHW
+00507480: DDERR_NOT8BITCOLOR
+00507494: DDERR_NOT4BITCOLORINDEX
+005074ac: DDERR_NOT4BITCOLOR
+005074c0: DDERR_NOSTRETCHHW
+005074d4: DDERR_NOROTATIONHW
+005074e8: DDERR_NORASTEROPHW
+005074fc: DDERR_NOOVERLAYHW
+00507510: DDERR_NOMIRRORHW
+00507524: DDERR_NOGDI
+00507530: DDERR_NOFLIPHW
+00507540: DDERR_NOEXCLUSIVEMODE
+00507558: DDERR_NODIRECTDRAWSUPPORT
+00507574: DDERR_NOCOOPERATIVELEVELSET
+00507590: DDERR_NOCOLORKEYHW
+005075a4: DDERR_NOCOLORKEY
+005075b8: DDERR_NOCOLORCONVHW
+005075cc: DDERR_NOCLIPLIST
+005075e0: DDERR_NOSURFACELEFT
+005075f4: DDERR_NOSTEREOHARDWARE
+0050760c: DDERR_NOALPHAHW
+0050761c: DDERR_NO3D
+00507628: DDERR_LOCKEDSURFACES
+00507640: DDERR_INVALIDRECT
+00507654: DDERR_INVALIDPIXELFORMAT
+00507670: DDERR_INVALIDOBJECT
+00507684: DDERR_INVALIDMODE
+00507698: DDERR_INVALIDCLIPLIST
+005076b0: DDERR_INVALIDCAPS
+005076c4: DDERR_INCOMPATIBLEPRIMARY
+005076e0: DDERR_HEIGHTALIGN
+005076f4: DDERR_EXCEPTION
+00507704: DDERR_CURRENTLYNOTAVAIL
+0050771c: DDERR_CANNOTDETACHSURFACE
+00507738: DDERR_CANNOTATTACHSURFACE
+00507754: DDERR_ALREADYINITIALIZED
+00507770: DDERR_INVALIDPARAMS
+00507784: DDERR_NOTINITIALIZED
+0050779c: E_OUTOFMEMORY
+005077ac: DSERR_NOAGGREGATION
+005077c0: DDERR_UNSUPPORTED
+005077d4: DSERR_NOINTERFACE
+005077e8: DSERR_GENERIC
+00507820: BUTTON
+00507828: Login
+00507838: PopCap Beta Login...
+00507850: LoginWindow
+0050785c: idprefix
+00507870: GridAlphaImage size mismatch between %s and %s
+005078a0: Failed to load image: %s
+005078bc: AlphaImage size mismatch between %s and %s
+005078e8: Failed to load sound: %s
+00507904: Failed to load font: %s
+0050791c: Ref font not found: 
+00507934: !ref:
+0050793c: Image resource not found: %s
+0050795c: Sound resource not found: %s
+0050797c: Font resource not found: %s
+00507998: %08X  %08X  %04X:%08X %s
+
+005079b4: StackWalk failed (error %d)
+
+005079d4: Params: %08X %08X %08X %08X
+
+005079f4: %08X %08X %04X:%08X %s
+
+00507a10: %08X %08X %hs+%X
+
+00507a30: more %s %s |
+00507a40: popup %d %d |
+00507a50: crash.txt
+00507a60: Content-Length: 
+00507a74: identity
+00507a80: Transfer-Encoding: 
+00507a94: Transfer-Encoding: chunked
+00507ab9: TTP/1.
+00507ac0: Unexpected End of File
+00507ad8: Unexpected '>'
+00507ae8: ' Doesn't Match Start '
+00507b00: End '
+00507b08: Unexpected End
+00507b18: Unexpected '<'
+00507b30: Illegal Character
+00507b4c: Please Wait
+00507b60: Resource already defined.
+00507b7c: !program
+00507b88: No path specified.
+00507ba4: volume
+00507bbc: alphagrid
+00507bc8: alphaimage
+00507bd4: minsubdivide
+00507be5: 8r8g8b8
+00507bf0: ddsurface
+00507bfd: 4r4g4b4
+00507c08: nopal
+00507c18: SetDefaults
+00507c2c: Sound
+00507c34: Unexpected element found.
+00507c50: Image
+00507c58: No id specified.
+00507c6c: Resources
+00507c78: Expecting ResourceManifest tag
+00507c98: ResourceManifest
+00507cac: Resource file not found: 
+00507cc8: 
+    %s line %d +0x%X
+00507ce0: +0x%X
+00507ce8: Line numbers
+00507cf8: *.map
+00507d00: Unexpected Section: '
+00507d18: String
+00507d24: 
+Connection: close
+
+00507d40:  HTTP/1.0
+User-Agent: Mozilla/4.0 (compatible; popcap)
+Host: 
+00507d88: Connection: close
+
+00507da0: Beta Validation failed! Check your internet connection and try again.
+00507de8: Error!
+00507df0: The password you supplied did not match this account.
+00507e28: Invalid Password!
+00507e3c: Invalid Password
+00507e50: This PopCap Beta account has been disabled!
+00507e7c: Account Disabled!
+00507e90: Account Disabled
+00507ea8: Unable to locate a PopCap Beta account for the supplied user name.
+00507eec: Invalid User Name!
+00507f00: Invalid Username
+00507f18: This product has been removed from the PopCap Beta program.
+Thanks for helping us test during the beta period!
+00507f88: Beta Discontinued
+00507f9c: Internal Server Error! Try again later.
+00507fc4: Server Error
+00507fd8: A new version of this product is now available. Click OK to open a page to download it from.
+00508038: Update Required!
+0050804c: Update Needed
+00508060: Unable to parse Beta Validation results! Check your internet connection and try again
+005080b8: Validation Failed!
+005080cc: URL: 
+005080d4: HOST: 
+005080dc: result.txt
+005080e8: FAILED
+005080f0: SUCCEEDED
+005080fc: :COMMENTURL
+00508108: :UPDATEURL
+00508114: :ERROR
+0050811c: &pass=
+00508124: &username=
+00508130: &version=
+0050813c: http://www.popcap.com/beta_validate.php?prod=
+0050816c: Abort
+00508174: Validating Beta
+00508184: ValidateWindow
+00508194: www.popcap.com
+005081ac: Content-Type: application/octet-stream
+
+005081d8: 
+Content-Disposition: form-data; name="demofile"; filename="popcap.dmo"
+
+00508224: 
+Content-Disposition: form-data; name="builddate"
+
+0050825c: 
+Content-Disposition: form-data; name="buildnum"
+
+00508290: 
+Content-Disposition: form-data; name="version"
+
+005082c4: 
+Content-Disposition: form-data; name="prod"
+
+005082f4: 
+Content-Disposition: form-data; name="username"
+
+0050832c: ---------------------------7d3e1f30eec
+00508354: Host: www.popcap.com
+
+0050836c: 
+User-Agent: Mozilla/4.0 (compatible; popcap)
+
+005083a0: POST /deluxe_error.php HTTP/1.1
+Content-Type: multipart/form-data; boundary=
+005083f0: 
+Content-Disposition: form-data; name="errortext"
+
+00508428: 
+Content-Disposition: form-data; name="errortitle"
+
+00508460: 
+Content-Disposition: form-data; name="usertext"
+
+00508494: 
+Content-Disposition: form-data; name="referid"
+
+005084c8: Invalid Double Value: '
+005084e0: Invalid Integer Value: '
+005084fc: Invalid Boolean Value: '
+00508518: Double
+00508520: Integer
+00508528: FALSE
+0050853c: Boolean
+00508544: StringArray
+00508550: Properties
+0050855c: Error on AdFile: 
+00508570: AdFile: %s
+
+00508580: Failed to connect to PopCap servers.  Please check your Internet connection.
+If you are on a dial-up connection, you may have to manually connect to your ISP.
+00508620: Connection Failed
+00508634: Submitting Report
+00508648: SEHProgressWindow
+0050865c: Courier New
+00508668: Arial
+00508670: Please help us out by providing as much information as you can about this crash. Is this the first time it happened? Have you used other PopCap Deluxe games successfully before? Have you upgraded your drivers or any software recently that may be interfering with this program?
+00508788: Error Details
+00508798: SubmitInfoWindow
+005087b8: popup
+005087c0: adlist.txt
+005087d4: Close Now
+005087e0: Send Report
+005087f0: An unexpected error has occured!  Pressing 'Send Report' will send us helpful debugging information that may help us resolve this issue in the future.
+
+You can also contact us directly at feedback@popcap.com.
+005088c4: Fatal Error!
+005088d4: SEHWindow
+005088e8: Exception: %s (code 0x%x) at address %08X in thread %X
+
+00508924: Flags:%08X
+
+00508934: CS:%04X SS:%04X DS:%04X ES:%04X FS:%04X GS:%04X
+
+00508968: EIP:%08X ESP:%08X  EBP:%08X
+
+00508988: EAX:%08X EBX:%08X ECX:%08X EDX:%08X ESI:%08X EDI:%08X
+
+005089c0: Exception at %04X:%08X
+005089d8: Logical Address: %04X:%08X
+
+005089f8: Module: 
+00508a04: Unknown exception: (code 0x%x) at address %08X in thread %X
+
+00508a4c: 1.0.5
+00508a54: NETSCAPE2.0
+00508a60: GIF89
+00508a68: GIF87
+00508b5f: ?Error
+00508b68: %s function not found in bass.dll
+00508b8c: BASS_StreamPlay
+00508b9c: BASS_StreamFree
+00508bac: BASS_StreamCreateFile
+00508bc4: BASS_MusicPlayEx
+00508bd8: BASS_MusicPlay
+00508be8: BASS_MusicLoad
+00508bf8: BASS_ChannelIsActive
+00508c10: BASS_ChannelSetAttributes
+00508c2c: BASS_ChannelResume
+00508c40: BASS_ChannelPause
+00508c54: BASS_ChannelStop
+00508c68: BASS_SetGlobalVolumes
+00508c80: BASS_Start
+00508c8c: BASS_Stop
+00508c98: BASS_Free
+00508ca4: BASS_Init
+00508cb8: Can't find bass.dll.
+00508cd0: bass.dll
+00508cdc: %s function not found in fmod.dll
+00508d00: "_FMUSIC_IsPlaying@4"
+00508d18: _FMUSIC_IsPlaying@4
+00508d2c: "_FMUSIC_SetMasterVolume@8"
+00508d48: _FMUSIC_SetMasterVolume@8
+00508d64: "_FMUSIC_SetPaused@8"
+00508d7c: _FMUSIC_SetPaused@8
+00508d90: "_FMUSIC_SetOrder@8"
+00508da8: _FMUSIC_SetOrder@8
+00508dbc: "_FMUSIC_SetLooping@8"
+00508dd4: _FMUSIC_SetLooping@8
+00508dec: "_FMUSIC_StopSong@4"
+00508e04: _FMUSIC_StopSong@4
+00508e18: "_FMUSIC_PlaySong@4"
+00508e30: _FMUSIC_PlaySong@4
+00508e44: "_FMUSIC_LoadSong@4"
+00508e5c: _FMUSIC_LoadSong@4
+00508e70: "_FSOUND_Stream_Play@8"
+00508e88: _FSOUND_Stream_Play@8
+00508ea0: "_FSOUND_Stream_Close@4"
+00508ebc: _FSOUND_Stream_Close@4
+00508ed4: "_FSOUND_Stream_OpenFile@12"
+00508ef4: _FSOUND_Stream_OpenFile@12
+00508f10: "_FSOUND_IsPlaying@4"
+00508f28: _FSOUND_IsPlaying@4
+00508f3c: "_FSOUND_SetLoopMode@8"
+00508f54: _FSOUND_SetLoopMode@8
+00508f6c: "_FSOUND_SetPaused@8"
+00508f84: _FSOUND_SetPaused@8
+00508f98: "_FSOUND_SetVolume@8"
+00508fb0: _FSOUND_SetVolume@8
+00508fc4: "_FSOUND_StopSound@4"
+00508fdc: _FSOUND_StopSound@4
+00508ff0: "_FSOUND_PlaySound@8"
+00509008: _FSOUND_PlaySound@8
+0050901c: "_FSOUND_Sample_GetMode@4"
+00509038: _FSOUND_Sample_GetMode@4
+00509054: "_FSOUND_Sample_GetDefaults@20"
+00509074: _FSOUND_Sample_GetDefaults@20
+00509094: "_FSOUND_Sample_GetLength@4"
+005090b4: _FSOUND_Sample_GetLength@4
+005090d0: "_FSOUND_Sample_SetLoopPoints@12"
+005090f4: _FSOUND_Sample_SetLoopPoints@12
+00509114: "_FSOUND_Sample_Unlock@20"
+00509130: _FSOUND_Sample_Unlock@20
+0050914c: "_FSOUND_Sample_Lock@28"
+00509168: _FSOUND_Sample_Lock@28
+00509180: "_FSOUND_Sample_Free@4"
+00509198: _FSOUND_Sample_Free@4
+005091b0: "_FSOUND_Sample_Alloc@28"
+005091cc: _FSOUND_Sample_Alloc@28
+005091e4: "_FSOUND_Sample_Load@16"
+00509200: _FSOUND_Sample_Load@16
+00509218: "_FSOUND_Close@0"
+0050922c: _FSOUND_Close@0
+0050923c: "_FSOUND_Init@12"
+00509250: _FSOUND_Init@12
+00509260: "_FSOUND_SetHWND@4"
+00509274: _FSOUND_SetHWND@4
+00509288: "_FSOUND_SetBufferSize@4"
+005092a4: _FSOUND_SetBufferSize@4
+005092c4: Can't find fmod.dll.
+005092dc: fmod.dll
+00509324: DirectSoundCreate
+00509370: DSERR_OUTOFMEMORY
+00509384: DSERR_INVALIDPARAM
+005093e8: cached_
+0050947c: 234679ACDEFGHJKLMNPQRTUVWXYZ
+00509568: Unknown zlib error
+0050957c: zlib version error
+00509590: zlib memory error
+005095a4: 1.1.3
+005095ac: Incompatible libpng version in application and library
+005095e4: Missing PLTE before IDAT
+00509600: Missing IHDR before IDAT
+0050961c: PNG file corrupted by ASCII conversion
+00509644: Not a PNG file
+00509654: Extra compressed data
+0050966c: Decompression error
+00509680: Not enough image data
+00509698: Invalid attempt to read row data
+005096bc: Too many IDAT's found
+005096d4: Width too large for libpng to process image data.
+0050971f: >png_do_dither returned rowbytes=0
+00509744: png_do_rgb_to_gray found nongray pixel
+0050976c: NULL row buffer for row %ld, pass %d
+00509d74: Application transferred too many scanlines
+00509da0: Invalid SOS parameters for sequential JPEG
+00509dcc: Corrupt JPEG data: found marker 0x%02x instead of RST%d
+00509e04: Premature end of JPEG file
+00509e20: Warning: unknown JFIF revision number %d.%02d
+00509e50: Corrupt JPEG data: bad Huffman code
+00509e74: Corrupt JPEG data: premature end of data segment
+00509ea8: Corrupt JPEG data: %u extraneous bytes before marker 0x%02x
+00509ee8: Inconsistent progression sequence for component %d coefficient %d
+00509f2c: Unknown Adobe color transform code %d
+00509f54: Obtained XMS handle %u
+00509f6c: Freed XMS handle %u
+00509f80: Unrecognized component IDs %d %d %d, assuming YCbCr
+00509fb4: JFIF extension marker: RGB thumbnail image, length %u
+00509fec: JFIF extension marker: palette thumbnail image, length %u
+0050a028: JFIF extension marker: JPEG-compressed thumbnail image, length %u
+0050a06c: Opened temporary file %s
+0050a088: Closed temporary file %s
+0050a0a4:   Ss=%d, Se=%d, Ah=%d, Al=%d
+0050a0c4:     Component %d: dc=%d ac=%d
+0050a0e4: Start Of Scan: %d components
+0050a104: Start of Image
+0050a114:     Component %d: %dhx%dv q=%d
+0050a134: Start Of Frame 0x%02x: width=%u, height=%u, components=%d
+0050a170: Smoothing not supported with nonstandard sampling ratios
+0050a1ac: RST%d
+0050a1b4: At marker 0x%02x, recovery action %d
+0050a1dc: Selected %d colors for quantization
+0050a200: Quantizing to %d colors
+0050a218: Quantizing to %d = %d*%d*%d colors
+0050a23c:         %4u %4u %4u %4u %4u %4u %4u %4u
+0050a264: Unexpected marker 0x%02x
+0050a280: Miscellaneous marker 0x%02x, length %u
+0050a2a8:     with %d x %d thumbnail image
+0050a2cc: JFIF extension marker: type 0x%02x, length %u
+0050a2fc: Warning: thumbnail image size does not match data length %u
+0050a338: JFIF APP0 marker: version %d.%02d, density %dx%d  %d
+0050a370:         %3d %3d %3d %3d %3d %3d %3d %3d
+0050a398: End Of Image
+0050a3a8: Obtained EMS handle %u
+0050a3c0: Freed EMS handle %u
+0050a3d4: Define Restart Interval %u
+0050a3f0: Define Quantization Table %d  precision %d
+0050a41c: Define Huffman Table 0x%02x
+0050a438: Define Arithmetic Table 0x%02x: 0x%02x
+0050a460: Unknown APP14 marker (not Adobe), length %u
+0050a48c: Unknown APP0 marker (not JFIF), length %u
+0050a4b8: Adobe APP14 marker: version %d, flags 0x%04x 0x%04x, transform %d
+0050a4fc: Caution: quantization tables are too coarse for baseline JPEG
+0050a53c: 6b  27-Mar-1998
+0050a54c: Copyright (C) 1998, Thomas G. Lane
+0050a570: Write to XMS failed
+0050a584: Read from XMS failed
+0050a59c: Image too wide for this implementation
+0050a5c4: Virtual array controller messed up
+0050a5e8: Unsupported marker type 0x%02x
+0050a608: Application transferred too few scanlines
+0050a634: Write failed on temporary file --- out of disk space?
+0050a66c: Seek failed on temporary file
+0050a68c: Read failed on temporary file
+0050a6ac: Failed to create temporary file %s
+0050a6d0: Invalid JPEG file structure: SOS before SOF
+0050a6fc: Invalid JPEG file structure: two SOI markers
+0050a72c: Unsupported JPEG process: SOF type 0x%02x
+0050a758: Invalid JPEG file structure: missing SOS marker
+0050a788: Invalid JPEG file structure: two SOF markers
+0050a7b8: Cannot quantize to more than %d colors
+0050a7e0: Cannot quantize to fewer than %d colors
+0050a808: Cannot quantize more than %d color components
+0050a838: Insufficient memory (case %d)
+0050a858: Not a JPEG file: starts with 0x%02x 0x%02x
+0050a884: Quantization table 0x%02x was not defined
+0050a8b0: JPEG datastream contains no image
+0050a8d4: Huffman table 0x%02x was not defined
+0050a8fc: Backing store not supported
+0050a918: Requested feature was omitted at compile time
+0050a948: Not implemented yet
+0050a95c: Invalid color quantization mode change
+0050a984: Scan script does not transmit all data
+0050a9ac: Cannot transcode due to multiple use of quantization table %d
+0050a9ec: Premature end of input file
+0050aa08: Empty input file
+0050aa1c: Maximum supported image dimension is %u pixels
+0050aa4c: Missing Huffman code table entry
+0050aa70: Huffman code size table overflow
+0050aa94: Fractional sampling not implemented yet
+0050aabc: Output file write error --- out of disk space?
+0050aaec: Input file read error
+0050ab04: Didn't expect more than one scan
+0050ab28: Write to EMS failed
+0050ab3c: Read from EMS failed
+0050ab54: Empty JPEG image (DNL not supported)
+0050ab7c: Bogus DQT index %d
+0050ab90: Bogus DHT index %d
+0050aba4: Bogus DAC value 0x%x
+0050abbc: Bogus DAC index %d
+0050abd0: Unsupported color conversion request
+0050abf8: Too many color components: %d, max %d
+0050ac20: CCIR601 sampling not implemented yet
+0050ac48: Suspension not allowed here
+0050ac64: Buffer passed to JPEG library is too small
+0050ac90: Bogus virtual array access
+0050acb0: JPEG parameter struct mismatch: library thinks size is %u, caller expects %u
+0050ad00: Improper call to JPEG library in state %d
+0050ad2c: Invalid scan script at entry %d
+0050ad4c: Bogus sampling factors
+0050ad64: Invalid progressive parameters at scan script entry %d
+0050ad9c: Invalid progressive parameters Ss=%d Se=%d Ah=%d Al=%d
+0050add4: Unsupported JPEG data precision %d
+0050adf8: Invalid memory pool code %d
+0050ae14: Sampling factors too large for interleaved scan
+0050ae44: Wrong JPEG library version: library is %d, caller expects %d
+0050ae84: Bogus marker length
+0050ae98: Bogus JPEG colorspace
+0050aeb0: Bogus input colorspace
+0050aec8: Bogus Huffman table definition
+0050aee8: IDCT output block size %d not supported
+0050af10: DCT coefficient out of range
+0050af30: Invalid component ID %d in SOS
+0050af50: Bogus buffer control mode
+0050af6c: MAX_ALLOC_CHUNK is wrong, please fix
+0050af94: ALIGN_TYPE is wrong, please fix
+0050afb4: Sorry, there are legal restrictions on arithmetic coding
+0050aff0: Bogus message code %d
+0050b008: Valid palette required for paletted images
+
+0050b034: No IDATs written into file
+0050b050: zlib error
+0050b05c: Unknown filter heuristic method
+0050b07c: Width too large to process image data; rowbytes will overflow.
+0050b0bc: Call to NULL read function
+0050b0d8: Read Error
+0050b0e4: same structure.  Resetting write_data_fn to NULL.
+0050b118: It's an error to set both read_data_fn and write_data_fn in the 
+0050b160: need dictionary
+0050b170: incorrect data check
+0050b188: incorrect header check
+0050b1a0: invalid window size
+0050b1b4: unknown compression method
+0050b1d0: Out of Memory
+0050b1e0: 0123456789ABCDEFlibpng error: %s
+
+0050b204: libpng warning: %s
+
+0050b218: invalid chunk type
+0050b22c: Ignoring bad adaptive filter type
+0050b250: CRC error
+0050b25c: Unknown filter method in IHDR
+0050b27c: Unknown compression method in IHDR
+0050b2a0: Unknown interlace method in IHDR
+0050b2c4: Invalid color type/bit depth combination in IHDR
+0050b2f8: Invalid color type in IHDR
+0050b314: Invalid bit depth in IHDR
+0050b330: Invalid image size in IHDR
+0050b34c: Invalid IHDR chunk
+0050b360: Out of place IHDR
+0050b374: Truncating incorrect tRNS chunk length
+0050b39c: Invalid palette chunk
+0050b3b4: Duplicate PLTE chunk
+0050b3cc: Invalid PLTE after IDAT
+0050b3e4: Missing IHDR before PLTE
+0050b400: Incorrect IEND chunk length
+0050b41c: No image in file
+0050b432: '7igamma = %lu
+
+0050b444: Ignoring incorrect gAMA value when sRGB is also present
+0050b48f: @Duplicate gAMA chunk
+0050b4a8: Out of place gAMA chunk
+0050b4c0: Invalid gAMA after IDAT
+0050b4d8: Incorrect gAMA chunk length
+0050b4f4: Missing IHDR before gAMA
+0050b510: Duplicate sBIT chunk
+0050b528: Out of place sBIT chunk
+0050b540: Invalid sBIT after IDAT
+0050b558: Incorrect sBIT chunk length
+0050b574: Missing IHDR before sBIT
+0050b590: Invalid cHRM white point
+0050b5ac: Invalid cHRM red point
+0050b5c4: Invalid cHRM green point
+0050b5e0: Invalid cHRM blue point
+0050b5f8: gx=%f, gy=%f, bx=%f, by=%f
+
+0050b614: wx=%f, wy=%f, rx=%f, ry=%f
+
+0050b630: Ignoring incorrect cHRM value when sRGB is also present
+0050b687: ?Duplicate cHRM chunk
+0050b6a0: Missing PLTE before cHRM
+0050b6bc: Invalid cHRM after IDAT
+0050b6d4: Incorrect cHRM chunk length
+0050b6f0: gamma=%f
+
+0050b6ff: GUnknown sRGB intent
+0050b714: Duplicate sRGB chunk
+0050b72c: Out of place sRGB chunk
+0050b744: Invalid sRGB after IDAT
+0050b75c: Incorrect sRGB chunk length
+0050b778: Missing IHDR before sRGB
+0050b794: tRNS chunk not allowed with alpha channel
+0050b7c0: Incorrect tRNS chunk length
+0050b7dc: Zero length tRNS chunk
+0050b7f4: Duplicate tRNS chunk
+0050b80c: Invalid tRNS after IDAT
+0050b824: Missing PLTE before tRNS
+0050b840: Missing IHDR before tRNS
+0050b85c: Incorrect bKGD chunk index value
+0050b880: Incorrect bKGD chunk length
+0050b89c: Duplicate bKGD chunk
+0050b8b4: Missing PLTE before bKGD
+0050b8d0: Invalid bKGD after IDAT
+0050b8e8: Missing IHDR before bKGD
+0050b904: Duplicate hIST chunk
+0050b91c: Missing PLTE before hIST
+0050b938: Invalid hIST after IDAT
+0050b950: Incorrect hIST chunk length
+0050b96c: Missing IHDR before hIST
+0050b988: Duplicate pHYS chunk
+0050b9a0: Invalid pHYS after IDAT
+0050b9b8: Incorrect pHYs chunk length
+0050b9d4: Missing IHDR before pHYS
+0050b9f0: Duplicate oFFs chunk
+0050ba08: Invalid oFFs after IDAT
+0050ba20: Incorrect oFFs chunk length
+0050ba3c: Missing IHDR before oFFs
+0050ba58: Unrecognized equation type for pCAL chunk
+0050ba84: Invalid pCAL parameters for equation type
+0050bab0: Invalid pCAL data
+0050bac4: Duplicate pCAL chunk
+0050badc: Invalid pCAL after IDAT
+0050baf4: Missing IHDR before pCAL
+0050bb10: Duplicate tIME chunk
+0050bb28: Incorrect tIME chunk length
+0050bb44: Out of place tIME chunk
+0050bb5c: Missing IHDR before tEXt
+0050bb78: Unknown zTXt compression type %d
+0050bb9c: Zero length zTXt chunk
+0050bbb4: Missing IHDR before zTXt
+0050bbd0: unknown critical chunk
+0050bbe8: Extra compression data
+0050bc00: Decompression Error
+0050c028: %ld%c
+0050c030: JPEGMEM
+0050c038: Invalid number of colors in palette
+0050c05c: Invalid number of histogram entries specified
+0050c08c: keyword length must be 1 - 79 characters
+0050c0b8: zero length keyword
+0050c0cc: leading spaces removed from keyword
+0050c0f0: trailing spaces removed from keyword
+0050c118: invalid keyword character 0x%02X
+0050c13c: Empty keyword in tEXt chunk
+0050c158: Empty keyword in zTXt chunk
+0050c174: Invalid interlace type specified
+0050c198: Invalid filter type specified
+0050c1b8: Invalid compression type specified
+0050c1dc: Invalid image color type specified
+0050c200: Invalid bit depth for RGBA image
+0050c224: Invalid bit depth for grayscale+alpha image
+0050c250: Invalid bit depth for paletted image
+0050c278: Invalid bit depth for RGB image
+0050c298: Invalid bit depth for grayscale image
+0050c2c0: Invalid sRGB rendering intent specified
+0050c2e8: Invalid sBIT depth specified
+0050c308: Invalid cHRM white point specified
+0050c32c: Invalid cHRM red point specified
+0050c350: Invalid cHRM green point specified
+0050c374: Invalid cHRM blue point specified
+0050c398: Can't write tRNS with an alpha channel
+0050c3c0: Invalid number of transparent colors specified
+0050c3f0: Invalid background palette index
+0050c414: Unrecognized unit type for oFFs chunk
+0050c43c: Unrecognized unit type for pHYs chunk
+0050c464: Invalid time specified for tIME chunk
+0050c48c: Call to NULL write function
+0050c4a8: Write Error
+0050c4b4: the same structure.  Resetting read_data_fn to NULL.
+0050c4ec: Attempted to set both read_data_fn and write_data_fn in
+0050c528:  deflate 1.1.3 Copyright 1995-1998 Jean-loup Gailly 
+0050c5dc: vorbis
+0050c634: invalid bit length repeat
+0050c650: too many length or distance symbols
+0050c674: invalid stored block lengths
+0050c694: invalid block type
+0050c6a8: incompatible version
+0050c6c0: buffer error
+0050c6d0: insufficient memory
+0050c6e4: data error
+0050c6f0: stream error
+0050c700: file error
+0050c70c: stream end
+005155a8: invalid distance code
+005155c0: invalid literal/length code
+005155e0:  inflate 1.1.3 Copyright 1995-1998 Mark Adler 
+00515800: incomplete dynamic bit lengths tree
+00515824: oversubscribed dynamic bit lengths tree
+0051584c: incomplete literal/length tree
+0051586c: oversubscribed literal/length tree
+00515890: empty distance tree with lengths
+005158b4: incomplete distance tree
+005158d0: oversubscribed distance tree
+0051832f: Zinvalid string position
+00518348: string too long
+00518380: ios_base::eofbit set
+00518398: ios_base::failbit set
+005183b0: ios_base::badbit set
+00518428: bad allocation
+005184f8: +v$x+v$xv$+xv+$xv$+x+$vx+$vx$v+x+$vx$+vx+v $+v $v $+v+ $v $++$ v+$ v$ v++$ v$ +v
+005187f8: :Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday
+00518850: :Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December
+00518918: %.0Lf
+00518a4c: Unknown exception
+00518b8c: CorExitProcess
+00518b9c: mscoree.dll
+00518c18: Access violation - no RTTI data!
+00518c3c: Bad dynamic_cast!
+00519300: LC_TIME
+00519308: LC_NUMERIC
+00519314: LC_MONETARY
+00519320: LC_CTYPE
+0051932c: LC_COLLATE
+00519338: LC_ALL
+005193bc: HH:mm:ss
+005193c8: dddd, MMMM dd, yyyy
+005193dc: MM/dd/yy
+005193f0: December
+005193fc: November
+00519408: October
+00519410: September
+0051941c: August
+00519434: April
+0051943c: March
+00519444: February
+00519450: January
+00519488: Saturday
+00519494: Friday
+0051949c: Thursday
+005194a8: Wednesday
+005194b4: Tuesday
+005194bc: Monday
+005194c4: Sunday
+005194ec: am/pm
+00519568: e+000
+0051957e: GAIsProcessorFeaturePresent
+0051959c: KERNEL32
+00519640: Microsoft Visual C++ Runtime Library
+00519668: Program: 
+0051967c: <program name unknown>
+00519698: A buffer overrun has been detected which has corrupted the program's
+internal state.  The program cannot safely continue execution and must
+now be terminated.
+
+00519738: Buffer overrun detected!
+00519758: A security error of unknown cause has been detected which has
+corrupted the program's internal state.  The program cannot safely
+continue execution and must now be terminated.
+
+0051980c: Unknown security failure detected!
+005198be: null)
+005198cc: (null)
+00519950: floor
+00519968: exp10
+00519980: log10
+005199ec: runtime error 
+005199fc: TLOSS error
+
+00519a0c: SING error
+
+00519a1c: DOMAIN error
+
+00519a2c: R6028
+- unable to initialize heap
+
+00519a54: R6027
+- not enough space for lowio initialization
+
+00519a8c: R6026
+- not enough space for stdio initialization
+
+00519ac4: R6025
+- pure virtual function call
+
+00519aec: R6024
+- not enough space for _onexit/atexit table
+
+00519b24: R6019
+- unable to open console device
+
+00519b50: R6018
+- unexpected heap error
+
+00519b74: R6017
+- unexpected multithread lock error
+
+00519ba4: R6016
+- not enough space for thread data
+
+00519bd0: 
+This application has requested the Runtime to terminate it in an unusual way.
+Please contact the application's support team for more information.
+
+00519c68: R6009
+- not enough space for environment
+
+00519c94: R6008
+- not enough space for arguments
+
+00519cc0: R6002
+- floating point not loaded
+
+00519ce8: Runtime Error!
+
+Program: 
+00519d44: SunMonTueWedThuFriSat
+00519d5c: JanFebMarAprMayJunJulAugSepOctNovDec
+0051d704: InitializeCriticalSectionAndSpinCount
+0051d72c: kernel32.dll
+0051dbf4: Paraguay
+0051dc08: Chile
+0051dc10: Ecuador
+0051dc18: Argentina
+0051dc2c: Colombia
+0051dc38: Venezuela
+0051dc44: Dominican Republic
+0051dc58: South Africa
+0051dc68: Panama
+0051dc70: Luxembourg
+0051dc7c: Costa Rica
+0051dc88: Switzerland
+0051dc94: Guatemala
+0051dca0: Canada
+0051dca8: Spanish - Modern Sort
+0051dcc0: Australia
+0051dccc: English
+0051dcd4: Austria
+0051dcdc: German
+0051dce4: Belgium
+0051dcec: Mexico
+0051dcf4: Spanish
+0051dcfc: Basque
+0051dd04: Sweden
+0051dd0c: Swedish
+0051dd14: Iceland
+0051dd1c: Icelandic
+0051dd28: France
+0051dd30: French
+0051dd38: Finland
+0051dd40: Finnish
+0051dd48: Spain
+0051dd50: Spanish - Traditional Sort
+0051de38: united-states
+0051de48: united-kingdom
+0051de58: trinidad & tobago
+0051de6c: south-korea
+0051de78: south-africa
+0051de88: south korea
+0051de94: south africa
+0051dea4: slovak
+0051deac: puerto-rico
+0051deb8: pr-china
+0051dec4: pr china
+0051ded4: new-zealand
+0051dee0: hong-kong
+0051deec: holland
+0051def4: great britain
+0051df04: england
+0051df14: china
+0051df1c: britain
+0051df24: america
+0051e144: swiss
+0051e14c: swedish-finland
+0051e15c: spanish-venezuela
+0051e170: spanish-uruguay
+0051e180: spanish-puerto rico
+0051e194: spanish-peru
+0051e1a4: spanish-paraguay
+0051e1b8: spanish-panama
+0051e1c8: spanish-nicaragua
+0051e1dc: spanish-modern
+0051e1ec: spanish-mexican
+0051e1fc: spanish-honduras
+0051e210: spanish-guatemala
+0051e224: spanish-el salvador
+0051e238: spanish-ecuador
+0051e248: spanish-dominican republic
+0051e264: spanish-costa rica
+0051e278: spanish-colombia
+0051e28c: spanish-chile
+0051e29c: spanish-bolivia
+0051e2ac: spanish-argentina
+0051e2c0: portuguese-brazilian
+0051e2d8: norwegian-nynorsk
+0051e2ec: norwegian-bokmal
+0051e300: norwegian
+0051e30c: italian-swiss
+0051e31c: irish-english
+0051e32c: german-swiss
+0051e33c: german-luxembourg
+0051e350: german-lichtenstein
+0051e364: german-austrian
+0051e374: french-swiss
+0051e384: french-luxembourg
+0051e398: french-canadian
+0051e3a8: french-belgian
+0051e3b8: english-usa
+0051e3c4: english-us
+0051e3d0: english-uk
+0051e3dc: english-trinidad y tobago
+0051e3f8: english-south africa
+0051e410: english-nz
+0051e41c: english-jamaica
+0051e42c: english-ire
+0051e438: english-caribbean
+0051e44c: english-can
+0051e458: english-belize
+0051e468: english-aus
+0051e474: english-american
+0051e488: dutch-belgian
+0051e498: chinese-traditional
+0051e4ac: chinese-singapore
+0051e4c0: chinese-simplified
+0051e4d4: chinese-hongkong
+0051e4e8: chinese
+0051e4f8: canadian
+0051e504: belgian
+0051e50c: australian
+0051e518: american-english
+0051e52c: american english
+0051e540: american
+0051e554: Norwegian-Nynorsk
+0051e594: GetProcessWindowStation
+0051e5ac: GetUserObjectInformationA
+0051e5c8: GetLastActivePopup
+0051e5dc: GetActiveWindow
+0051e5ec: MessageBoxA
+0051e604: _nextafter
+0051e6c4: 1#QNAN
+0051e6cc: 1#INF
+0051e6d4: 1#IND
+0051e6dc: 1#SNAN
+0052caba: Sleep
+0052cac2: GetCurrentThreadId
+0052cad8: SetEvent
+0052cae4: WaitForSingleObject
+0052cafa: ResetEvent
+0052cb08: CloseHandle
+0052cb16: SetThreadPriority
+0052cb2a: GetCurrentThread
+0052cb3e: CreateEventA
+0052cb4e: GetTickCount
+0052cb5c: KERNEL32.dll
+0052cb6c: timeGetTime
+0052cb7a: timeEndPeriod
+0052cb8a: timeBeginPeriod
+0052cb9c: mixerClose
+0052cbaa: mixerGetControlDetailsA
+0052cbc4: mixerGetLineControlsA
+0052cbdc: mixerGetLineInfoA
+0052cbf0: mixerGetDevCapsA
+0052cc04: mixerOpen
+0052cc10: mixerSetControlDetails
+0052cc28: WINMM.dll
+0052cc32: WSOCK32.dll
+0052cc40: EnterCriticalSection
+0052cc58: LeaveCriticalSection
+0052cc70: MulDiv
+0052cc7a: GetProcAddress
+0052cc8c: OutputDebugStringA
+0052cca2: DeleteFileA
+0052ccb0: MultiByteToWideChar
+0052ccc6: GlobalUnlock
+0052ccd6: GlobalLock
+0052cce4: GlobalAlloc
+0052ccf2: GlobalFree
+0052cd00: GetWindowsDirectoryA
+0052cd18: FindClose
+0052cd24: FindNextFileA
+0052cd34: FindFirstFileA
+0052cd46: GetModuleFileNameA
+0052cd5c: GetModuleHandleA
+0052cd70: GetLastError
+0052cd80: CreateMutexA
+0052cd90: GetCommandLineA
+0052cda2: FreeLibrary
+0052cdb0: LoadLibraryA
+0052cdc0: SetUnhandledExceptionFilter
+0052cdde: GetCurrentProcess
+0052cdf2: VirtualQuery
+0052ce02: QueryPerformanceCounter
+0052ce1c: QueryPerformanceFrequency
+0052ce38: GetThreadPriority
+0052ce4c: InitializeCriticalSection
+0052ce68: DeleteCriticalSection
+0052ce80: GetVersionExA
+0052ce90: IsBadWritePtr
+0052cea0: SetErrorMode
+0052ceb0: InterlockedIncrement
+0052cec8: InterlockedDecrement
+0052cee0: GetFileTime
+0052ceee: CreateFileA
+0052cefc: WideCharToMultiByte
+0052cf12: GetLocaleInfoA
+0052cf24: RtlUnwind
+0052cf30: RaiseException
+0052cf42: ExitProcess
+0052cf50: ExitThread
+0052cf5e: TlsSetValue
+0052cf6c: TlsGetValue
+0052cf7a: ResumeThread
+0052cf8a: CreateThread
+0052cf9a: TerminateProcess
+0052cfae: GetStartupInfoA
+0052cfc0: HeapFree
+0052cfcc: IsBadReadPtr
+0052cfdc: GetSystemTimeAsFileTime
+0052cff6: GetDriveTypeA
+0052d006: GetCurrentDirectoryA
+0052d01e: GetFullPathNameA
+0052d032: HeapReAlloc
+0052d040: HeapAlloc
+0052d04c: LCMapStringA
+0052d05c: LCMapStringW
+0052d06c: GetCPInfo
+0052d078: GetTimeFormatA
+0052d08a: GetDateFormatA
+0052d09c: CompareStringA
+0052d0ae: CompareStringW
+0052d0c0: GetStringTypeA
+0052d0d2: GetStringTypeW
+0052d0e4: TlsFree
+0052d0ee: SetLastError
+0052d0fe: TlsAlloc
+0052d10a: GetCurrentProcessId
+0052d120: ReadFile
+0052d12c: WriteFile
+0052d138: HeapSize
+0052d144: UnhandledExceptionFilter
+0052d160: GetStdHandle
+0052d170: FreeEnvironmentStringsA
+0052d18a: GetEnvironmentStrings
+0052d1a2: FreeEnvironmentStringsW
+0052d1bc: GetEnvironmentStringsW
+0052d1d6: SetHandleCount
+0052d1e8: GetFileType
+0052d1f6: HeapDestroy
+0052d204: HeapCreate
+0052d212: VirtualFree
+0052d220: VirtualAlloc
+0052d230: FlushFileBuffers
+0052d244: SetFilePointer
+0052d256: GetTimeZoneInformation
+0052d270: VirtualProtect
+0052d282: GetSystemInfo
+0052d292: GetUserDefaultLCID
+0052d2a8: EnumSystemLocalesA
+0052d2be: IsValidLocale
+0052d2ce: IsValidCodePage
+0052d2e0: IsBadCodePtr
+0052d2f0: GetACP
+0052d2fa: GetOEMCP
+0052d306: SetStdHandle
+0052d316: SetEnvironmentVariableA
+0052d330: GetLocaleInfoW
+0052d342: SetEndOfFile
+0052d352: ClientToScreen
+0052d364: GetClientRect
+0052d374: ReleaseDC
+0052d380: GetDC
+0052d388: DrawTextExA
+0052d396: OffsetRect
+0052d3a4: ShowWindow
+0052d3b2: SystemParametersInfoA
+0052d3ca: DestroyWindow
+0052d3da: ScreenToClient
+0052d3ec: GetCursorPos
+0052d3fc: LoadCursorA
+0052d40a: SetCursor
+0052d416: MessageBoxA
+0052d424: CloseClipboard
+0052d436: SetClipboardData
+0052d44a: OpenClipboard
+0052d45a: EndDialog
+0052d466: MoveWindow
+0052d474: SendMessageA
+0052d484: GetDlgItem
+0052d492: DialogBoxIndirectParamA
+0052d4ac: ReleaseCapture
+0052d4be: SetCapture
+0052d4cc: WindowFromPoint
+0052d4de: DispatchMessageA
+0052d4f2: TranslateMessage
+0052d506: PeekMessageA
+0052d516: SetFocus
+0052d522: GetClipboardData
+0052d536: GetWindowPlacement
+0052d54c: SetTimer
+0052d558: CreateWindowExA
+0052d56a: AdjustWindowRect
+0052d57e: CloseWindow
+0052d58c: SetWindowLongA
+0052d59e: SetForegroundWindow
+0052d5b4: DefWindowProcA
+0052d5c6: EndPaint
+0052d5d2: BeginPaint
+0052d5e0: GetWindowLongA
+0052d5f2: GetSystemMetrics
+0052d606: CreateCursor
+0052d616: RegisterClassA
+0052d628: LoadIconA
+0052d634: PostMessageA
+0052d644: RegisterWindowMessageA
+0052d65e: DestroyCursor
+0052d66e: GetWindowRect
+0052d67e: GetMessageA
+0052d68c: IsDialogMessageA
+0052d6a0: DrawTextA
+0052d6ac: FillRect
+0052d6b8: GetFocus
+0052d6c4: GetWindowTextA
+0052d6d6: GetSysColor
+0052d6e4: SetWindowTextA
+0052d6f6: GetSysColorBrush
+0052d70a: GetDesktopWindow
+0052d71c: USER32.dll
+0052d72a: SelectObject
+0052d73a: GetObjectA
+0052d748: CreateFontIndirectA
+0052d75e: DeleteObject
+0052d76e: GetTextMetricsA
+0052d780: CreateFontA
+0052d78e: GetDeviceCaps
+0052d79e: TextOutA
+0052d7aa: SetTextColor
+0052d7ba: IntersectClipRect
+0052d7ce: SetBkMode
+0052d7da: GetTextExtentPoint32A
+0052d7f2: CreateSolidBrush
+0052d804: GDI32.dll
+0052d810: RegCloseKey
+0052d81e: RegSetValueExA
+0052d830: RegQueryValueExA
+0052d844: RegCreateKeyExA
+0052d856: RegOpenKeyExA
+0052d866: RegDeleteValueA
+0052d876: ADVAPI32.dll
+0052d886: ShellExecuteA
+0052d894: SHELL32.dll
+0052d8a2: CoInitialize
+0052d8b2: CoCreateInstance
+0052d8c4: ole32.dll
+0052d8ce: OLEAUT32.dll
+0052d8de: CreateDirectoryA
+0052d8f2: SetCurrentDirectoryA
+0052d90a: RemoveDirectoryA
+0052e0d4: .?AVBall@Sexy@@
+0052e0ec: .?AVSpriteImage@Sexy@@
+0052e10c: .?AUHoleInfo@SpriteMgr@Sexy@@
+0052e134: .?AVWidget@Sexy@@
+0052e150: .?AVBoardOverlay@@
+0052e16c: .?AVButtonListener@Sexy@@
+0052e190: .?AVGun@Sexy@@
+0052e1a8: .?AULoopingSound@Sexy@@
+0052e1c8: .?AVCurveDrawer@Sexy@@
+0052e1e8: .?AVexception@@
+0052e200: .?AVlogic_error@std@@
+0052e220: .?AVBullet@Sexy@@
+0052e23c: .?AVCurveMgr@Sexy@@
+0052e258: .?AVlength_error@std@@
+0052e278: .?AVout_of_range@std@@
+0052e298: .?AVSpriteMgr@Sexy@@
+0052e2b8: .?AVWayPointMgr@Sexy@@
+0052e2d8: .?AVParticleMgr@Sexy@@
+0052e2f8: .?AVSoundMgr@Sexy@@
+0052e314: .?AVDataReaderException@Sexy@@
+0052e33c: .?AVBoard@Sexy@@
+0052e358: .?AVProfileMgr@Sexy@@
+0052e378: .?AVHighScoreMgr@Sexy@@
+0052e398: .?AVLevelParser@Sexy@@
+0052e3b8: .?AULetterStamp@Sexy@@
+0052e3d8: .?AVTransitionMgr@Sexy@@
+0052e3fc: .?AVBlendedImage@Sexy@@
+0052e790: .?AVDataReader@Sexy@@
+0052e7b0: .?AVDataWriter@Sexy@@
+0052e7d0: .?AUResourceManagerException@Sexy@@
+0052e7fc: .?AVWidgetMover@Sexy@@
+0052e81c: .?AVDataSync@Sexy@@
+0052e838: .?AVWorkerThread@Sexy@@
+0052e858: .?AVCreditsScreen@Sexy@@
+0052e880: .?AVMainMenuOverlay@@
+0052e8a0: .?AVMainMenu@Sexy@@
+0052e8bc: .?AVEditListener@Sexy@@
+0052e8dc: .?AVDialog@Sexy@@
+0052e8f8: .?AVCircleDialog@Sexy@@
+0052e918: .?AVRegisterDialog@Sexy@@
+0052e93c: .?AVListListener@Sexy@@
+0052e95c: .?AVUserDialog@Sexy@@
+0052e97c: .?AVCreateUserDialog@Sexy@@
+0052e9a0: .?AVHelpWidget2@@
+0052e9bc: .?AVHelpWidget3@@
+0052e9d8: .?AVHelpBack@@
+0052e9f0: .?AVCheckboxListener@Sexy@@
+0052ea14: .?AVHelpScreen@Sexy@@
+0052ea34: .?AVSliderListener@Sexy@@
+0052ea58: .?AVOptionsDialog@Sexy@@
+0052ea7c: .?AVButtonWidget@Sexy@@
+0052ea9c: .?AVDialogButton@Sexy@@
+0052eabc: .?AVCircleButton@Sexy@@
+0052eadc: .?AVCheckbox@Sexy@@
+0052eaf8: .?AVCircleCheckbox@Sexy@@
+0052eb1c: .?AVMoreGamesScreen@Sexy@@
+0052eb40: .?AVMoreGamesAd@Sexy@@
+0052eb60: .?AVStatsDialog@Sexy@@
+0052eb80: .?AVHelpWidget1@@
+0052ebd8: .?AVLoadingScreen@Sexy@@
+0052ebfc: .?AVPracticeScreen@Sexy@@
+0052ec20: .?AVAdventureScreen@Sexy@@
+0052ec44: .?AVSexyApp@Sexy@@
+0052ec60: .?AVCircleShootApp@Sexy@@
+0052eca4: .?AVfacet@locale@std@@
+0052ecc4: .?AVcodecvt_base@std@@
+0052ece4: .?AUctype_base@std@@
+0052ed04: .?AV?$_Iosb@H@std@@
+0052ed20: .?AVios_base@std@@
+0052ed3c: .?AVD3DTestImage@Sexy@@
+0052ed5c: .?AVDDImage@Sexy@@
+0052ed78: .?AVImage@Sexy@@
+0052ed94: .?AVMemoryImage@Sexy@@
+0052edb4: .?AVFont@Sexy@@
+0052edcc: .?AVGraphics@Sexy@@
+0052ede8: .?AVDataElement@Sexy@@
+0052ee08: .?AVActiveFontLayer@Sexy@@
+0052ee2c: .?AVSysFont@Sexy@@
+0052ee48: .?AV?$basic_ios@DU?$char_traits@D@std@@@std@@
+0052ee80: .?AV?$basic_istream@DU?$char_traits@D@std@@@std@@
+0052eebc: .?AV?$ctype@D@std@@
+0052eed8: .?AV?$basic_streambuf@DU?$char_traits@D@std@@@std@@
+0052ef14: .?AVbad_cast@@
+0052ef30: .?AV?$num_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@
+0052ef84: .?AV?$codecvt@DDH@std@@
+0052efa4: .?AVD3DTester@Sexy@@
+0052efc4: .?AVSingleDataElement@Sexy@@
+0052efec: .?AV?$basic_filebuf@DU?$char_traits@D@std@@@std@@
+0052f028: .?AUTestException@D3DTester@Sexy@@
+0052f054: .?AV?$numpunct@D@std@@
+0052f074: .?AVListDataElement@Sexy@@
+0052f098: .?AV?$basic_ifstream@DU?$char_traits@D@std@@@std@@
+0052f0d4: .?AVImageFont@Sexy@@
+0052f0f4: .?AVD3DInterface@Sexy@@
+0052f114: .?AVDDInterface@Sexy@@
+0052f134: .?AVFontData@Sexy@@
+0052f368: .?AV?$basic_ostream@DU?$char_traits@D@std@@@std@@
+0052f3a4: .?AV?$basic_iostream@DU?$char_traits@D@std@@@std@@
+0052f3e0: .?AV?$num_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@
+0052f434: .?AV?$basic_fstream@DU?$char_traits@D@std@@@std@@
+0052f5a4: .?AVScrollListener@Sexy@@
+0052f5c8: .?AVWidgetManager@Sexy@@
+0052f5ec: .?AVScrollbarWidget@Sexy@@
+0052f610: .?AVEditWidget@Sexy@@
+0052f630: .?AVMoreGamesButton@Sexy@@
+0052f654: .?AVUpdateCheckDialog@Sexy@@
+0052f67c: .?AVScrollbuttonWidget@Sexy@@
+0052f6a4: .?AVSlider@Sexy@@
+0052f6c0: .?AVListWidget@Sexy@@
+0052f6e0: .?AVCursorWidget@Sexy@@
+0052f700: .?AVHyperlinkWidget@Sexy@@
+0052f818: UNKNOWN
+0052f828: LBUTTON
+0052f838: RBUTTON
+0052f848: CANCEL
+0052f858: MBUTTON
+0052f888: CLEAR
+0052f898: RETURN
+0052f8a8: SHIFT
+0052f8b8: CONTROL
+0052f8d8: PAUSE
+0052f8e8: CAPITAL
+0052f908: HANGEUL
+0052f918: HANGUL
+0052f938: FINAL
+0052f968: ESCAPE
+0052f978: CONVERT
+0052f988: NONCONVERT
+0052f998: ACCEPT
+0052f9a8: MODECHANGE
+0052f9b8: SPACE
+0052f9c8: PRIOR
+0052fa28: RIGHT
+0052fa48: SELECT
+0052fa58: PRINT
+0052fa68: EXECUTE
+0052fa78: SNAPSHOT
+0052fa88: INSERT
+0052fa98: DELETE
+0052faf8: NUMPAD1
+0052fb88: MULTIPLY
+0052fba8: SEPARATOR
+0052fbb8: SUBTRACT
+0052fbc8: DECIMAL
+0052fbd8: DIVIDE
+0052fd68: NUMLOCK
+0052fd78: SCROLL
+005301fc: .?AVPropertiesParser@Sexy@@
+00530220: .?AVHTTPTransfer@Sexy@@
+00530240: .?AUBaseRes@ResourceManager@Sexy@@
+0053026c: .?AUImageRes@ResourceManager@Sexy@@
+00530298: .?AUFontRes@ResourceManager@Sexy@@
+005302c4: .?AUSoundRes@ResourceManager@Sexy@@
+005302f0: .?AVXMLParser@Sexy@@
+00530310: .?AVBuffer@Sexy@@
+0053032c: .?AVResourceManager@Sexy@@
+00530350: .?AVBetaSupport@Sexy@@
+00530370: .?AVInternetManager@Sexy@@
+00530394: .?AVImage@ImageLib@@
+005303b4: .?AVSoundManager@Sexy@@
+005303d4: .?AVSoundInstance@Sexy@@
+005303f8: .?AVDSoundInstance@Sexy@@
+0053041c: .?AUBASS_INSTANCE@Sexy@@
+00530440: .?AUFMOD_INSTANCE@Sexy@@
+00530464: .?AVMusicInterface@Sexy@@
+00530488: .?AVDSoundManager@Sexy@@
+005304ac: .?AVBassMusicInterface@Sexy@@
+005304d4: .?AVFModMusicInterface@Sexy@@
+00530500: .?AVBigInt@@
+00530830: 1.0.5
+00530974: Error decoding zTXt chunk
+00532090: .?AV_Locimp@locale@std@@
+005320b4: .?AVruntime_error@std@@
+005320d4: .?AVfailure@ios_base@std@@
+00532134: .?AVbad_alloc@std@@
+00532150: Copyright (c) 1992-2001 by P.J. Plauger, licensed by Dinkumware, Ltd. ALL RIGHTS RESERVED.
+005321b4: .?AUmessages_base@std@@
+005321d4: .?AUmoney_base@std@@
+005321f4: .?AUtime_base@std@@
+00532210: .?AV?$num_get@_WV?$istreambuf_iterator@_WU?$char_traits@_W@std@@@std@@@std@@
+00532268: .?AV?$num_put@_WV?$ostreambuf_iterator@_WU?$char_traits@_W@std@@@std@@@std@@
+005322c0: .?AV?$num_get@GV?$istreambuf_iterator@GU?$char_traits@G@std@@@std@@@std@@
+00532318: .?AV?$num_put@GV?$ostreambuf_iterator@GU?$char_traits@G@std@@@std@@@std@@
+0053236c: .?AV?$codecvt@_WDH@std@@
+00532390: .?AV?$codecvt@GDH@std@@
+005323b0: .?AV?$ctype@_W@std@@
+005323d0: .?AV?$ctype@G@std@@
+005323f0: .?AV?$time_put@_WV?$ostreambuf_iterator@_WU?$char_traits@_W@std@@@std@@@std@@
+00532448: .?AV?$time_put@GV?$ostreambuf_iterator@GU?$char_traits@G@std@@@std@@@std@@
+0053249c: .?AV?$collate@_W@std@@
+005324bc: .?AV?$messages@_W@std@@
+005324e0: .?AV?$money_get@_WV?$istreambuf_iterator@_WU?$char_traits@_W@std@@@std@@@std@@
+00532538: .?AV?$money_put@_WV?$ostreambuf_iterator@_WU?$char_traits@_W@std@@@std@@@std@@
+00532590: .?AV?$_Mpunct@_W@std@@
+005325b0: .?AV?$collate@G@std@@
+005325d0: .?AV?$messages@G@std@@
+005325f0: .?AV?$money_get@GV?$istreambuf_iterator@GU?$char_traits@G@std@@@std@@@std@@
+00532648: .?AV?$money_put@GV?$ostreambuf_iterator@GU?$char_traits@G@std@@@std@@@std@@
+0053269c: .?AV?$_Mpunct@G@std@@
+005326bc: .?AV?$numpunct@_W@std@@
+005326dc: .?AV?$numpunct@G@std@@
+005326fc: .?AV?$moneypunct@_W$0A@@std@@
+00532724: .?AV?$moneypunct@_W$00@std@@
+0053274c: .?AV?$moneypunct@G$0A@@std@@
+00532774: .?AV?$moneypunct@G$00@std@@
+00532798: .?AV?$time_get@_WV?$istreambuf_iterator@_WU?$char_traits@_W@std@@@std@@@std@@
+005327f0: .?AV?$time_get@GV?$istreambuf_iterator@GU?$char_traits@G@std@@@std@@@std@@
+00532844: .?AV?$collate@D@std@@
+00532864: .?AV?$messages@D@std@@
+00532888: .?AV?$money_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@
+005328e0: .?AV?$money_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@
+00532934: .?AV?$_Mpunct@D@std@@
+00532958: .?AV?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@
+005329ac: .?AV?$moneypunct@D$0A@@std@@
+005329d4: .?AV?$moneypunct@D$00@std@@
+005329f8: .?AV?$time_get@DV?$istreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@
+00532a80: .?AVtype_info@@
+00532aac: .?AVbad_typeid@@
+00532ac8: .?AV__non_rtti_object@@
+00588552: StringFileInfo
+00588576: 040904b0
+0058858e: CompanyName
+005885a8: PopCap Games, Inc.
+005885d6: FileDescription
+005885f8: Zuma
+0058860a: FileVersion
+00588624: 1.0.0.1
+0058863a: InternalName
+00588654: Zuma
+00588666: LegalCopyright
+00588684: Copyright © 2003 - 2004 PopCap Games, Inc.
+005886e2: OriginalFilename
+00588704: Zuma.exe
+0058871e: ProductName
+00588738: Zuma Deluxe
+00588756: ProductVersion
+00588774: 1.0.0.1
+0058878a: SpecialBuild
+005887a4: Presented by GameHouse
+005887da: VarFileInfo
+005887fa: Translation
+00589068: Zuma Deluxe
+00589074: http://store.gamehouse.com/buyzuma.jsp?AID=%AFFIL%&D=%DAYS%&M=%MINUTES%
+00589161: NTVAMPHLWL
+005891b9: GBFBALOOMB
+0058923d: EZSYIMIENE
+005892cc: BFSUISEFME
+0058932f: PAFOAORIBP
+00589387: ZBLTTSPOOF
+005896e0: kernel32.dll
+005896ee: zumares.dll
+005896fc: DoMessage
+00589708: GetModuleHandleA
+ffdff1ac: 
+ffdffc00: 
