@@ -115,5 +115,10 @@ Curves from index 4 to 10 (`curve4` through `curve10`) are automatically detecte
 
 ---
 
-## License & Disclaimer
-This project is an independent reverse engineering and modding initiative for educational and preservation purposes. Zuma Deluxe is a trademark of PopCap Games / Electronic Arts. All rights to the original game assets remain with their respective copyright holders.
+## License & Legal Disclaimer
+
+- **Trademarks & Copyrights**: *Zuma* and *Zuma Deluxe* are registered trademarks and copyrights of **PopCap Games, Inc.** (a subsidiary of **Electronic Arts Inc.**). The retail edition analyzed in this project originates from the **GameHouse, Inc.** (RealNetworks, Inc.) distribution channel.
+- **Non-Commercial Research**: This repository is an independent reverse engineering and software preservation project conducted strictly for educational and interoperability purposes under statutory exemptions (e.g., 17 U.S.C. § 1201(f) and Directive 2009/24/EC). It is not affiliated with or endorsed by PopCap Games, Electronic Arts, or GameHouse.
+- **No Assets Distributed**: This repository does not distribute any proprietary game assets (such as `.pak` resource archives, `.dat` curve files, audio tracks, or retail executables). Users must legally own an authentic retail copy of *Zuma Deluxe* (v1.0.0.1) to apply the patches.
+- **Source License**: All original code, scripts in `.builder/`, and sidecar libraries in this repository are licensed under the [MIT License](LICENSE.md). See [LICENSE.md](LICENSE.md) for full legal terms.
+
