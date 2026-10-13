@@ -2,9 +2,23 @@
 
 > **Version:** 0.1.0 (Initial Milestone Release)  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap)  
+> **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
-ZuCompleluxe is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through runtime PE code caves, struct memory layout extensions, and lightweight sidecar DLLs.
+**ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through runtime PE code caves, struct memory layout extensions, and lightweight sidecar DLLs.
+
+This framework represents the foundational engine layer (**v0.1**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+
+---
+
+## Upcoming Project: Zuma Compleluxe (In Development)
+
+While **ZuCompleluxe** provides the low-level binary hooks and runtime enhancements, the upcoming full mod **Zuma Compleluxe** builds upon this foundation to introduce:
+
+- **High-Resolution Support (800×600)**: Upgrading the native viewport from the legacy 640×480 resolution to 800×600 for enhanced visual clarity on modern displays.
+- **Complex Multi-Path Level Design**: Introducing intricate, high-difficulty level geometry featuring multiple intersecting paths (utilizing the new 4..10 curve architecture) and multi-skull configurations.
+- **Comprehensive Visual Redesign**: Overhauled textures, refined graphical assets, and animated WebP stage backgrounds and sprite layers.
+- **Expanded Gameplay Mechanics**: Full deployment of 11-color ball sequences, custom difficulty progressions, and rebalanced level tempos.
 
 ---
 
