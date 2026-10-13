@@ -22,3 +22,7 @@ Thumbs.db
 thumbs.af
 *.swp
 *.bak
+
+# Compiled output directory
+binary/
+

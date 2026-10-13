@@ -33,12 +33,6 @@ ZuCompleluxe/
 │   ├── map_loader.md
 │   ├── map_loops.md
 │   └── toolchain_and_dll.md
-├── binary/                       # Pre-compiled binaries and sidecar DLLs
-│   ├── Zuma.exe
-│   ├── zumaextrapath.dll
-│   ├── zumawebp.dll
-│   ├── zumares.dll
-│   └── bass.dll
 ├── Zuma.exe.c / Zuma.exe.h       # Full decompiled source reference
 ├── zumaextrapath.dll.c           # Dynamic curve and HoleMgr sidecar implementation
 ├── zumawebp.dll.c                # Animated WebP renderer and sprite manager
