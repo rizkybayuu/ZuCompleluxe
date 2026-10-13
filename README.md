@@ -1,4 +1,8 @@
-# ZuCompleluxe
+# ZuCompleluxe (v0.1)
+
+> **Version:** 0.1.0 (Initial Milestone Release)  
+> **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap)  
+> **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 ZuCompleluxe is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through runtime PE code caves, struct memory layout extensions, and lightweight sidecar DLLs.
 
@@ -43,6 +47,8 @@ ZuCompleluxe/
 ├── .imports.txt                  # Vanilla PE import directory dump
 ├── .strings.txt                  # Vanilla string reference dump
 ├── .gitignore                    # Git exclusion rules
+├── LICENSE.md                    # Legal notices and MIT license
+├── CHANGELOG.md                  # Version release history
 └── README.md                     # Project documentation
 ```
 
