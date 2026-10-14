@@ -131,13 +131,56 @@ static int try_candidate(const char *s, size_t n, char *path_out, size_t cap)
     return 1;
 }
 
-/* s[0..n) adalah path .webp EKSPLISIT (mengandung '/' atau '\\'), mis. "levels/spiral/bg.webp"
- * persis seperti yang tertulis di levels.xml? Nama polos ("bg.webp") sengaja DITOLAK di sini karena
- * ambigu (tidak menunjuk folder level mana pun). */
+/* Cek apakah file .webp ada untuk path dasar 'base' (bisa sudah berakhiran .webp atau belum).
+ * Jika ada, salin ke path_out dan return 1. */
+static int check_webp_candidate(const char *base, char *path_out, size_t cap)
+{
+    char tmp[300];
+    size_t len = strlen(base);
+    if (len == 0 || len >= sizeof(tmp) - 6) return 0;
+
+    /* 1. Jika sudah berakhiran .webp */
+    if (len >= 5 && _strnicmp(base + len - 5, ".webp", 5) == 0) {
+        if (file_exists(base)) {
+            _snprintf(path_out, cap, "%s", base);
+            path_out[cap - 1] = 0;
+            return 1;
+        }
+        _snprintf(tmp, sizeof(tmp), "levels/%s", base);
+        tmp[sizeof(tmp) - 1] = 0;
+        if (file_exists(tmp)) {
+            _snprintf(path_out, cap, "%s", tmp);
+            path_out[cap - 1] = 0;
+            return 1;
+        }
+        return 0;
+    }
+
+    /* 2. Coba tambahkan .webp */
+    _snprintf(tmp, sizeof(tmp), "%s.webp", base);
+    tmp[sizeof(tmp) - 1] = 0;
+    if (file_exists(tmp)) {
+        _snprintf(path_out, cap, "%s", tmp);
+        path_out[cap - 1] = 0;
+        return 1;
+    }
+
+    _snprintf(tmp, sizeof(tmp), "levels/%s.webp", base);
+    tmp[sizeof(tmp) - 1] = 0;
+    if (file_exists(tmp)) {
+        _snprintf(path_out, cap, "%s", tmp);
+        path_out[cap - 1] = 0;
+        return 1;
+    }
+
+    return 0;
+}
+
+/* s[0..n) adalah path (mengandung '/' atau '\\'), mis. "levels/spiral/bg" atau "levels/spiral/bg.webp"
+ * atau "levels/spiral/bg.png" persis seperti yang tertulis di levels.xml / memori Level */
 static int try_explicit_path(const char *s, size_t n, char *path_out, size_t cap)
 {
-    if (n < 8 || n > 200) return 0;
-    if (_strnicmp(s + n - 5, ".webp", 5) != 0) return 0;
+    if (n < 3 || n > 200) return 0;
     char t[260];
     int has_sep = 0;
     for (size_t i = 0; i < n; i++) {
@@ -149,9 +192,19 @@ static int try_explicit_path(const char *s, size_t n, char *path_out, size_t cap
     }
     t[n] = 0;
     if (!has_sep) return 0;
-    if (file_exists(t)) { _snprintf(path_out, cap, "%s", t); path_out[cap - 1] = 0; return 1; }
-    _snprintf(path_out, cap, "levels/%s", t); path_out[cap - 1] = 0;
-    return file_exists(path_out);
+
+    /* Cek langsung atau dengan penambahan .webp */
+    if (check_webp_candidate(t, path_out, cap)) return 1;
+
+    /* Jika ada ekstensi lain (.png, .jpg, dll), kupas dan coba .webp */
+    char *last_slash = strrchr(t, '/');
+    char *dot = strrchr(last_slash ? last_slash : t, '.');
+    if (dot && dot != (last_slash ? last_slash + 1 : t)) {
+        *dot = 0;
+        if (check_webp_candidate(t, path_out, cap)) return 1;
+    }
+
+    return 0;
 }
 
 /* std::string (layout MSVC: buf[16]/ptr @+0, size @+0x10, reserve @+0x14) di offset off dalam objek o.
@@ -411,21 +464,62 @@ static int resolve_webp_path(const char *name, char *out, size_t cap)
     size_t i;
     for (i = 0; name[i] && i < sizeof t - 1; i++) t[i] = (name[i] == '\\') ? '/' : name[i];
     t[i] = 0;
-    if (file_exists(t)) { _snprintf(out, cap, "%s", t); out[cap - 1] = 0; return 1; }
-    _snprintf(out, cap, "levels/%s", t); out[cap - 1] = 0;
-    if (file_exists(out)) return 1;
-    {   /* nama polos (mis. "bg.webp"): cari di levels/<folder>/ */
+
+    /* 1. Prioritas Utama: Cek apakah ada file .webp untuk path ini (misal bg.webp, atau input + .webp) */
+    if (check_webp_candidate(t, out, cap)) return 1;
+
+    /* 2. Jika nama memiliki ekstensi lain (misal .png, .jpg, .bmp, .img), kupas ekstensi dan coba .webp */
+    char *last_slash = strrchr(t, '/');
+    char *dot = strrchr(last_slash ? last_slash : t, '.');
+    if (dot && dot != (last_slash ? last_slash + 1 : t)) {
+        *dot = 0;
+        if (check_webp_candidate(t, out, cap)) return 1;
+    }
+
+    /* 3. Jika nama berupa "levels/<folder>/<name>" dan <name> == <folder> (misal levels/spiral/spiral),
+     *    cek apakah ada "levels/<folder>/bg.webp" sebagai background */
+    if (last_slash && last_slash > t) {
+        char folder[120];
+        const char *folder_start = t;
+        if (_strnicmp(t, "levels/", 7) == 0) folder_start = t + 7;
+        size_t flen = (size_t)(last_slash - folder_start);
+        if (flen > 0 && flen < sizeof(folder)) {
+            memcpy(folder, folder_start, flen);
+            folder[flen] = 0;
+            const char *file_part = last_slash + 1;
+            if (_stricmp(file_part, folder) == 0 || _stricmp(file_part, "bg") == 0) {
+                char bgpath[260];
+                _snprintf(bgpath, sizeof(bgpath), "levels/%s/bg.webp", folder);
+                bgpath[sizeof(bgpath) - 1] = 0;
+                if (file_exists(bgpath)) {
+                    _snprintf(out, cap, "%s", bgpath);
+                    out[cap - 1] = 0;
+                    return 1;
+                }
+            }
+        }
+    }
+
+    /* 4. Nama polos tanpa folder (misal "bg" atau "bg.webp"): cari di levels/<folder>/ */
+    if (!last_slash) {
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA("levels/*", &fd);
-        if (h == INVALID_HANDLE_VALUE) return 0;
-        do {
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.') {
-                _snprintf(out, cap, "levels/%s/%s", fd.cFileName, t); out[cap - 1] = 0;
-                if (file_exists(out)) { FindClose(h); return 1; }
-            }
-        } while (FindNextFileA(h, &fd));
-        FindClose(h);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.') {
+                    char candidate[300];
+                    _snprintf(candidate, sizeof(candidate), "levels/%s/%s", fd.cFileName, t);
+                    candidate[sizeof(candidate) - 1] = 0;
+                    if (check_webp_candidate(candidate, out, cap)) {
+                        FindClose(h);
+                        return 1;
+                    }
+                }
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
     }
+
     return 0;
 }
 
@@ -438,18 +532,18 @@ __declspec(dllexport) void * __cdecl Anim_LoadImage(const uint8_t *str, char alp
     if (!str || IsBadReadPtr(str, 0x1C)) return NULL;
     uint32_t size = *(const uint32_t *)(str + 0x14);
     uint32_t res  = *(const uint32_t *)(str + 0x18);
-    if (size < 6 || size > 255 || size > res) return NULL;
+    if (size < 1 || size > 255 || size > res) return NULL;
     const char *s = (res < 0x10) ? (const char *)(str + 4) : *(const char **)(str + 4);
     if (!s || IsBadReadPtr(s, size)) return NULL;
-    if (_strnicmp(s + size - 5, ".webp", 5) != 0) return NULL;
 
     char name[260];
     if (size >= sizeof name) return NULL;
     memcpy(name, s, size); name[size] = 0;
-    logf_("LOADIMG request: %s", name);
 
     char path[300];
-    if (!resolve_webp_path(name, path, sizeof path)) { logf_("LOADIMG-MISS %s", name); return NULL; }
+    if (!resolve_webp_path(name, path, sizeof path)) return NULL; /* bukan .webp / file tidak ada -> fallback ke loader asli Zuma */
+
+    logf_("LOADIMG request: %s -> %s", name, path);
     WebpPlayer *p = wp_open(path);
     if (!p) { logf_("LOADIMG-OPEN-FAIL %s : %s", path, wp_last_error()); return NULL; }
     wp_update(p, 0);

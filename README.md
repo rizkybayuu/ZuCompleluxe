@@ -1,13 +1,13 @@
-# ZuCompleluxe (v0.1)
+# ZuCompleluxe (v0.1.1)
 
-> **Version:** 0.1.0 (Initial Milestone Release)  
+> **Version:** 0.1.1  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap)  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through runtime PE code caves, struct memory layout extensions, and lightweight sidecar DLLs.
 
-This framework represents the foundational engine layer (**v0.1**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.1.1**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 ---
 
@@ -27,7 +27,7 @@ While **ZuCompleluxe** provides the low-level binary hooks and runtime enhanceme
 - **Multi-Curve Architecture (Up to 10 Paths)**: Bypasses the native hardcoded 3-curve limit (`curve`, `curve2`, `curve3`), providing scalable support for up to 10 concurrent active ball curves (`curve4` through `curve10`) per level.
 - **Dynamic Skull Hole Management**: Expanded `HoleMgr` allocation (`0x308` bytes) supporting up to 10 distinct skull endpoints. Proxies `AddHole`, `SetHolePercent`, and `SetHoleSomething` through `zumaextrapath.dll`, allowing curves to share mouth animations seamlessly or use separate endpoints.
 - **11-Color Ball Support**: Expands the game's native ball color palette to support up to 11 discrete ball colors configured via `levels.xml`.
-- **Animated WebP Backgrounds & Sprites**: Integrated WebP demuxing and decoding via `zumawebp.dll`, enabling frame-by-frame animated backgrounds (`bg.webp`) and multi-layer sprites without modifying original PAK archives.
+- **Animated WebP Backgrounds & Sprites**: Integrated WebP demuxing and decoding via `zumawebp.dll`, enabling frame-by-frame animated backgrounds (`bg.webp`) and multi-layer sprites without modifying original PAK archives. Features smart asset resolution (omit `.webp` extension in XML) and prioritized loading hierarchy.
 - **Custom Resource and Audio Hooks**: Clean wrappers for `zumares.dll` and `bass.dll` ensuring compatibility with modern Windows environments.
 - **Zero-Pollution Logging**: All sidecar DLLs operate in silent mode by default, preventing unnecessary disk I/O and log clutter during gameplay.
 
@@ -104,13 +104,20 @@ To define 4 or more curves in a level, add extra curve attributes to the `<Graph
           curve2="spiral-2" 
           curve3="spiral-3" 
           curve4="spiral-4" 
-          image="bg.webp" 
+          image="bg" 
           dispname="Spiral of Doom" 
           gx="327" 
           gy="233">
 ```
 
 Curves from index 4 to 10 (`curve4` through `curve10`) are automatically detected and loaded by `zumaextrapath.dll`. If path coordinates end within 20 pixels of an existing skull hole, the engine reuses the endpoint and combines mouth open percentages across all feeding curves.
+
+### Smart WebP Asset Resolution & Format Priority (v0.1.1)
+
+Starting with **v0.1.1**, image paths in `levels.xml` no longer require explicit `.webp` file extensions:
+- Setting `image="bg"` will automatically resolve to `bg.webp` (or `<folder>/bg.webp`).
+- Explicit extensions such as `image="bg.webp"` remain fully supported for backward compatibility.
+- **Priority Hierarchy**: If multiple formats exist in the directory (e.g., `bg.webp`, `bg.png`, `bg.jpg`, `bg.bmp`, `bg.img`), the engine prioritizes `.webp` as `#1`. If no `.webp` is found, it cleanly falls back to Zuma's vanilla asset loader (`.jpg`, `.png`, `.gif`).
 
 ---
 
