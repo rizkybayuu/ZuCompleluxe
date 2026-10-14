@@ -1,13 +1,13 @@
-# ZuCompleluxe (v0.1.1)
+# ZuCompleluxe (v0.2.0)
 
-> **Version:** 0.1.1  
+> **Version:** 0.2.0  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap)  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through runtime PE code caves, struct memory layout extensions, and lightweight sidecar DLLs.
 
-This framework represents the foundational engine layer (**v0.1.1**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.2.0**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 ---
 
@@ -24,11 +24,16 @@ While **ZuCompleluxe** provides the low-level binary hooks and runtime enhanceme
 
 ## Key Features
 
+- **Clean 4-File Mod Distribution**: Generates strictly the modified and custom files needed to play the mod (`Zuma.exe`, `zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`). Untouched vanilla commercial files (`zumares.dll` and `bass.dll`) remain in your existing game folder and are neither copied nor distributed.
+- **Pure RX `.zcol` Trampoline & Clean PE Compliance**: Zero code caves in `.text` padding, zero writable-executable (W+X) sections, `.rdata` strictly read-only (`0x40000040`), and authentic PopCap DRM entry point `0x00589000`. Clean PE structure with zero Windows Defender false-positive triggers.
+- **Dedicated 11-Color Sidecar (`zumaextracolor.dll`)**:
+  - Full dynamic color progression: Adventure mode scales with stage progression (4 up to 11 colors), Gauntlet auto-scales with rank (Rabbit: 4, Eagle: 6, Jaguar: 8, Sun God: 10/11), and explicit `colors="X"` attributes in `levels.xml` override progression cleanly.
+  - Sentinel constructor patch (`mNumColors = 0`) enabling exact discrimination between XML-specified values and unassigned slots.
+  - Runtime std::map tree walker dynamically resolving extra ball and powerup image assets (`IMAGE_<COLOR>_<KIND>`) directly from PopCap's resource manager without hardcoded offsets.
+  - Native palette tables (RGB, spark, shadow, projectile) repointed to `.zdata` cave; frog-dots divisor extended from 6 to 11.
 - **Multi-Curve Architecture (Up to 10 Paths)**: Bypasses the native hardcoded 3-curve limit (`curve`, `curve2`, `curve3`), providing scalable support for up to 10 concurrent active ball curves (`curve4` through `curve10`) per level.
 - **Dynamic Skull Hole Management**: Expanded `HoleMgr` allocation (`0x308` bytes) supporting up to 10 distinct skull endpoints. Proxies `AddHole`, `SetHolePercent`, and `SetHoleSomething` through `zumaextrapath.dll`, allowing curves to share mouth animations seamlessly or use separate endpoints.
-- **11-Color Ball Support**: Expands the game's native ball color palette to support up to 11 discrete ball colors configured via `levels.xml`.
 - **Animated WebP Backgrounds & Sprites**: Integrated WebP demuxing and decoding via `zumawebp.dll`, enabling frame-by-frame animated backgrounds (`bg.webp`) and multi-layer sprites without modifying original PAK archives. Features smart asset resolution (omit `.webp` extension in XML) and prioritized loading hierarchy.
-- **Custom Resource and Audio Subsystems**: Rebuilt registration stub for `zumares.dll` and clean deployment of authentic `bass.dll` without reflective memory loaders.
 - **Zero-Pollution Logging**: All sidecar DLLs operate in silent mode by default, preventing unnecessary disk I/O and log clutter during gameplay.
 
 ---
@@ -38,10 +43,13 @@ While **ZuCompleluxe** provides the low-level binary hooks and runtime enhanceme
 ```
 ZuCompleluxe/
 ├── .builder/                     # Byte-level PE patchers and code cave generators
-│   ├── build_mod_exe.py          # Core binary modification (11 colors, writable .rdata, data caves)
+│   ├── patch_imports.py          # Static IAT & .zdata descriptor injector
+│   ├── patch_extracolor.py       # 11-color mod (.zcol RX trampoline, sentinel, and palettes)
 │   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage)
 │   ├── patch_extrapath.py        # Stage 1: Board curve heap array expansion and transition loops
-│   └── patch_extrapath_stage2.py # Stage 2: LevelDesc extension and HoleMgr proxy caves
+│   ├── patch_extrapath_stage2.py # Stage 2: LevelDesc extension and HoleMgr proxy caves
+│   ├── pe_util.py                # Pure-Python PE parser and section manipulator
+│   └── verify_pe.py              # Automated PE security and integrity audit
 ├── docs/                         # Reverse engineering audits, memory maps, and struct notes
 │   ├── map_audit.md
 │   ├── map_curve.md
@@ -52,15 +60,17 @@ ZuCompleluxe/
 │   ├── map_loops.md
 │   └── toolchain_and_dll.md
 ├── src/                          # C source files, sidecars, and headers
+│   ├── zumaextracolor.dll.c      # 11-ball color sidecar (palette lookup, tree walk, color progression)
 │   ├── zumaextrapath.dll.c       # Dynamic curve and HoleMgr sidecar implementation
 │   ├── zumawebp.dll.c            # Animated WebP renderer and sprite manager
-│   ├── zumawebp_player.c / .h    # libwebp demuxer and frame timer
-│   ├── zumares.dll.helper.c      # Resource & registration helper
-│   └── zumares.dll.def           # Export definitions for zumares.dll
-├── base/                         # Local authentic game binaries (git-ignored)
-│   ├── Zuma.exe                  # Vanilla Zuma Deluxe 1.0.0.1 retail executable
-│   └── bass.dll                  # Authentic BASS audio engine library
-├── binary/                       # Output build directory (git-ignored)
+│   └── zumawebp_player.c / .h    # libwebp demuxer and frame timer
+├── base/                         # Local vanilla game executable (git-ignored)
+│   └── Zuma.exe                  # Vanilla Zuma Deluxe 1.0.0.1 retail executable
+├── binary/                       # Output build directory for mod files (git-ignored)
+│   ├── Zuma.exe                  # Patched game executable
+│   ├── zumawebp.dll              # Animated WebP sidecar
+│   ├── zumaextrapath.dll         # Multi-curve sidecar
+│   └── zumaextracolor.dll        # 11-color sidecar
 ├── build.bat                     # 1-Click master builder and asset verifier
 ├── .gitignore                    # Git exclusion rules
 ├── LICENSE.md                    # Legal notices and MIT license
@@ -78,26 +88,23 @@ ZuCompleluxe/
    ```bash
    pacman -S mingw-w64-i686-gcc mingw-w64-i686-libwebp
    ```
-3. **Python 3.8+**: With `capstone` and `pefile` packages:
-   ```bash
-   pip install capstone pefile
-   ```
+3. **Python 3.8+**: Built using pure standard library (`struct`, `re`, `os`, `sys`). No third-party packages required.
 
 ### 1-Click Build (`build.bat`)
-Due to copyright protections (PopCap Games / Electronic Arts), proprietary game assets are **not distributed** in this repository. You must provide the original game binaries from your own legal retail copy of *Zuma Deluxe* (v1.0.0.1 GameHouse retail release):
-- `base/Zuma.exe` (1,292,157 bytes, MD5: `54228cda040897265f6dc9e9f9cf2b29`)
-- `base/bass.dll` (102,196 bytes)
+Due to copyright protections (PopCap Games / Electronic Arts), proprietary game assets are **not distributed** in this repository. You must provide the original game executable from your own legal retail copy of *Zuma Deluxe* (v1.0.0.1 GameHouse retail release):
+- Place vanilla `Zuma.exe` into `base/Zuma.exe` (1,292,157 bytes, MD5: `54228cda040897265f6dc9e9f9cf2b29`).
+*(Note: bass.dll and zumares.dll are untouched vanilla files already in your game directory; they do not need to be in `base/` or `binary/`)*.
 
 Run the master build script:
 ```cmd
 build.bat
 ```
 The script automatically:
-1. **Verifies / Sets up base game assets**: Checks `base\Zuma.exe` and `base\bass.dll`, auto-detects existing local installations if missing, prompts if needed, and strictly validates file sizes and MD5 hashes.
+1. **Verifies base game asset**: Checks `base\Zuma.exe`, auto-detects existing local installations if missing, prompts if needed, and validates file size and MD5 hash.
 2. **Detects 32-bit C compiler**: Automatically searches MSVC, system PATH, MSYS2 MinGW, or portable toolchains.
-3. **Compiles sidecar DLLs**: Builds `zumawebp.dll`, `zumaextrapath.dll`, `zumares.dll`, and copies authentic `bass.dll`.
-4. **Patches Zuma.exe**: Applies 11-ball colors mod, animated WebP hooks, and multi-curve runtime sidecars.
-5. **Outputs ready-to-play mod**: All 5 binaries are deployed directly to `binary\`.
+3. **Compiles sidecar DLLs**: Builds `zumawebp.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll`.
+4. **Patches Zuma.exe**: Applies static sidecar imports in `.zdata`, 11-ball colors via `.zcol`, animated WebP hooks, and multi-curve runtime sidecars.
+5. **Outputs ready-to-play mod**: All 4 mod binaries are deployed directly to `binary\` and validated with `verify_pe.py`. Copy these 4 files into your Zuma Deluxe game installation folder to play!
 
 ---
 

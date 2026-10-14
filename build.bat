@@ -17,26 +17,41 @@ REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.1.1 - 1-Click Unified Builder
-echo    Target: .\binary (Zuma.exe, zumawebp.dll, zumaextrapath.dll, zumares.dll, bass.dll)
+echo    ZuCompleluxe v0.2.0 - 1-Click Unified Builder
+echo    Target: .\binary (Zuma.exe, zumawebp.dll, zumaextrapath.dll, zumaextracolor.dll)
 echo =======================================================
 echo.
 
 REM =======================================================================
-REM [PRIORITY 0] Setup & Base Game Assets Verification (base\Zuma.exe & base\bass.dll)
+REM [PRIORITY 0] Setup & Base Game Asset Verification (.\base\Zuma.exe)
 REM =======================================================================
-set "BASE_DIR=%~dp0base"
+set "BASE_DIR=base"
+set "BIN_DIR=binary"
 if not exist "%BASE_DIR%" mkdir "%BASE_DIR%"
 
 set "EXPECTED_ZUMA_SIZE=1292157"
 set "EXPECTED_ZUMA_MD5=54228cda040897265f6dc9e9f9cf2b29"
-set "EXPECTED_BASS_SIZE=102196"
 
-REM --- Check if base files already exist in .\base ---
-if exist "%BASE_DIR%\Zuma.exe" if exist "%BASE_DIR%\bass.dll" (
-    echo [INFO] Base files Zuma.exe and bass.dll found in .\base.
+REM --- Check if base Zuma.exe already exists in .\base ---
+if exist "%BASE_DIR%\Zuma.exe" (
+    echo [INFO] Found .\base\Zuma.exe.
     goto VerifyAssets
 )
+
+echo.
+echo ===================================================================
+echo  [PREREQUISITE NOTICE]
+echo  This builder requires an authentic retail copy of Zuma Deluxe (v1.0.0.1).
+echo.
+echo  Please place your original 'Zuma.exe' into the 'base' folder:
+echo    Target Path : .\base\Zuma.exe
+echo    Target Size : %EXPECTED_ZUMA_SIZE% bytes
+echo    Target MD5  : %EXPECTED_ZUMA_MD5%
+echo.
+echo  (Note: bass.dll and zumares.dll are untouched vanilla commercial files
+echo   and do NOT need to be in .\base or .\binary. They remain in your game folder.)
+echo ===================================================================
+echo.
 
 echo [INFO] Searching for vanilla Zuma Deluxe installation on system...
 
@@ -50,27 +65,16 @@ if "%FOUND_DIR%"=="" if exist "C:\GameHouse\Zuma Deluxe\Zuma.exe" set "FOUND_DIR
 
 if not "%FOUND_DIR%"=="" (
     echo [FOUND] Detected game installation at: "%FOUND_DIR%"
-    echo [COPY] Copying Zuma.exe and bass.dll to .\base ...
+    echo [COPY] Copying Zuma.exe to .\base ...
     copy /y "%FOUND_DIR%\Zuma.exe" "%BASE_DIR%\Zuma.exe" >nul
-    if exist "%FOUND_DIR%\bass.dll" copy /y "%FOUND_DIR%\bass.dll" "%BASE_DIR%\bass.dll" >nul
     goto VerifyAssets
 )
 
 REM --- If not detected automatically, prompt user for installation path ---
-echo.
-echo -------------------------------------------------------------------
-echo  [NOTICE] Vanilla Zuma Deluxe files were not found automatically.
-echo -------------------------------------------------------------------
-echo  Required 2 original files from retail Zuma Deluxe (PopCap / GameHouse 2004):
-echo    1. Zuma.exe  (Size: %EXPECTED_ZUMA_SIZE% bytes)
-echo    2. bass.dll  (Size: %EXPECTED_BASS_SIZE% bytes)
-echo.
-echo  You must provide files from an authentic retail copy (v1.0.0.1 retail edition).
-echo -------------------------------------------------------------------
-echo.
-set /p USER_INPUT_PATH="Enter your Zuma Deluxe installation folder path (or press Enter to cancel): "
+echo [PROMPT] Enter your Zuma Deluxe installation folder path (or press Enter to cancel):
+set /p USER_INPUT_PATH="> "
 if "%USER_INPUT_PATH%"=="" (
-    echo [CANCELLED] Operation cancelled. Please place Zuma.exe and bass.dll into .\base manually.
+    echo [CANCELLED] Operation cancelled. Please place Zuma.exe into .\base\Zuma.exe manually.
     pause
     exit /b 1
 )
@@ -83,9 +87,8 @@ if not exist "%USER_INPUT_PATH%\Zuma.exe" (
     exit /b 1
 )
 
-echo [COPY] Copying files from: "%USER_INPUT_PATH%" ...
+echo [COPY] Copying Zuma.exe from: "%USER_INPUT_PATH%" ...
 copy /y "%USER_INPUT_PATH%\Zuma.exe" "%BASE_DIR%\Zuma.exe" >nul
-if exist "%USER_INPUT_PATH%\bass.dll" copy /y "%USER_INPUT_PATH%\bass.dll" "%BASE_DIR%\bass.dll" >nul
 
 :VerifyAssets
 echo [CHECK] Verifying integrity of base files in .\base ...
@@ -94,12 +97,8 @@ set "VERIFY_PASS=1"
 if not exist "%BASE_DIR%\Zuma.exe" (
     echo [ERROR] .\base\Zuma.exe was not found!
     set "VERIFY_PASS=0"
+    goto BaseSetupFailed
 )
-if not exist "%BASE_DIR%\bass.dll" (
-    echo [ERROR] .\base\bass.dll was not found!
-    set "VERIFY_PASS=0"
-)
-if "%VERIFY_PASS%"=="0" goto BaseSetupFailed
 
 for %%A in ("%BASE_DIR%\Zuma.exe") do set "ZUMA_SIZE=%%~zA"
 echo [CHECK] Zuma.exe size : %ZUMA_SIZE% bytes (Target: %EXPECTED_ZUMA_SIZE% bytes)
@@ -109,12 +108,6 @@ if not "%ZUMA_SIZE%"=="%EXPECTED_ZUMA_SIZE%" (
     goto BaseSetupFailed
 )
 
-for %%A in ("%BASE_DIR%\bass.dll") do set "BASS_SIZE=%%~zA"
-echo [CHECK] bass.dll size : %BASS_SIZE% bytes (Target: %EXPECTED_BASS_SIZE% bytes)
-if not "%BASS_SIZE%"=="%EXPECTED_BASS_SIZE%" (
-    echo [ERROR] bass.dll size mismatch! Found: %BASS_SIZE% bytes, Target: %EXPECTED_BASS_SIZE% bytes.
-    goto BaseSetupFailed
-)
 
 set "CALC_MD5="
 for /f %%H in ('certutil -hashfile "%BASE_DIR%\Zuma.exe" MD5 ^| findstr /v :') do (
@@ -354,16 +347,19 @@ echo [OK] Output folder ready : !BIN_DIR!
 echo.
 
 REM =======================================================================
-REM [PRIORITY 4] Building 5 Target Files in ./binary
+REM [PRIORITY 4] Building 4 Target Mod Files in .\binary
 REM 1. zumawebp.dll (animated WebP sidecar)
 REM 2. zumaextrapath.dll (extra path 4..10 sidecar)
-REM 3. zumares.dll (registration/resource helper)
-REM 4. bass.dll (audio engine)
-REM 5. Zuma.exe (main game executable)
+REM 3. zumaextracolor.dll (11-ball color sidecar)
+REM 4. Zuma.exe (patched game executable)
 REM =======================================================================
 
+REM Clean up any old files in .\binary
+del /f /q "!BIN_DIR!\zumares.dll" >nul 2>&1
+del /f /q "!BIN_DIR!\bass.dll" >nul 2>&1
+
 echo -------------------------------------------------------
-echo  [FILE 1/5] Building binary\zumawebp.dll (animated WebP sidecar) ...
+echo  [FILE 1/4] Building binary\zumawebp.dll (animated WebP sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_ANIM_SUCCESS=0"
 del /f /q "!BIN_DIR!\zuma_anim.dll" >nul 2>&1
@@ -400,7 +396,7 @@ if exist "!BIN_DIR!\zumawebp.dll" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/5] Building binary\zumaextrapath.dll (extra path sidecar) ...
+echo  [FILE 2/4] Building binary\zumaextrapath.dll (extra path sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_EXTRA_SUCCESS=0"
 del /f /q "!BIN_DIR!\zumaextrapath.dll" >nul 2>&1
@@ -431,57 +427,40 @@ if exist "!BIN_DIR!\zumaextrapath.dll" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/5] Building binary\zumares.dll ...
+echo  [FILE 3/4] Building binary\zumaextracolor.dll (11-color sidecar) ...
 echo -------------------------------------------------------
-set "BUILD_ZUMARES_SUCCESS=0"
-del /f /q "!BIN_DIR!\zumares.dll" >nul 2>&1
-if "!GCC32!"=="" (
-    echo [ERROR] 32-bit gcc not found for zumares.dll
-) else (
-    echo [COMPILING] zumares.dll using !GCC32!
+set "BUILD_COLOR_SUCCESS=0"
+del /f /q "!BIN_DIR!\zumaextracolor.dll" >nul 2>&1
+if not "!GCC32!"=="" (
+    echo [COMPILING] zumaextracolor.dll using !GCC32!
     for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
-    "!GCC32!" -m32 -O2 -shared -Wl,--kill-at -o "!BIN_DIR!\zumares.dll" src\zumares.dll.helper.c src\zumares.dll.def >nul 2>&1
-    if !ERRORLEVEL! neq 0 (
-        echo [ERROR] Compile zumares.dll failed
-        del /f /q "!BIN_DIR!\zumares.dll" >nul 2>&1
-    ) else (
-        findstr /c:"isTrial" "!BIN_DIR!\zumares.dll" >nul
-        if !ERRORLEVEL! equ 0 (
-            set "BUILD_ZUMARES_SUCCESS=1"
-            echo [OK] zumares.dll compiled, export isTrial verified
-        ) else (
-            echo [ERROR] zumares.dll generated but export isTrial is missing
-            del /f /q "!BIN_DIR!\zumares.dll" >nul 2>&1
-        )
-    )
-)
-
-if exist "!BIN_DIR!\zumares.dll" (
-    for %%A in ("!BIN_DIR!\zumares.dll") do echo [READY] binary\zumares.dll - %%~zA bytes
+    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c -static -Wl,--kill-at >nul 2>&1
 ) else (
-    echo [ERROR] Failed to produce binary\zumares.dll
+    echo [COMPILING] zumaextracolor.dll using zig cc
+    python -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c >nul 2>&1
 )
-echo.
-
-echo -------------------------------------------------------
-echo  [FILE 4/5] Deploying binary\bass.dll (Audio Engine) ...
-echo -------------------------------------------------------
-set "BUILD_BASS_SUCCESS=0"
-del /f /q "!BIN_DIR!\bass.dll" >nul 2>&1
-if exist "%BASE_DIR%\bass.dll" (
-    copy /y "%BASE_DIR%\bass.dll" "!BIN_DIR!\bass.dll" >nul
-    if exist "!BIN_DIR!\bass.dll" (
-        set "BUILD_BASS_SUCCESS=1"
-        for %%A in ("!BIN_DIR!\bass.dll") do echo [OK] bass.dll deployed clean from base\ - %%~zA bytes
+if exist "!BIN_DIR!\zumaextracolor.dll" (
+    findstr /c:"ZEC_ExtractAll" "!BIN_DIR!\zumaextracolor.dll" >nul
+    if !ERRORLEVEL! equ 0 (
+        set "BUILD_COLOR_SUCCESS=1"
+        echo [OK] zumaextracolor.dll compiled, export ZEC_ExtractAll verified
+    ) else (
+        echo [ERROR] DLL generated but export ZEC_ExtractAll is missing
+        del /f /q "!BIN_DIR!\zumaextracolor.dll" >nul 2>&1
     )
+) else (
+    echo [ERROR] Compile zumaextracolor.dll failed
 )
-if "!BUILD_BASS_SUCCESS!"=="0" (
-    echo [ERROR] Failed to deploy binary\bass.dll from base\bass.dll.
+
+if exist "!BIN_DIR!\zumaextracolor.dll" (
+    for %%A in ("!BIN_DIR!\zumaextracolor.dll") do echo [READY] binary\zumaextracolor.dll - %%~zA bytes
+) else (
+    echo [ERROR] Failed to produce binary\zumaextracolor.dll
 )
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/5] Compiling and Building binary\Zuma.exe ...
+echo  [FILE 4/4] Compiling and Building binary\Zuma.exe ...
 echo -------------------------------------------------------
 set "SRC_ZUMA_VANILLA="
 if exist "%BASE_DIR%\Zuma.exe" set "SRC_ZUMA_VANILLA=%BASE_DIR%\Zuma.exe"
@@ -498,7 +477,7 @@ if "!SRC_ZUMA_VANILLA!"=="" (
     goto BuildSummary
 )
 
-REM 1. Inject static sidecar imports into .zdata (zumaextrapath.dll & zumawebp.dll)
+REM 1. Inject static sidecar imports into .zdata (zumaextrapath.dll, zumawebp.dll, zumaextracolor.dll)
 if exist ".builder\patch_imports.py" (
     echo [PATCHING] Injecting static sidecar imports into .zdata...
     python ".builder\patch_imports.py" "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe"
@@ -511,13 +490,23 @@ if exist ".builder\patch_imports.py" (
     copy /y "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe" >nul
 )
 
-REM 2. Automated Mod Binary Synthesis (apply 11-ball colors mod directly to executable)
+REM 2. Automated Mod Binary Synthesis (apply 11-ball colors mod via .zcol and zumaextracolor.dll)
 if exist "!BIN_DIR!\Zuma.exe" (
-    if exist ".builder\build_mod_exe.py" (
-        python ".builder\build_mod_exe.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
-        if exist "!BIN_DIR!\Zuma.exe" set "BUILD_SUCCESS=1"
+    if exist ".builder\patch_extracolor.py" (
+        echo [PATCHING] Applying 11-ball colors mod via .zcol and zumaextracolor.dll...
+        python ".builder\patch_extracolor.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        if !ERRORLEVEL! equ 0 (
+            set "BUILD_SUCCESS=1"
+            echo [OK] Extra colors mod applied
+        ) else (
+            echo [ERROR] patch_extracolor.py failed
+            set "ALL_OK=0"
+            goto BuildSummary
+        )
     ) else (
-        set "BUILD_SUCCESS=1"
+        echo [ERROR] .builder\patch_extracolor.py not found
+        set "ALL_OK=0"
+        goto BuildSummary
     )
 )
 
@@ -587,37 +576,30 @@ echo =======================================================
 set "ALL_OK=1"
 
 if exist "!BIN_DIR!\Zuma.exe" (
-    for %%A in ("!BIN_DIR!\Zuma.exe") do echo  [OK] .\binary\Zuma.exe     - %%~zA bytes
+    for %%A in ("!BIN_DIR!\Zuma.exe") do echo  [OK] .\binary\Zuma.exe          - %%~zA bytes
 ) else (
     echo  [MISSING] .\binary\Zuma.exe
     set "ALL_OK=0"
 )
 
 if exist "!BIN_DIR!\zumawebp.dll" (
-    for %%A in ("!BIN_DIR!\zumawebp.dll") do echo  [OK] .\binary\zumawebp.dll  - %%~zA bytes
+    for %%A in ("!BIN_DIR!\zumawebp.dll") do echo  [OK] .\binary\zumawebp.dll       - %%~zA bytes
 ) else (
     echo  [MISSING] .\binary\zumawebp.dll
     set "ALL_OK=0"
 )
 
-if exist "!BIN_DIR!\zumares.dll" (
-    for %%A in ("!BIN_DIR!\zumares.dll") do echo  [OK] .\binary\zumares.dll       - %%~zA bytes
-) else (
-    echo  [MISSING] .\binary\zumares.dll
-    set "ALL_OK=0"
-)
-
-if exist "!BIN_DIR!\bass.dll" (
-    for %%A in ("!BIN_DIR!\bass.dll") do echo  [OK] .\binary\bass.dll          - %%~zA bytes
-) else (
-    echo  [MISSING] .\binary\bass.dll
-    set "ALL_OK=0"
-)
-
 if exist "!BIN_DIR!\zumaextrapath.dll" (
-    for %%A in ("!BIN_DIR!\zumaextrapath.dll") do echo  [OK] .\binary\zumaextrapath.dll - %%~zA bytes
+    for %%A in ("!BIN_DIR!\zumaextrapath.dll") do echo  [OK] .\binary\zumaextrapath.dll  - %%~zA bytes
 ) else (
     echo  [MISSING] .\binary\zumaextrapath.dll
+    set "ALL_OK=0"
+)
+
+if exist "!BIN_DIR!\zumaextracolor.dll" (
+    for %%A in ("!BIN_DIR!\zumaextracolor.dll") do echo  [OK] .\binary\zumaextracolor.dll - %%~zA bytes
+) else (
+    echo  [MISSING] .\binary\zumaextracolor.dll
     set "ALL_OK=0"
 )
 
@@ -638,7 +620,7 @@ echo =======================================================
 
 if "!ALL_OK!"=="1" (
     echo.
-    echo  [SUCCESS] All 5 binaries are ready in .\binary!
+    echo  [SUCCESS] All 4 mod binaries are ready in .\binary!
     echo.
 ) else (
     echo.

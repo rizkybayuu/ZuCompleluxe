@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.0] - 2026-10-14
+
+### Added
+- **Dedicated 11-Color Sidecar (`zumaextracolor.dll`)**:
+  - Implemented dynamic ball color progression across both Adventure and Gauntlet modes.
+  - Adventure mode dynamically maps stage progression (4 up to 11 colors), while Gauntlet mode scales by rank (Rabbit: 4, Eagle: 6, Jaguar: 8, Sun God: 10/11).
+  - Explicit `colors="X"` attributes in `levels.xml` cleanly override dynamic progression and propagate across all curve slots.
+  - Runtime std::map tree walker dynamically extracts mod image assets (`IMAGE_<COLOR>_<KIND>`) directly from PopCap's resource manager without hardcoded pointers.
+  - Implemented sentinel constructor patch in `CurveDesc` (`mNumColors = 0`) to distinguish explicit XML overrides from unassigned curves.
+- **Pure RX `.zcol` Trampoline Architecture**:
+  - Introduced `.zcol` pure executable section (Execute/Read) for trampoline stubs and IAT forwarding.
+  - Eliminated raw `.text` padding code caves (formerly 0x4FD900 cave) and abolished all W+X (Writable + Executable) section flags.
+  - Preserved `.rdata` read-only characteristics (`0x40000040`) and authentic PopCap DRM entry point `0x00589000`.
+- **Clean 4-File Mod Distribution Model**:
+  - Removed redundant commercial vanilla libraries (`zumares.dll`, `bass.dll`) from build output and prerequisite checks.
+  - Distribution produces strictly the 4 modified files (`Zuma.exe`, `zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`).
+- **PE Security & Integrity Audit Tool (`verify_pe.py`)**:
+  - Validates section permissions (no W+X, `.rdata` read-only, `.zcol` pure RX), entry point authenticity, IAT integrity, and DLL export presence.
+
+### Removed
+- Removed legacy monolithic patcher `.builder/build_mod_exe.py` (fully replaced by `.builder/patch_extracolor.py` and `zumaextracolor.dll`).
+- Removed obsolete `src/zumares.dll.helper.c` and `src/zumares.dll.def`.
+
+---
+
 ## [0.1.1] - 2026-10-14
 
 ### Added

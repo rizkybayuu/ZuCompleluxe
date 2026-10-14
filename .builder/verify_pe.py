@@ -62,7 +62,7 @@ def verify_pe(target_exe_path, vanilla_exe_path, binary_dir):
 
     # 4. Check import resolution against built DLLs
     target_imports = pe.get_imports()
-    for dll_name in ['zumaextrapath.dll', 'zumawebp.dll', 'zumares.dll']:
+    for dll_name in ['zumaextrapath.dll', 'zumawebp.dll', 'zumaextracolor.dll']:
         dll_path = os.path.join(binary_dir, dll_name)
         if not os.path.exists(dll_path):
             errors.append(f"Required sidecar DLL not found: {dll_path}")

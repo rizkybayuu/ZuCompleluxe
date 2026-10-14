@@ -30,6 +30,14 @@ NEW_DLLS = [
     ('zumawebp.dll', [
         'Anim_PreDraw',
         'Anim_LoadImage'
+    ]),
+    ('zumaextracolor.dll', [
+        'ZEC_ExtractAll',
+        'ZEC_GetBallImage',
+        'ZEC_GetBombImage',
+        'ZEC_GetLightImage',
+        'ZEC_GetPowerupImage',
+        'ZEC_ApplyColors'
     ])
 ]
 

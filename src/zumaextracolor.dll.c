@@ -1,0 +1,205 @@
+/*
+ * zumaextracolor.dll.c - 11-ball color sidecar for Zuma Deluxe 1.0.0.1 retail
+ *
+ * Implements resource image lookup, extraction from std::map<std::string, ResInfo*>,
+ * and dynamic color progression for Gauntlet and Adventure modes.
+ * Linked dynamically via .zdata IAT and .zcol pure RX trampoline section.
+ */
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdarg.h>
+
+#if defined(_WIN32)
+#  define ZEC_API __declspec(dllexport)
+#else
+#  define ZEC_API
+#  define __cdecl
+#endif
+
+#define ZEC_MAGIC     0x4243455Au   /* "ZECB" little-endian */
+#define ZEC_VERSION   1u
+#define ZEC_NSLOTS    11            /* colors 0..10 */
+#define ZEC_NVANILLA  6             /* colors 0..5 come from the game's own globals */
+#define ZEC_NEXTRA    5             /* orange, navy, cyan, black, cream */
+#define ZEC_NKINDS    6
+#define ZEC_NODE_CAP  200000        /* sanity cap for the tree walk */
+
+enum { K_BALL, K_ACCURACY, K_BACKWARDS, K_SLOW, K_BOMB, K_LIGHT };
+
+static void zec_log(const char *fmt, ...)
+{
+#ifdef ZEC_DEBUG
+    FILE *f = fopen("zumaextracolor.log", "a");
+    if (!f) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fflush(f);
+    fclose(f);
+#else
+    (void)fmt;
+#endif
+}
+
+/* Written statically by the patcher at the start of the .zdata cave (all fields are VAs/dwords). */
+typedef struct ZecBlock {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t images[ZEC_NKINDS];                   /* VA of each 11-slot Image* array in .zdata   */
+    uint32_t vanilla[ZEC_NKINDS][ZEC_NVANILLA];    /* VA of game globals holding Image* (0..5)    */
+    uint32_t gauntlet_flag;                        /* VA of mode flag, set by the entry stub      */
+    uint32_t game_get_image;                       /* VA of GetImage(int id), cdecl (0x42A010)    */
+} ZecBlock;
+
+typedef void *(__cdecl *GetImageFn)(int);
+#define AT(T, va) ((T)(uintptr_t)(va))
+
+static const ZecBlock *g_blk;
+
+static const char *const kColor[ZEC_NEXTRA]  = { "ORANGE", "NAVY", "CYAN", "BLACK", "CREAM" };
+static const char *const kKind[ZEC_NKINDS]   = { "BALL", "ACCURACY", "BACKWARDS", "SLOW", "BOMB", "LIGHT" };
+
+/* ---- 1. Resource extraction ------------------------------------------------------------ */
+/* MSVC 7.1 std::map<std::string, ResInfo*> node, as used by the existing cave:
+ *   +0x00 left, +0x04 parent, +0x08 right
+ *   +0x0C std::string { alloc, buf[16] @+0x10, size @+0x20, res @+0x24 }  (res<16 => inline)
+ *   +0x28 ResInfo*   (image pointer = ResInfo +0x40)
+ *   +0x2C color, +0x2D isnil
+ */
+#define N_LEFT(n)   (*(uint8_t **)((n) + 0x00))
+#define N_RIGHT(n)  (*(uint8_t **)((n) + 0x08))
+#define N_ISNIL(n)  (*(uint8_t *)((n) + 0x2D))
+#define N_KEYRES(n) (*(uint32_t *)((n) + 0x24))
+#define N_KEY(n)    (N_KEYRES(n) < 16 ? (const char *)((n) + 0x10) : *(const char **)((n) + 0x10))
+#define N_RES(n)    (*(uint8_t **)((n) + 0x28))
+#define RES_IMAGE(r) (*(uint32_t *)((r) + 0x40))
+
+static int classify(const char *k, int *color, int *kind)
+{
+    int c, kd;
+    if (strncmp(k, "IMAGE_", 6) != 0) return 0;
+    k += 6;
+    for (c = 0; c < ZEC_NEXTRA; c++) {
+        size_t l = strlen(kColor[c]);
+        if (strncmp(k, kColor[c], l) == 0 && k[l] == '_') {
+            for (kd = 0; kd < ZEC_NKINDS; kd++)
+                if (strcmp(k + l + 1, kKind[kd]) == 0) { *color = c; *kind = kd; return 1; }
+        }
+    }
+    return 0;
+}
+
+static void walk(uint8_t *n, uint8_t *head, int *budget)
+{
+    int color, kind;
+    uint8_t *res;
+    if (!n || n == head || N_ISNIL(n) || --*budget < 0) return;
+    walk(N_LEFT(n), head, budget);
+    res = N_RES(n);
+    if (res && RES_IMAGE(res) && classify(N_KEY(n), &color, &kind)) {
+        uint32_t img = RES_IMAGE(res);
+        AT(uint32_t *, g_blk->images[kind])[ZEC_NVANILLA + color] = img;
+        zec_log("[ZEC] Matched %s -> kind=%d, color=%d, img=0x%08X\n", N_KEY(n), kind, color, img);
+    }
+    walk(N_RIGHT(n), head, budget);
+}
+
+/* Called by the extraction stub AFTER the vanilla extractor ran. resMgr = the stub's argument. */
+ZEC_API void __cdecl ZEC_ExtractAll(void *resMgr, const ZecBlock *blk)
+{
+    int k, i, budget = ZEC_NODE_CAP;
+    uint8_t *head, *root;
+    zec_log("[ZEC] ZEC_ExtractAll called: resMgr=%p, blk=%p\n", resMgr, blk);
+    if (!blk) {
+        zec_log("[ZEC] Error: blk is NULL\n");
+        return;
+    }
+    zec_log("[ZEC] blk magic=0x%08X, ver=%u\n", blk->magic, blk->version);
+    if (blk->magic != ZEC_MAGIC || blk->version != ZEC_VERSION || !resMgr) {
+        zec_log("[ZEC] Error: validation failed (magic/ver/resMgr)\n");
+        return;
+    }
+    g_blk = blk;
+    for (k = 0; k < ZEC_NKINDS; k++) {
+        for (i = 0; i < ZEC_NVANILLA; i++) {
+            uint32_t v_va = blk->vanilla[k][i];
+            uint32_t v_val = *AT(uint32_t *, v_va);
+            AT(uint32_t *, blk->images[k])[i] = v_val;
+        }
+    }
+    zec_log("[ZEC] Vanilla globals copied successfully\n");
+    head = *(uint8_t **)((uint8_t *)resMgr + 8);
+    zec_log("[ZEC] head=%p\n", head);
+    if (!head) return;
+    root = *(uint8_t **)(head + 4);
+    zec_log("[ZEC] root=%p\n", root);
+    walk(root, head, &budget);
+    zec_log("[ZEC] Tree walk complete. Remaining budget=%d\n", budget);
+}
+
+/* ---- 2. Image getters (cdecl, called through 6-byte "jmp [IAT]" thunks) ---------------- */
+static int clamp_color(int c) { return c < 0 ? 0 : (c > ZEC_NSLOTS - 1 ? ZEC_NSLOTS - 1 : c); }
+
+static void *pick(int kind, int color)
+{
+    uint32_t *a;
+    uint32_t img;
+    if (!g_blk) return NULL;
+    a = AT(uint32_t *, g_blk->images[kind]);
+    img = a[clamp_color(color)];
+    return AT(void *, img ? img : a[0]);          /* never return NULL */
+}
+
+ZEC_API void *__cdecl ZEC_GetBallImage(int color)  { return pick(K_BALL,  color); }
+ZEC_API void *__cdecl ZEC_GetBombImage(int color)  { return pick(K_BOMB,  color); }
+ZEC_API void *__cdecl ZEC_GetLightImage(int color) { return pick(K_LIGHT, color); }
+
+/* Original convention: color on the stack, base id in ECX. The stub thunk converts it to
+ * cdecl (color, baseId), so this stays a normal exported function. */
+ZEC_API void *__cdecl ZEC_GetPowerupImage(int color, int baseId)
+{
+    color = clamp_color(color);
+    switch (baseId) {
+    case 0x56: return pick(K_ACCURACY,  color);
+    case 0x5C: return pick(K_BACKWARDS, color);
+    case 0x62: return pick(K_SLOW,      color);
+    default:   return g_blk ? AT(GetImageFn, g_blk->game_get_image)(color + baseId) : NULL;
+    }
+}
+
+/* ---- 3. Color progression --------------------------------------------------------------- */
+/* PLACEHOLDER table, tune freely. Index = the value the game keeps at [level+0xA4] in Adventure
+ * (the same number vanilla divides by 3). Whether it is 0- or 1-based is still unverified. */
+static const uint8_t kAdvByStage[15] = { 4, 4, 4, 5, 5, 6, 6, 7, 8, 9, 10, 10, 11, 11, 11 };
+
+ZEC_API int __cdecl ZEC_NumColors(int tier, int sub, int stage, int isGauntlet, int xmlColors)
+{
+    if (isGauntlet) {                              /* same rule as the existing cave */
+        if (tier < 0) tier = 0;
+        if (tier < 3) return 4 + 2 * tier;         /* Rabbit 4 / Eagle 6 / Jaguar 8  */
+        return sub >= 10 ? 11 : 10;                /* Sun God 1-10 -> 10, 11+ -> 11  */
+    }
+    if (xmlColors > 0) return xmlColors > ZEC_NSLOTS ? ZEC_NSLOTS : xmlColors;
+    if (stage < 0) stage = 0;
+    if (stage > 14) stage = 14;
+    return kAdvByStage[stage];
+}
+
+/* Replacement for vanilla's "curve->mNumColors = esi" loop.
+ * level = edi at the loop, count = eax (vanilla 0x404CF0 result, max 3).
+ * Slot i colors field = level + 0xE4 + i*0x7C. */
+ZEC_API void __cdecl ZEC_ApplyColors(uint8_t *level, int count, int isGauntlet)
+{
+    int i, n, xml, stage, sub;
+    if (!level || count <= 0) return;
+    xml = *(int *)(level + 0xE4);
+    stage = *(int *)(level + 0xA4);
+    sub = *(int *)(level + 0xA8);
+    n = ZEC_NumColors(stage, sub, stage, isGauntlet, xml);
+    zec_log("[ZEC] ApplyColors: isGauntlet=%d, stage=%d, sub=%d, xml=%d -> result=%d (curves=%d)\n",
+            isGauntlet, stage, sub, xml, n, count);
+    for (i = 0; i < count; i++)
+        *(int *)(level + 0xE4 + i * 0x7C) = n;
+}
