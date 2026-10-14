@@ -1,15 +1,15 @@
-/* zuma_anim.c - Sidecar DLL animated WebP background untuk Zuma Deluxe v1.0.0.1 (Tahap 3).
+/* zumawebp.dll.c - Sidecar DLL for animated WebP backgrounds and sprites for Zuma Deluxe v1.0.0.1 (Stage 3).
  *
- * Konvensi: levels/<id>/bg.webp  -> dimainkan sebagai background level <id>.
- *           Tanpa file itu, background asli TIDAK disentuh.
- * Uji cepat: letakkan "zuma_anim_force.webp" di folder game -> dipakai untuk SEMUA background.
+ * Convention: levels/<id>/bg.webp  -> played as background for level <id>.
+ *             Without that file, original background is NOT modified.
+ * Quick test: place "zuma_anim_force.webp" in game root -> used for ALL backgrounds.
  *
- * Hook (patch_anim_hook.py) memanggil Anim_PreDraw(Level*, Image*) sebelum DrawImage(background).
- * ID level dicari dengan memindai memori objek Level (dan objek yang ditunjuknya) untuk std::string
- * yang isinya = nama folder berisi bg.webp. Tidak ada offset ID yang ditebak; kalau tidak ketemu,
- * dump memori Level ditulis ke zumawebp.log supaya offset bisa dipastikan.
+ * Hook (patch_anim_hook.py) calls Anim_PreDraw(Level*, Image*) before DrawImage(background).
+ * Level ID is resolved by scanning Level object memory (and referenced objects) for std::string
+ * matching folder names containing bg.webp. No guessed offsets; if not found, Level memory dump
+ * is written to zumawebp.log for verification.
  *
- * Build (32-bit): lihat build_dll.txt
+ * Build (32-bit): see build.bat
  */
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0501
@@ -29,31 +29,31 @@
 #define LEVEL_SCAN_BYTES      0x200
 #define RESOLVE_INTERVAL_MS   3000
 #define MAX_SLOTS             64
-#define LEVEL_SPRITE_LAYERS   5       /* list sprite di Level+8+k*12 (lihat Level::Load 0x00415B10) */
+#define LEVEL_SPRITE_LAYERS   5       /* sprite list at Level+8+k*12 (see Level::Load 0x00415B10) */
 
 typedef void (__fastcall *BitsChangedFn)(void *img);
 
 typedef struct {
     void       *level, *img;
-    uint32_t   *bits;          /* bits yang terakhir kita tulis */
-    WebpPlayer *player;        /* NULL = tidak ada animasi untuk slot ini */
+    uint32_t   *bits;          /* last written bits */
+    WebpPlayer *player;        /* NULL = no animation for this slot */
     char        path[160];
     DWORD       resolved_at;
     int         used, dirty, is_sprite;
-    unsigned    ticks;         /* berapa kali frame berganti (untuk log) */
+    unsigned    ticks;         /* frame change counter (for logging) */
 } Slot;
 
 static Slot g_slots[MAX_SLOTS];
 static int  g_next_victim = 0;
 static int  g_dumps = 0;
 
-/* LOG: SELALU AKTIF -> zumawebp.log di folder exe (dikosongkan tiap game start).
- * Matikan dengan membuat file kosong "zumawebp_nolog.txt". Log ekstra-detail (dump memori dll) aktif bila
- * ada "zumawebp_debug.txt". Tiap baris diawali GetTickCount (ms). Dibuka-tutup per baris -> tetap utuh walau crash. */
+/* LOG: ALWAYS ACTIVE -> zumawebp.log in exe folder (cleared on each game start).
+ * Disable by creating empty file "zumawebp_nolog.txt". Verbose debug logging (memory dumps etc.)
+ * active if "zumawebp_debug.txt" exists. Each line prefixed with GetTickCount (ms). Flushed per line. */
 static int  g_log_on = 0;
 static int  g_verbose = 0;
 static char g_log_path[MAX_PATH] = "zumawebp.log";
-static const char *volatile g_stage = "init";   /* tahap terakhir; dicetak saat crash */
+static const char *volatile g_stage = "init";   /* last stage; printed on crash */
 
 static void logf_(const char *fmt, ...)
 {
@@ -66,8 +66,8 @@ static void logf_(const char *fmt, ...)
     fclose(f);
 }
 
-/* Tangkap crash (access violation dsb) yang terjadi di kode DLL ini atau di Zuma.exe, bukan yang disebabkan
- * IsBadReadPtr (alamat fault-nya di kernel32 -> diabaikan). Hanya mencatat, lalu biarkan handler game jalan. */
+/* Catch crashes (access violations etc.) occurring inside this DLL or Zuma.exe, ignoring faults
+ * from IsBadReadPtr (where fault address is in kernel32). Logs registers and passes to game handler. */
 static LONG CALLBACK veh_(PEXCEPTION_POINTERS ep)
 {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
@@ -94,8 +94,8 @@ static LONG CALLBACK veh_(PEXCEPTION_POINTERS ep)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-/* WebP bisa punya alpha. Background level adalah lapisan paling bawah dan Zuma tidak membersihkan layar
- * sebelum menggambarnya, jadi piksel transparan dikomposit di atas HITAM (alpha benar, bukan RGB mentah). */
+/* WebP can contain alpha. The level background is the bottom layer and Zuma does not clear the screen
+ * before drawing it, so transparent pixels are composited onto BLACK (proper alpha, not raw RGB). */
 static uint32_t flat(uint32_t p)
 {
     uint32_t a = p >> 24;
@@ -117,7 +117,7 @@ static int file_exists(const char *p)
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-/* s[0..n) adalah nama folder level? Jika levels/<s>/bg.webp ada -> isi path_out. */
+/* s[0..n) is level folder name? If levels/<s>/bg.webp exists -> fill path_out. */
 static int try_candidate(const char *s, size_t n, char *path_out, size_t cap)
 {
     if (n < 1 || n > 48) return 0;
@@ -131,15 +131,15 @@ static int try_candidate(const char *s, size_t n, char *path_out, size_t cap)
     return 1;
 }
 
-/* Cek apakah file .webp ada untuk path dasar 'base' (bisa sudah berakhiran .webp atau belum).
- * Jika ada, salin ke path_out dan return 1. */
+/* Check whether .webp file exists for base path 'base' (with or without .webp extension).
+ * If exists, copy to path_out and return 1. */
 static int check_webp_candidate(const char *base, char *path_out, size_t cap)
 {
     char tmp[300];
     size_t len = strlen(base);
     if (len == 0 || len >= sizeof(tmp) - 6) return 0;
 
-    /* 1. Jika sudah berakhiran .webp */
+    /* 1. If already ends with .webp */
     if (len >= 5 && _strnicmp(base + len - 5, ".webp", 5) == 0) {
         if (file_exists(base)) {
             _snprintf(path_out, cap, "%s", base);
@@ -156,7 +156,7 @@ static int check_webp_candidate(const char *base, char *path_out, size_t cap)
         return 0;
     }
 
-    /* 2. Coba tambahkan .webp */
+    /* 2. Try appending .webp */
     _snprintf(tmp, sizeof(tmp), "%s.webp", base);
     tmp[sizeof(tmp) - 1] = 0;
     if (file_exists(tmp)) {
@@ -176,8 +176,8 @@ static int check_webp_candidate(const char *base, char *path_out, size_t cap)
     return 0;
 }
 
-/* s[0..n) adalah path (mengandung '/' atau '\\'), mis. "levels/spiral/bg" atau "levels/spiral/bg.webp"
- * atau "levels/spiral/bg.png" persis seperti yang tertulis di levels.xml / memori Level */
+/* s[0..n) is a path (contains '/' or '\\'), e.g. "levels/spiral/bg" or "levels/spiral/bg.webp"
+ * or "levels/spiral/bg.png" as written in levels.xml / Level memory */
 static int try_explicit_path(const char *s, size_t n, char *path_out, size_t cap)
 {
     if (n < 3 || n > 200) return 0;
@@ -193,10 +193,10 @@ static int try_explicit_path(const char *s, size_t n, char *path_out, size_t cap
     t[n] = 0;
     if (!has_sep) return 0;
 
-    /* Cek langsung atau dengan penambahan .webp */
+    /* Check directly or with .webp appended */
     if (check_webp_candidate(t, path_out, cap)) return 1;
 
-    /* Jika ada ekstensi lain (.png, .jpg, dll), kupas dan coba .webp */
+    /* If another extension exists (.png, .jpg, etc.), strip and try .webp */
     char *last_slash = strrchr(t, '/');
     char *dot = strrchr(last_slash ? last_slash : t, '.');
     if (dot && dot != (last_slash ? last_slash + 1 : t)) {
@@ -207,8 +207,8 @@ static int try_explicit_path(const char *s, size_t n, char *path_out, size_t cap
     return 0;
 }
 
-/* std::string (layout MSVC: buf[16]/ptr @+0, size @+0x10, reserve @+0x14) di offset off dalam objek o.
- * Return pointer ke karakter (atau NULL jika bukan string yang valid) dan isi *psize. */
+/* std::string (MSVC layout: buf[16]/ptr @+0, size @+0x10, reserve @+0x14) at offset off in object o.
+ * Returns pointer to characters (or NULL if invalid string) and sets *psize. */
 static const char *string_at(const uint8_t *o, size_t len, size_t off, uint32_t *psize)
 {
     if (off + 0x18 > len) return NULL;
@@ -230,8 +230,8 @@ static const char *string_at(const uint8_t *o, size_t len, size_t off, uint32_t 
     return NULL;
 }
 
-/* mode 0 = cari path .webp eksplisit (sumber paling pasti: nilai image= dari levels.xml)
- * mode 1 = cari nama folder level (id) yang punya levels/<id>/bg.webp */
+/* mode 0 = search for explicit .webp path (most reliable: image= attribute from levels.xml)
+ * mode 1 = search for level folder name (id) that contains levels/<id>/bg.webp */
 static int scan_object(const uint8_t *o, size_t len, int mode, char *path_out, size_t cap, size_t *off_out)
 {
     for (size_t off = 0; off + 0x18 <= len; off += 4) {
@@ -246,14 +246,14 @@ static int scan_object(const uint8_t *o, size_t len, int mode, char *path_out, s
     return 0;
 }
 
-static char g_how[64];   /* dari mana path terakhir ditemukan (untuk log) */
+static char g_how[64];   /* source where path was resolved from (for logging) */
 
-/* Urutan prioritas (dari paling tepercaya):
- *   1. path .webp eksplisit langsung di objek Level
- *   2. id level langsung di objek Level
- *   3. path .webp eksplisit di objek yang ditunjuk Level
- *   4. id di objek yang ditunjuk Level  (PALING RAWAN SALAH: objek bersama bisa memuat id level lain)
- * Sebelumnya urutannya campur: id dari objek yang ditunjuk bisa menang atas id milik Level sendiri. */
+/* Priority hierarchy (most to least trusted):
+ *   1. explicit .webp path directly inside Level object
+ *   2. level id directly inside Level object
+ *   3. explicit .webp path inside object referenced by Level
+ *   4. level id inside object referenced by Level (most prone to error: shared objects may hold other level IDs)
+ */
 static int find_bg_path(const void *level, char *path_out, size_t cap)
 {
     if (file_exists(FORCE_FILE)) { _snprintf(path_out, cap, "%s", FORCE_FILE); path_out[cap - 1] = 0; _snprintf(g_how, sizeof g_how, "force-file"); return 1; }
@@ -267,7 +267,7 @@ static int find_bg_path(const void *level, char *path_out, size_t cap)
             return 1;
         }
     for (mode = 0; mode < 2; mode++) {
-        for (size_t po = 0; po + 4 <= LEVEL_SCAN_BYTES; po += 4) {      /* satu tingkat pointer */
+        for (size_t po = 0; po + 4 <= LEVEL_SCAN_BYTES; po += 4) {      /* one pointer level dereference */
             uintptr_t p = *(const uintptr_t *)(lv + po);
             if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3)) continue;
             if (IsBadReadPtr((void *)p, LEVEL_SCAN_BYTES)) continue;
@@ -306,19 +306,17 @@ static Slot *get_slot(void *level, void *img)
     return s;
 }
 
-/* ---- Registry gambar .webp yang dimuat lewat Anim_LoadImage ----
- * Game memuat bg level lewat GetImage("levels/<id>/bg.webp") -> kita tahu PERSIS file mana yang dipakai.
- * Game lalu menyalin pikselnya ke DDImage level (Image asli dibuang). Di PreDraw kita cocokkan isi piksel
- * DDImage (masih frame pertama) dengan hash yang dicatat di sini -> path pasti, tanpa menebak offset Level. */
+/* ---- Registry of .webp images loaded via Anim_LoadImage ----
+ * Game loads level bg via GetImage("levels/<id>/bg.webp") -> we know EXACTLY which file was used.
+ * Game then copies pixels into level DDImage (original Image is freed). In PreDraw we match DDImage
+ * pixel samples (still first frame) against hashes registered here -> exact path without guessing offsets. */
 #define MAX_LOADED 64
 #define NSAMPLES   256
-#define MATCH_TOL  4          /* toleransi per-channel: game mengubah piksel ~ (c*255)>>8 saat menyalin ke DDImage */
-/* Sampel = NSAMPLES piksel OPAQUE (alpha 255) yang tersebar merata di file aslinya, disimpan bersama indeksnya.
- * (Versi lama mengambil piksel di posisi tetap lalu membuang yang transparan: pada SPRITE yang sebagian besar
- *  transparan, sampel opaque < 8 -> dianggap "tidak cukup bukti" -> sprite tidak pernah ketemu -> tetap still.) */
+#define MATCH_TOL  4          /* channel tolerance: game modifies pixels ~ (c*255)>>8 when copying to DDImage */
+/* Samples = NSAMPLES OPAQUE pixels (alpha 255) distributed across original file, stored with index. */
 typedef struct { char path[160]; int w, h; uint32_t seq; int n; uint32_t idx[NSAMPLES]; uint32_t val[NSAMPLES]; } Loaded;
 static Loaded g_loaded[MAX_LOADED];
-static int    g_loaded_n = 0;      /* jumlah terisi (maks MAX_LOADED) */
+static int    g_loaded_n = 0;      /* current entries count (up to MAX_LOADED) */
 static int    g_loaded_next = 0;
 static uint32_t g_seq = 0;
 
@@ -336,8 +334,8 @@ static int sample_opaque(const uint32_t *p, size_t n, uint32_t *idx, uint32_t *v
     return (int)k;
 }
 
-/* Bandingkan sampel registry dengan piksel DDImage pada indeks yang sama (hanya RGB, toleransi MATCH_TOL).
- * Sedikit yang meleset itu wajar: Sprite ber-pri negatif digambar game langsung ke bitmap background. */
+/* Compare registry samples with DDImage pixels at matching index (RGB only, MATCH_TOL tolerance).
+ * A few mismatches are normal: sprites with negative priority are drawn directly onto background bitmap. */
 static int sample_bad(const Loaded *L, const uint32_t *bits)
 {
     int bad = 0;
@@ -355,7 +353,7 @@ static int sample_bad(const Loaded *L, const uint32_t *bits)
 static void register_loaded(const char *path, int w, int h, const uint32_t *pix)
 {
     int k;
-    for (k = 0; k < g_loaded_n; k++)                      /* file yang sama: perbarui entri (bisa berubah isinya) */
+    for (k = 0; k < g_loaded_n; k++)                      /* same file: update entry (content might have changed) */
         if (strcmp(g_loaded[k].path, path) == 0) break;
     if (k == g_loaded_n) {
         k = g_loaded_next; g_loaded_next = (g_loaded_next + 1) % MAX_LOADED;
@@ -372,10 +370,10 @@ static void log_registry(int w, int h)
 {
     for (int k = 0; k < g_loaded_n; k++)
         logf_("  registry[%d] %s %dx%d n=%d %s", k, g_loaded[k].path, g_loaded[k].w, g_loaded[k].h, g_loaded[k].n,
-              (g_loaded[k].w == w && g_loaded[k].h == h) ? "<- ukuran sama" : "");
+              (g_loaded[k].w == w && g_loaded[k].h == h) ? "<- same dimensions" : "");
 }
 
-/* strict: <= 1/8 sampel boleh meleset. Sprite yang gagal strict dicoba lagi longgar (<= 1/2) sebagai cadangan. */
+/* strict: <= 1/8 samples may mismatch. Sprites failing strict are retried loose (<= 1/2) as fallback. */
 static int match_loaded(const uint32_t *bits, int w, int h, int is_sprite, char *path_out, size_t cap)
 {
     if (!g_loaded_n || !bits) return 0;
@@ -408,13 +406,13 @@ static void resolve_slot(Slot *s, DWORD now, const uint32_t *bits, int w, int h)
 {
     char path[160];
     s->resolved_at = now ? now : 1;
-    if (s->player) return;                       /* sudah punya animasi: jangan resolve ulang (hindari ganti file) */
+    if (s->player) return;                       /* already has player: do not re-resolve (avoid changing file mid-game) */
     int found = 0;
-    if (!file_exists(FORCE_FILE)) found = match_loaded(bits, w, h, s->is_sprite, path, sizeof path);   /* 1. pasti: dari loader */
-    if (!found && !s->is_sprite) found = find_bg_path(s->level, path, sizeof path);   /* 2. cadangan: scan Level (bg saja, sprite jangan ketuker bg) */
+    if (!file_exists(FORCE_FILE)) found = match_loaded(bits, w, h, s->is_sprite, path, sizeof path);   /* 1. reliable: from loader */
+    if (!found && !s->is_sprite) found = find_bg_path(s->level, path, sizeof path);   /* 2. fallback: scan Level (bg only, do not mix up sprites with bg) */
     if (!found) {
-        static int logged_noid = 0;              /* level tanpa bg.webp juga lewat sini (normal) */
-        if (logged_noid++ < 6) logf_("NOID level=%p img=%p (bukan level webp / tidak ketemu)", s->level, s->img);
+        static int logged_noid = 0;              /* levels without bg.webp also pass through here (normal) */
+        if (logged_noid++ < 6) logf_("NOID level=%p img=%p (not a webp level / not found)", s->level, s->img);
         return;
     }
 
@@ -434,7 +432,7 @@ static void blit(uint32_t *dst, int dw, int dh, const uint32_t *src, int sw, int
 {
     if (sw == dw && sh == dh) {
         size_t n = (size_t)dw * (size_t)dh;
-        for (size_t i = 0; i < n; i++) dst[i] = keep_alpha ? src[i] : flat(src[i]);   /* bg: komposit di atas hitam; sprite: alpha asli */
+        for (size_t i = 0; i < n; i++) dst[i] = keep_alpha ? src[i] : flat(src[i]);   /* bg: composite over black; sprite: preserve original alpha */
         return;
     }
     for (int y = 0; y < dh; y++) {
@@ -449,11 +447,11 @@ static void blit(uint32_t *dst, int dw, int dh, const uint32_t *src, int sw, int
 
 __declspec(dllexport) void __cdecl Anim_LevelLoad(const char *level_id, void *dd_image)
 {
-    (void)level_id; (void)dd_image;   /* tidak dipakai: ID level dicari lewat Level* */
+    (void)level_id; (void)dd_image;   /* unused: level ID is resolved via Level* */
 }
 
-/* ---- Loader .webp: dipanggil dari cave di GetImage (0x0049A660) ---- */
-#define VA_OPERATOR_NEW  0x004D1910u   /* operator new(uint) milik game (heap CRT game) */
+/* ---- WebP Loader: called from code cave in GetImage (0x0049A660) ---- */
+#define VA_OPERATOR_NEW  0x004D1910u   /* game's operator new(uint) (game CRT heap) */
 #define VA_IMAGE_CTOR    0x00499660u   /* ImageLib::Image::Image() - fastcall, ecx=this */
 typedef void *(__cdecl *GameNewFn)(unsigned);
 typedef void  (__fastcall *ImageCtorFn)(void *self);
@@ -465,10 +463,10 @@ static int resolve_webp_path(const char *name, char *out, size_t cap)
     for (i = 0; name[i] && i < sizeof t - 1; i++) t[i] = (name[i] == '\\') ? '/' : name[i];
     t[i] = 0;
 
-    /* 1. Prioritas Utama: Cek apakah ada file .webp untuk path ini (misal bg.webp, atau input + .webp) */
+    /* 1. Primary Priority: Check if .webp file exists for this path (e.g. bg.webp, or input + .webp) */
     if (check_webp_candidate(t, out, cap)) return 1;
 
-    /* 2. Jika nama memiliki ekstensi lain (misal .png, .jpg, .bmp, .img), kupas ekstensi dan coba .webp */
+    /* 2. If name has another extension (e.g. .png, .jpg, .bmp, .img), strip extension and try .webp */
     char *last_slash = strrchr(t, '/');
     char *dot = strrchr(last_slash ? last_slash : t, '.');
     if (dot && dot != (last_slash ? last_slash + 1 : t)) {
@@ -476,8 +474,8 @@ static int resolve_webp_path(const char *name, char *out, size_t cap)
         if (check_webp_candidate(t, out, cap)) return 1;
     }
 
-    /* 3. Jika nama berupa "levels/<folder>/<name>" dan <name> == <folder> (misal levels/spiral/spiral),
-     *    cek apakah ada "levels/<folder>/bg.webp" sebagai background */
+    /* 3. If name is "levels/<folder>/<name>" and <name> == <folder> (e.g. levels/spiral/spiral),
+     *    check whether "levels/<folder>/bg.webp" exists as background */
     if (last_slash && last_slash > t) {
         char folder[120];
         const char *folder_start = t;
@@ -500,7 +498,7 @@ static int resolve_webp_path(const char *name, char *out, size_t cap)
         }
     }
 
-    /* 4. Nama polos tanpa folder (misal "bg" atau "bg.webp"): cari di levels/<folder>/ */
+    /* 4. Plain name without directory (e.g. "bg" or "bg.webp"): search inside levels/<folder>/ */
     if (!last_slash) {
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA("levels/*", &fd);
@@ -523,8 +521,8 @@ static int resolve_webp_path(const char *name, char *out, size_t cap)
     return 0;
 }
 
-/* str = std::string* milik game (MSVC7.1): buf/ptr @+4, size @+0x14, reserve @+0x18.
- * Return ImageLib::Image* (16 byte: vtbl, w, h, bits ARGB) atau NULL -> game lanjut ke loader asli. */
+/* str = game's std::string* (MSVC7.1): buf/ptr @+4, size @+0x14, reserve @+0x18.
+ * Returns ImageLib::Image* (16 bytes: vtbl, w, h, ARGB bits) or NULL -> game continues to vanilla loader. */
 __declspec(dllexport) void * __cdecl Anim_LoadImage(const uint8_t *str, char alpha)
 {
     (void)alpha;
@@ -541,7 +539,7 @@ __declspec(dllexport) void * __cdecl Anim_LoadImage(const uint8_t *str, char alp
     memcpy(name, s, size); name[size] = 0;
 
     char path[300];
-    if (!resolve_webp_path(name, path, sizeof path)) return NULL; /* bukan .webp / file tidak ada -> fallback ke loader asli Zuma */
+    if (!resolve_webp_path(name, path, sizeof path)) return NULL; /* not .webp / file does not exist -> fallback to vanilla Zuma loader */
 
     logf_("LOADIMG request: %s -> %s", name, path);
     WebpPlayer *p = wp_open(path);
@@ -551,11 +549,11 @@ __declspec(dllexport) void * __cdecl Anim_LoadImage(const uint8_t *str, char alp
     int w = wp_width(p), h = wp_height(p);
     if (!src || w <= 0 || h <= 0) { wp_close(p); return NULL; }
 
-    /* WAJIB heap game: destruktor Image memanggil _free(bits) milik CRT game */
+    /* MUST use game heap: Image destructor invokes game CRT _free(bits) */
     uint32_t *pix = (uint32_t *)((GameNewFn)(uintptr_t)VA_OPERATOR_NEW)((unsigned)w * (unsigned)h * 4u);
     uint32_t *img = (uint32_t *)((GameNewFn)(uintptr_t)VA_OPERATOR_NEW)(0x10);
     if (!pix || !img) { wp_close(p); return NULL; }
-    for (size_t i = 0, n = (size_t)w * (size_t)h; i < n; i++) pix[i] = src[i];   /* alpha asli dipertahankan (sprite/cutout butuh transparansi) */
+    for (size_t i = 0, n = (size_t)w * (size_t)h; i < n; i++) pix[i] = src[i];   /* preserve original alpha (sprites/cutouts require transparency) */
     ((ImageCtorFn)(uintptr_t)VA_IMAGE_CTOR)(img);
     img[1] = (uint32_t)w;
     img[2] = (uint32_t)h;
@@ -566,7 +564,7 @@ __declspec(dllexport) void * __cdecl Anim_LoadImage(const uint8_t *str, char alp
     return img;
 }
 
-/* Animasikan SATU image (DDImage/MemoryImage). is_sprite=0: background level; is_sprite=1: sprite layer. */
+/* Animate SINGLE image (DDImage/MemoryImage). is_sprite=0: level background; is_sprite=1: sprite layer. */
 static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
 {
     if (!dd_image) return;
@@ -580,7 +578,7 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
     else if (vt == VTBL_DDIMAGE)  notify = (BitsChangedFn)(uintptr_t)VA_DDIMG_BITSCHANGED;
     else {
         static int skip_logged = 0;
-        if (skip_logged++ < 6) logf_("SKIP vtbl tidak dikenal %08X img=%p level=%p", (unsigned)vt, dd_image, level_ptr);
+        if (skip_logged++ < 6) logf_("SKIP unknown vtbl %08X img=%p level=%p", (unsigned)vt, dd_image, level_ptr);
         return;
     }
 
@@ -597,7 +595,7 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
     DWORD now = GetTickCount();
     Slot *s = get_slot(level_ptr, dd_image);
     s->is_sprite = is_sprite;
-    if (s->player && s->bits && s->bits != bits) {            /* alamat piksel berubah = gambar lain (heap dipakai ulang) */
+    if (s->player && s->bits && s->bits != bits) {            /* pixel buffer address changed = different image (heap reused) */
         wp_close(s->player); s->player = NULL; s->bits = NULL; s->path[0] = 0; s->resolved_at = 0;
     }
     if (!s->resolved_at || (now - s->resolved_at) >= RESOLVE_INTERVAL_MS) resolve_slot(s, now, bits, w, h);
@@ -605,7 +603,7 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
 
     g_stage = "wp_update";
     int changed = wp_update(s->player, now);
-    if (!changed && s->bits == bits && !s->dirty) return;     /* tidak ada yang perlu ditulis */
+    if (!changed && s->bits == bits && !s->dirty) return;     /* nothing to write */
 
     const uint32_t *src = wp_pixels(s->player);
     if (!src) return;
@@ -615,11 +613,11 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
     s->dirty = 0;
     g_stage = "BitsChanged";
     notify(dd_image);
-    if (s->ticks++ < 3) logf_("ANIM-TICK %s %s #%u img=%p %dx%d (BitsChanged dipanggil)", is_sprite ? "sprite" : "bg", s->path, s->ticks, dd_image, w, h);
+    if (s->ticks++ < 3) logf_("ANIM-TICK %s %s #%u img=%p %dx%d (BitsChanged called)", is_sprite ? "sprite" : "bg", s->path, s->ticks, dd_image, w, h);
 }
 
-/* Sprite ber-pri 0..4 tersimpan di std::list pada Level+8+k*12 (head/sentinel), node: next@+0, x@+0xC, y@+0x10, image@+0x1C.
- * (Level::Load 0x00415B10 mengisi, Level::DrawSprites 0x00405AF0 menggambar). Sprite pri<0 sudah "dibakar" ke bg -> tidak bisa. */
+/* Sprites with pri 0..4 are stored in std::list at Level+8+k*12 (head/sentinel), node: next@+0, x@+0xC, y@+0x10, image@+0x1C.
+ * (Level::Load 0x00415B10 populates, Level::DrawSprites 0x00405AF0 renders). Negative pri sprites are pre-baked to bg. */
 static void animate_sprites(void *level_ptr)
 {
     g_stage = "animate_sprites";
@@ -649,15 +647,15 @@ static void animate_sprites(void *level_ptr)
     }
     if (!total) {
         static int nl = 0;
-        if (nl++ < 5) logf_("SPRITE none: layer 0..4 kosong level=%p (pri negatif / tidak ada Sprite)", level_ptr);
+        if (nl++ < 5) logf_("SPRITE none: layer 0..4 empty level=%p (negative pri / no sprites)", level_ptr);
     }
 }
 
 __declspec(dllexport) void __cdecl Anim_PreDraw(void *level_ptr, void *dd_image)
 {
     g_stage = "Anim_PreDraw";
-    { static int pl = 0; if (pl++ < 3) logf_("PREDRAW hook hidup level=%p bg=%p", level_ptr, dd_image); }
-    animate_image(level_ptr, dd_image, 0);     /* background (perilaku lama, tidak berubah) */
+    { static int pl = 0; if (pl++ < 3) logf_("PREDRAW hook active level=%p bg=%p", level_ptr, dd_image); }
+    animate_image(level_ptr, dd_image, 0);     /* background (original behavior preserved) */
     animate_sprites(level_ptr);                /* sprite layer 0..4 */
 }
 
@@ -667,7 +665,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
     if (reason == DLL_PROCESS_ATTACH) {
         char exe[MAX_PATH], cwd[MAX_PATH];
         DWORD n = GetModuleFileNameA(NULL, exe, sizeof exe);
-        if (n && n < sizeof exe) {                          /* log di folder exe, bukan folder kerja saat ini */
+        if (n && n < sizeof exe) {                          /* log in exe folder, not working directory */
             char *sl = strrchr(exe, '\\');
             if (sl) { sl[1] = 0; _snprintf(g_log_path, sizeof g_log_path, "%szumawebp.log", exe); g_log_path[sizeof g_log_path - 1] = 0; }
         }
@@ -683,7 +681,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
     if (reason == DLL_PROCESS_DETACH) {
         int c = 0;
         for (int i = 0; i < MAX_SLOTS; i++) if (g_slots[i].player) c++;
-        logf_("=== zumawebp end (slot beranimasi: %d)", c);
+        logf_("=== zumawebp end (animated slots: %d)", c);
         for (int i = 0; i < MAX_SLOTS; i++) if (g_slots[i].player) wp_close(g_slots[i].player);
     }
     return TRUE;

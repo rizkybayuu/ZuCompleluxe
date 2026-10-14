@@ -1,17 +1,17 @@
-/* zumaextrapath.c - Sidecar DLL "path ekstra" tanpa batas (unlimited curve support)
- * untuk Zuma Deluxe v1.0.0.1.
+/* zumaextrapath.c - Sidecar DLL for unlimited curve path support
+ * for Zuma Deluxe v1.0.0.1.
  *
- * FITUR & ARSITEKTUR DINAMIS:
- *   - Membaca levels/levels.xml secara fleksibel.
- *   - Mendukung SEMUA nomor curve: curve4, curve5, ..., curve100, curve1000, dst. tanpa limit statis.
- *   - Alokasi memori dinamis (dynamic vector via realloc) per-level dan per-path.
- *   - Loader file path CURV (.dat) binary PopCap.
- *   - Ekspor API query lengkap untuk integrasi hook Board/Level game engine.
- *   - Logging detail ke zumaextrapath.log + penangkap crash VEH.
+ * DYNAMIC FEATURES & ARCHITECTURE:
+ *   - Flexible parser for levels/levels.xml.
+ *   - Supports ANY curve numbers: curve4, curve5, ..., curve100, curve1000, etc. without static limits.
+ *   - Dynamic memory allocation (dynamic vector via realloc) per-level and per-path.
+ *   - PopCap binary CURV (.dat) path file loader.
+ *   - Comprehensive query API export for Board/Level game engine hook integration.
+ *   - Detailed logging to zumaextrapath.log + VEH crash catcher.
  *
  * Build (32-bit):
  *   python -m ziglang cc -target x86-windows-gnu -O2 -s -shared -o zumaextrapath.dll zumaextrapath.c
- *   atau: gcc -m32 -O2 -s -shared -o zumaextrapath.dll zumaextrapath.c
+ *   or: gcc -m32 -O2 -s -shared -o zumaextrapath.dll zumaextrapath.c
  */
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0501
@@ -23,9 +23,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ZEP_VANILLA_PATHS   3                         /* index 0..2 (curve, curve2, curve3) milik engine vanilla */
+#define ZEP_VANILLA_PATHS   3                         /* index 0..2 (curve, curve2, curve3) belong to vanilla engine */
 #define ZEP_XML_PATH        "levels/levels.xml"
-#define ZEP_MAX_CURV_POINTS 10000000u                 /* proteksi titik maksimum per file .dat */
+#define ZEP_MAX_CURV_POINTS 10000000u                 /* maximum point protection per .dat file */
 
 #define EXPORT __declspec(dllexport)
 
@@ -44,7 +44,7 @@ static void logf_(const char *fmt, ...)
     fclose(f);
 }
 
-/* Penangkap crash VEH untuk diagnostic debugging */
+/* VEH crash catcher for diagnostic debugging */
 static LONG CALLBACK veh_(PEXCEPTION_POINTERS ep)
 {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
@@ -79,7 +79,7 @@ static void curv_free(ZepCurv *c)
     memset(c, 0, sizeof *c);
 }
 
-/* Format mengikuti dat_converter.py (parse_curv). Return 1 jika sukses. */
+/* Format follows dat_converter.py (parse_curv). Returns 1 on success. */
 static int curv_load(const char *path, ZepCurv *out)
 {
     memset(out, 0, sizeof *out);
@@ -127,10 +127,10 @@ done:
     return ok;
 }
 
-/* ------------------------------------------------------ Data Struktur Dinamis */
+/* ------------------------------------------------------ Dynamic Data Structures */
 typedef struct {
-    int  curve_num;           /* nomor curve (misal: 4, 5, ..., 1000) */
-    char curve_name[128];     /* nama file/path tanpa ekstensi atau dengan ekstensi */
+    int  curve_num;           /* curve number (e.g. 4, 5, ..., 1000) */
+    char curve_name[128];     /* file/path name with or without extension */
 } ZepCurveAttr;
 
 typedef struct {
@@ -157,7 +157,7 @@ static int             g_ready = 0;
 
 static void zep_level_add_curve(ZepLevel *lv, int curve_num, const char *val)
 {
-    /* Cek apakah nomor curve sudah ada, jika ada update */
+    /* Check if curve number already exists; if so, update */
     for (int i = 0; i < lv->num_curves; i++) {
         if (lv->curves[i].curve_num == curve_num) {
             strncpy(lv->curves[i].curve_name, val, sizeof(lv->curves[i].curve_name) - 1);
@@ -166,7 +166,7 @@ static void zep_level_add_curve(ZepLevel *lv, int curve_num, const char *val)
         }
     }
 
-    /* Tambahkan curve baru (dynamic realloc) */
+    /* Add new curve (dynamic realloc) */
     if (lv->num_curves >= lv->cap_curves) {
         int new_cap = lv->cap_curves == 0 ? 4 : lv->cap_curves * 2;
         ZepCurveAttr *new_arr = (ZepCurveAttr *)realloc(lv->curves, sizeof(ZepCurveAttr) * (size_t)new_cap);
@@ -243,7 +243,7 @@ static void xml_parse_(char *s)
                 strncpy(lv.id, val, sizeof lv.id - 1);
                 lv.id[sizeof lv.id - 1] = 0;
             } else if (!_strnicmp(name, "curve", 5)) {
-                /* Format: curve, curve1, curve2, curve3, curve4, ..., curve1000, dst */
+                /* Format: curve, curve1, curve2, curve3, curve4, ..., curve1000, etc */
                 int curve_num = 1;
                 if (name[5] != 0) {
                     char *end = NULL;
@@ -251,13 +251,13 @@ static void xml_parse_(char *s)
                     if (end && *end == 0 && parsed_num > 0) {
                         curve_num = (int)parsed_num;
                     } else {
-                        continue; /* bukan angka valid setelah 'curve' */
+                        continue; /* not a valid number after 'curve' */
                     }
                 }
 
-                /* HANYA ambil curve ekstra (curve_num > ZEP_VANILLA_PATHS, yaitu >= 4).
-                 * Catatan: curve 1..3 ditangani oleh engine vanilla secara native.
-                 * Tidak ada batasan atas: curve4 s/d curve1000+ diterima semuanya! */
+                /* ONLY collect extra curves (curve_num > ZEP_VANILLA_PATHS, i.e., >= 4).
+                 * Note: curves 1..3 are handled natively by the vanilla engine.
+                 * No upper limit: curve4 up to curve1000+ are all accepted! */
                 if (curve_num > ZEP_VANILLA_PATHS && val[0]) {
                     zep_level_add_curve(&lv, curve_num, val);
                 }
@@ -294,7 +294,7 @@ static int try_load_(const char *id, const char *name, ZepCurv *out)
             else        _snprintf(path, sizeof path, fmt[i], name, suf[j]);
             path[sizeof path - 1] = 0;
             if (curv_load(path, out)) {
-                logf_("  [LOAD OK] curve '%s' -> %s (%u titik koordinat)", name, path, (unsigned)out->count);
+                logf_("  [LOAD OK] curve '%s' -> %s (%u coordinate points)", name, path, (unsigned)out->count);
                 return 1;
             }
         }
@@ -313,7 +313,7 @@ EXPORT int ZEP_Init(void)
     size_t len = 0;
     char *xml = slurp_(ZEP_XML_PATH, &len);
     if (!xml) {
-        logf_("ZEP_Init GAGAL: tidak dapat membuka/membaca file %s", ZEP_XML_PATH);
+        logf_("ZEP_Init FAILED: unable to open/read file %s", ZEP_XML_PATH);
         return 0;
     }
     
@@ -322,9 +322,9 @@ EXPORT int ZEP_Init(void)
     free(xml);
     g_ready = 1;
     
-    logf_("ZEP_Init SUKSES: %d level terdeteksi memiliki extra path (curve4..curve1000+)", g_nlevels);
+    logf_("ZEP_Init SUCCESS: %d levels detected with extra paths (curve4..curve1000+)", g_nlevels);
     for (int i = 0; i < g_nlevels; i++) {
-        logf_("  Level '%s': %d extra curve terdaftar", g_levels[i].id, g_levels[i].num_curves);
+        logf_("  Level '%s': %d extra curves registered", g_levels[i].id, g_levels[i].num_curves);
         for (int c = 0; c < g_levels[i].num_curves; c++) {
             logf_("    - curve%d: '%s'", g_levels[i].curves[c].curve_num, g_levels[i].curves[c].curve_name);
         }
@@ -345,8 +345,8 @@ EXPORT void ZEP_LevelEnd(void)
     g_active_cap = 0;
 }
 
-/* Dipanggil saat level mulai. Memuat semua curve ekstra (tanpa batasan jumlah).
- * Return: total kurva ekstra yang berhasil dimuat. */
+/* Called when level starts. Loads all extra curves (without count limit).
+ * Return: total extra curves successfully loaded. */
 EXPORT int ZEP_LevelStart(const char *levelId)
 {
     ZEP_LevelEnd();
@@ -356,7 +356,7 @@ EXPORT int ZEP_LevelStart(const char *levelId)
     for (int i = 0; i < g_nlevels; i++) {
         if (_stricmp(g_levels[i].id, levelId)) continue;
         
-        logf_("LevelStart '%s' -> memuat %d extra curve...", levelId, g_levels[i].num_curves);
+        logf_("LevelStart '%s' -> loading %d extra curves...", levelId, g_levels[i].num_curves);
         if (g_levels[i].num_curves > 0) {
             g_active_curves = (ZepActiveCurve *)calloc((size_t)g_levels[i].num_curves, sizeof(ZepActiveCurve));
             if (!g_active_curves) return 0;
@@ -373,31 +373,31 @@ EXPORT int ZEP_LevelStart(const char *levelId)
                     g_active_curves[g_active_count].curv = loaded_curv;
                     g_active_count++;
                 } else {
-                    logf_("  [LOAD FAIL] curve%d '%s' GAGAL dimuat untuk level '%s'", cnum, cname, levelId);
+                    logf_("  [LOAD FAIL] curve%d '%s' FAILED to load for level '%s'", cnum, cname, levelId);
                 }
             }
         }
-        logf_("LevelStart '%s' selesai: %d dari %d extra curve berhasil aktif",
+        logf_("LevelStart '%s' complete: %d of %d extra curves active",
               levelId, g_active_count, g_levels[i].num_curves);
         return g_active_count;
     }
     return 0;
 }
 
-/* Mengembalikan jumlah curve ekstra yang sedang aktif pada level saat ini */
+/* Returns count of extra curves currently active in the current level */
 EXPORT int ZEP_ExtraCount(void)
 {
     return g_active_count;
 }
 
-/* Mengambil nomor curve berdasarkan index slot aktif (0 <= slot_idx < g_active_count) */
+/* Gets curve number by active slot index (0 <= slot_idx < g_active_count) */
 EXPORT int ZEP_GetCurveNum(int slot_idx)
 {
     if (slot_idx < 0 || slot_idx >= g_active_count) return -1;
     return g_active_curves[slot_idx].curve_num;
 }
 
-/* Mengambil nama curve berdasarkan nomor curve (misal curve 4, 5, 1000) */
+/* Gets curve name by curve number (e.g. curve 4, 5, 1000) */
 EXPORT const char *ZEP_GetCurveName(int curve_num)
 {
     for (int i = 0; i < g_active_count; i++) {
@@ -408,7 +408,7 @@ EXPORT const char *ZEP_GetCurveName(int curve_num)
     return NULL;
 }
 
-/* Mengambil jumlah titik koordinat dari curve tertentu */
+/* Gets coordinate point count of specified curve */
 EXPORT uint32_t ZEP_GetPointCount(int curve_num)
 {
     for (int i = 0; i < g_active_count; i++) {
@@ -419,7 +419,7 @@ EXPORT uint32_t ZEP_GetPointCount(int curve_num)
     return 0;
 }
 
-/* Mengambil pointer array titik koordinat (ZepPoint*) dari curve tertentu */
+/* Gets coordinate points array pointer (ZepPoint*) of specified curve */
 EXPORT const void *ZEP_GetPoints(int curve_num)
 {
     for (int i = 0; i < g_active_count; i++) {
@@ -450,7 +450,7 @@ typedef void (TC *Set2Fn)(void *, int, uint32_t);
 #define REAL_SETPERCENT   ((Set2Fn)0x00402790u)
 #define REAL_SETSOMETHING ((Set2Fn)0x00402810u)
 
-/* Dipanggil saat level mulai (dari ZEP_BindExtras) */
+/* Called when level starts (from ZEP_BindExtras) */
 EXPORT void TC ZEP_HoleReset(void *m)
 {
     if (!m) return;
@@ -525,7 +525,7 @@ EXPORT void TC ZEP_SetHoleSomething(void *m, int idx, uint32_t v)
     HM_MAP(m)[0] = savedmap;
 }
 
-/* ----------------------------------------------------------- ZEP_BindExtras (Tahap 2) */
+/* ----------------------------------------------------------- ZEP_BindExtras (Stage 2) */
 #define OPNEW_VA          0x004D1915u
 #define CURVE_CTOR_VA     0x00414290u
 #define REC_COPY_CTOR_VA  0x00409C00u
@@ -542,7 +542,7 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
 {
     if (!board || !desc) return;
 
-    /* 1. Ambil ID level dari LevelDesc+0x04 */
+    /* 1. Retrieve level ID from LevelDesc+0x04 */
     char *id = NULL;
     size_t id_cap = *(size_t *)(desc + 0x1C);
     if (id_cap < 16) {
@@ -552,7 +552,7 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
     }
 
     if (!id || !id[0]) {
-        logf_("ZEP_BindExtras: ID level kosong / tidak ditemukan");
+        logf_("ZEP_BindExtras: Level ID empty / not found");
         return;
     }
 
@@ -564,7 +564,7 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
         ZEP_HoleReset(staging_hole_mgr);
     }
 
-    /* 2. Bersihkan counter dan string path record 3..9 di LevelDesc */
+    /* 2. Clear counters and path record strings 3..9 in LevelDesc */
     StrDtorFn str_dtor = (StrDtorFn)STR_DTOR_VA;
     *(int *)(desc + 0x584) = 0;
     for (int k = 0; k < 7; k++) {
@@ -579,9 +579,9 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
         p[0] = '\0';
     }
 
-    /* 3. Muat kurva dari XML */
+    /* 3. Load curves from XML */
     int n = ZEP_LevelStart(id);
-    logf_("ZEP_BindExtras: %d extra curve terdefinisi untuk level '%s'", n, id);
+    logf_("ZEP_BindExtras: %d extra curves defined for level '%s'", n, id);
     if (n <= 0) return;
 
     OpNewFn       op_new     = (OpNewFn)OPNEW_VA;
@@ -637,7 +637,7 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
     }
 
     *(int *)(desc + 0x584) = actually_bound;
-    logf_("ZEP_BindExtras SUKSES: desc+0x584 diisi %d extra curves", actually_bound);
+    logf_("ZEP_BindExtras SUCCESS: desc+0x584 populated with %d extra curves", actually_bound);
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID res)
@@ -649,7 +649,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID res)
             g_log_on = 1;
         }
         AddVectoredExceptionHandler(0, veh_);
-        logf_("zumaextrapath.dll dimuat (Unlimited Dynamic Mode)");
+        logf_("zumaextrapath.dll loaded (Unlimited Dynamic Mode)");
     } else if (reason == DLL_PROCESS_DETACH) {
         ZEP_LevelEnd();
         zep_levels_free();

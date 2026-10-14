@@ -68,15 +68,40 @@ def build_mod_exe(src_exe, out_exe):
                 return image_base + vaddr + (off - raw_offset)
         return None
 
-    # Make .rdata writable in section header so runtime pointer writes succeed
+    # Find .zdata section (created by patch_imports.py)
+    zdata_vaddr = None
     for i in range(num_sections):
         sec = sec_table_offset + i * 40
         sec_name = data[sec:sec+8].rstrip(b'\x00').decode('latin1', 'ignore')
-        if sec_name == '.rdata':
-            chars = struct.unpack_from('<I', data, sec + 36)[0]
-            chars |= 0xC0000000 # READ | WRITE
-            struct.pack_into('<I', data, sec + 36, chars)
-            print(f"[OK] .rdata made writable (chars=0x{chars:08x})")
+        if sec_name == '.zdata':
+            zdata_vaddr = struct.unpack_from('<I', data, sec + 12)[0]
+            break
+
+    if zdata_vaddr is not None:
+        # Place data cave at offset 0x800 in .zdata (reserved space well past imports)
+        data_cave_va = image_base + zdata_vaddr + 0x800
+        print(f"[OK] Data cave relocated to .zdata @0x{data_cave_va:08x}")
+        # Keep .rdata strictly read-only (clear WRITE flag if set)
+        for i in range(num_sections):
+            sec = sec_table_offset + i * 40
+            sec_name = data[sec:sec+8].rstrip(b'\x00').decode('latin1', 'ignore')
+            if sec_name == '.rdata':
+                chars = struct.unpack_from('<I', data, sec + 36)[0]
+                chars &= ~0x80000000
+                struct.pack_into('<I', data, sec + 36, chars)
+                print(f"[OK] .rdata preserved read-only (chars=0x{chars:08x})")
+    else:
+        # Fallback to .rdata padding if .zdata not present
+        data_cave_va = 0x52d940
+        print(f"[WARN] .zdata not found - falling back to .rdata padding @0x{data_cave_va:08x}")
+        for i in range(num_sections):
+            sec = sec_table_offset + i * 40
+            sec_name = data[sec:sec+8].rstrip(b'\x00').decode('latin1', 'ignore')
+            if sec_name == '.rdata':
+                chars = struct.unpack_from('<I', data, sec + 36)[0]
+                chars |= 0xC0000000
+                struct.pack_into('<I', data, sec + 36, chars)
+                print(f"[WARN] .rdata made writable (chars=0x{chars:08x})")
 
     # Palette values (11 colors)
     # 0: Blue, 1: Yellow, 2: Red, 3: Green, 4: Purple, 5: White
@@ -98,8 +123,6 @@ def build_mod_exe(src_exe, out_exe):
         0x00ffa500, 0x00002080, 0x0000ffff, 0x00303030, 0x00fff0be
     ]
 
-    # Data Cave in .rdata padding (VA 0x52d940)
-    data_cave_va = 0x52d940
     data_cur_va = data_cave_va
 
     va_rgb = data_cur_va; data_cur_va += len(rgb11) * 4
@@ -575,7 +598,7 @@ def build_mod_exe(src_exe, out_exe):
 
 if __name__ == '__main__':
     base_dir = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-    default_src = os.path.normpath(os.path.join(base_dir, "..", "Zuma Deluxe - Vanilla", "Zuma.exe"))
+    default_src = os.path.normpath(os.path.join(base_dir, "base", "Zuma.exe"))
     default_dst = os.path.normpath(os.path.join(base_dir, "binary", "Zuma.exe"))
     src = sys.argv[1] if len(sys.argv) > 1 else default_src
     dst = sys.argv[2] if len(sys.argv) > 2 else default_dst

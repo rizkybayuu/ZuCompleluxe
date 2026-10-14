@@ -22,13 +22,13 @@ This repository and its contents are created strictly for **non-commercial, educ
 
 ## 3. Strict Asset Non-Distribution Policy
 
-- **No Proprietary Game Assets Distributed**: This repository does **NOT** host, mirror, repackage, or distribute any proprietary, copyrighted game assets belonging to PopCap Games, Electronic Arts, or GameHouse. This includes, without limitation:
+- **No Proprietary Game Assets Distributed**: This repository does **NOT** host, mirror, repackage, or distribute any proprietary, copyrighted game assets belonging to PopCap Games, Electronic Arts, GameHouse, or Un4seen Developments. This includes, without limitation:
   - Original PopCap resource archives (`.pak` files).
   - Original level path data (`.dat` CURV coordinate files).
   - Original textures, sprites, UI graphics, and font sheets.
   - Original audio tracks, music files (`.mo3`, `.ogg`, `.wav`), and sound effects.
-  - Original commercial game binaries or full retail installers.
-- **Requirement of Legitimate Copy**: To build, execute, or utilize the patches and enhancements in this project, users **must independently own a legally acquired, authentic copy of *Zuma Deluxe* (v1.0.0.1)** obtained from authorized retail channels (e.g., GameHouse, PopCap, EA, or Steam).
+  - Original commercial game binaries (`Zuma.exe`, `bass.dll`) or retail installers.
+- **Requirement of Legitimate Copy**: To build, execute, or utilize the patches and enhancements in this project, users **must independently own a legally acquired, authentic copy of *Zuma Deluxe* (v1.0.0.1)** obtained from authorized retail channels (e.g., GameHouse, PopCap, EA, or Steam). The automated `setup.bat` script copies and verifies these files locally into the uncommitted `vanilla/` folder.
 
 ---
 
@@ -39,9 +39,9 @@ The original code, scripts, and documentation authored specifically as part of t
 - Sidecar runtime library source files:
   - `zumaextrapath.dll.c` (dynamic curve & HoleMgr hook engine)
   - `zumawebp.dll.c` and `zumawebp_player.c` / `.h` (WebP background & sprite runtime)
-  - Helper wrappers for `zumares.dll` and `bass.dll`
+  - Registration helper implementation for `zumares.dll` (`zumares.dll.helper.c`, `zumares.dll.def`)
 - Reverse engineering documentation and memory maps in `docs/`
-- Master automated build script (`build_binary.bat`)
+- Master automated build and setup scripts (`build_binary.bat`, `setup.bat`)
 
 are distributed under the terms of the **MIT License**:
 
@@ -69,6 +69,7 @@ SOFTWARE.
 
 ---
 
-## 5. Decompiled Code Reference Notice
+## 5. Third-Party Software & Decompiled Code Notice
 
-Files `Zuma.exe.c` and `Zuma.exe.h` consist of reconstructed pseudocode generated via disassembly and decompilation tools for analysis, symbol cross-referencing, and verification of hook offsets. They are provided solely as static research documentation to enable binary patch development and are not intended to be compiled into a standalone commercial substitute.
+- **BASS Audio Library**: `bass.dll` is proprietary software copyrighted by **Ian Luck / Un4seen Developments**. It is not licensed under the MIT license and must be provided via the user's authentic *Zuma Deluxe* retail copy.
+- **Decompiled Code Reference**: Files `Zuma.exe.c`, `Zuma.exe.h`, and `bass.dll.c` consist of static pseudocode generated via disassembly and decompilation tools for local analysis, symbol cross-referencing, and verification of hook offsets. They are derived from proprietary binaries, are excluded from the MIT license, and are not intended to be compiled into a standalone commercial substitute.

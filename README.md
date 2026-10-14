@@ -28,7 +28,7 @@ While **ZuCompleluxe** provides the low-level binary hooks and runtime enhanceme
 - **Dynamic Skull Hole Management**: Expanded `HoleMgr` allocation (`0x308` bytes) supporting up to 10 distinct skull endpoints. Proxies `AddHole`, `SetHolePercent`, and `SetHoleSomething` through `zumaextrapath.dll`, allowing curves to share mouth animations seamlessly or use separate endpoints.
 - **11-Color Ball Support**: Expands the game's native ball color palette to support up to 11 discrete ball colors configured via `levels.xml`.
 - **Animated WebP Backgrounds & Sprites**: Integrated WebP demuxing and decoding via `zumawebp.dll`, enabling frame-by-frame animated backgrounds (`bg.webp`) and multi-layer sprites without modifying original PAK archives. Features smart asset resolution (omit `.webp` extension in XML) and prioritized loading hierarchy.
-- **Custom Resource and Audio Hooks**: Clean wrappers for `zumares.dll` and `bass.dll` ensuring compatibility with modern Windows environments.
+- **Custom Resource and Audio Subsystems**: Rebuilt registration stub for `zumares.dll` and clean deployment of authentic `bass.dll` without reflective memory loaders.
 - **Zero-Pollution Logging**: All sidecar DLLs operate in silent mode by default, preventing unnecessary disk I/O and log clutter during gameplay.
 
 ---
@@ -51,15 +51,17 @@ ZuCompleluxe/
 │   ├── map_loader.md
 │   ├── map_loops.md
 │   └── toolchain_and_dll.md
-├── Zuma.exe.c / Zuma.exe.h       # Full decompiled source reference
-├── zumaextrapath.dll.c           # Dynamic curve and HoleMgr sidecar implementation
-├── zumawebp.dll.c                # Animated WebP renderer and sprite manager
-├── zumawebp_player.c / .h        # libwebp demuxer and frame timer
-├── zumares.dll.*                 # Resource interceptor DLL
-├── bass.dll.*                    # Audio wrapper DLL
-├── build_binary.bat              # One-click master build script for Windows
-├── .imports.txt                  # Vanilla PE import directory dump
-├── .strings.txt                  # Vanilla string reference dump
+├── src/                          # C source files, sidecars, and headers
+│   ├── zumaextrapath.dll.c       # Dynamic curve and HoleMgr sidecar implementation
+│   ├── zumawebp.dll.c            # Animated WebP renderer and sprite manager
+│   ├── zumawebp_player.c / .h    # libwebp demuxer and frame timer
+│   ├── zumares.dll.helper.c      # Resource & registration helper
+│   └── zumares.dll.def           # Export definitions for zumares.dll
+├── base/                         # Local authentic game binaries (git-ignored)
+│   ├── Zuma.exe                  # Vanilla Zuma Deluxe 1.0.0.1 retail executable
+│   └── bass.dll                  # Authentic BASS audio engine library
+├── binary/                       # Output build directory (git-ignored)
+├── build.bat                     # 1-Click master builder and asset verifier
 ├── .gitignore                    # Git exclusion rules
 ├── LICENSE.md                    # Legal notices and MIT license
 ├── CHANGELOG.md                  # Version release history
@@ -81,16 +83,21 @@ ZuCompleluxe/
    pip install capstone pefile
    ```
 
-### Building the Project
-Run the automated build script:
+### 1-Click Build (`build.bat`)
+Due to copyright protections (PopCap Games / Electronic Arts), proprietary game assets are **not distributed** in this repository. You must provide the original game binaries from your own legal retail copy of *Zuma Deluxe* (v1.0.0.1 GameHouse retail release):
+- `base/Zuma.exe` (1,292,157 bytes, MD5: `54228cda040897265f6dc9e9f9cf2b29`)
+- `base/bass.dll` (102,196 bytes)
+
+Run the master build script:
 ```cmd
-build_binary.bat
+build.bat
 ```
 The script automatically:
-1. Detects available 32-bit toolchains (MSVC or MinGW).
-2. Compiles `zumawebp.dll`, `zumaextrapath.dll`, `zumares.dll`, and `bass.dll`.
-3. Patches vanilla `Zuma.exe` sequentially through Stages 1, 2, and 3.
-4. Outputs all ready-to-run binaries directly into the `binary\` directory.
+1. **Verifies / Sets up base game assets**: Checks `base\Zuma.exe` and `base\bass.dll`, auto-detects existing local installations if missing, prompts if needed, and strictly validates file sizes and MD5 hashes.
+2. **Detects 32-bit C compiler**: Automatically searches MSVC, system PATH, MSYS2 MinGW, or portable toolchains.
+3. **Compiles sidecar DLLs**: Builds `zumawebp.dll`, `zumaextrapath.dll`, `zumares.dll`, and copies authentic `bass.dll`.
+4. **Patches Zuma.exe**: Applies 11-ball colors mod, animated WebP hooks, and multi-curve runtime sidecars.
+5. **Outputs ready-to-play mod**: All 5 binaries are deployed directly to `binary\`.
 
 ---
 

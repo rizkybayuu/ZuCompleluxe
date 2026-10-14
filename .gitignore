@@ -26,3 +26,15 @@ thumbs.af
 # Compiled output directory
 binary/
 
+# Local vanilla game assets (never commit commercial game binaries)
+vanilla/
+base/
+
+# Decompiled source dumps & raw vanilla dumps (kept local for analysis, not distributed)
+Zuma.exe.c
+Zuma.exe.h
+bass.dll.c
+zumares.dll.c
+.imports.txt
+.strings.txt
+

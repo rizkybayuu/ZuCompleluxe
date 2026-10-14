@@ -76,7 +76,7 @@ Constants (VERIFIED): `ZEP_VANILLA_PATHS 3`, `ZEP_MAX_PATHS 10`, `ZEP_MAX_EXTRA 
 
 Data structures (VERIFIED names, field layout from header comment): `ZepPoint {float x, y; uint8_t in_tunnel, priority}`, `ZepCurv {uint32_t version, count; ZepPoint *pts}`. The `g_levels`/`g_extra` declarations were not confirmed in recovered text, so treat their exact shape as UNVERIFIED.
 
-Path resolution in `try_load_(id, name)`: the body was NOT recovered. UNVERIFIED whether it tries the `levels/<id>/` directory or the `.dat` suffix. Only the call `try_load_(levelId, g_levels[i].curve[k], &g_extra[k])` and the failure log `curve%d '%s' GAGAL dimuat` were seen.
+Path resolution in `try_load_(id, name)`: the body was NOT recovered. UNVERIFIED whether it tries the `levels/<id>/` directory or the `.dat` suffix. Only the call `try_load_(levelId, g_levels[i].curve[k], &g_extra[k])` and the failure log `curve%d '%s' FAILED to load` were seen.
 
 What it would need to plug in (per its own header, and as I read it):
 - Creating extra Curve objects through the game's own code. Not implemented. Needs the Curve ctor and the operator-new size, which were not found (see §2).

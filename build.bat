@@ -2,37 +2,149 @@
 setlocal EnableDelayedExpansion
 
 REM =======================================================================
-REM 0. Elevation & Keep Console Open Check
+REM 0. Keep Console Open Check (for Explorer double-click)
 REM =======================================================================
-net session >nul 2>&1
-if !ERRORLEVEL! neq 0 (
-    if not defined ZUMA_ELEVATED_TRIED (
-        set "ZUMA_ELEVATED_TRIED=1"
-        powershell -NoProfile -Command "Start-Process cmd.exe -ArgumentList '/c \"set ZUMA_ELEVATED_TRIED=1 & \"\"%~f0\" %*\"' -WorkingDirectory '%~dp0' -Verb RunAs" >nul 2>&1
-        if !ERRORLEVEL! equ 0 exit /b
-    )
-)
-
 if not defined ZUMA_KEEP_OPEN (
     set "ZUMA_KEEP_OPEN=1"
     cmd /k call "%~f0" %*
     exit /b
 )
 
-title Zuma Deluxe 11-Colors Mod - Binary Builder
+title ZuCompleluxe - 1-Click Game Builder ^& Asset Verifier
 cd /d "%~dp0"
 
-REM 1. Tutup game jika sedang berjalan agar file tidak terkunci
+REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
-REM 2. Otomatis izinkan folder ini di Windows Defender secara relatif
-powershell -NoProfile -Command "Add-MpPreference -ExclusionPath '%~dp0' -ErrorAction SilentlyContinue"
-
 echo =======================================================
-echo    Zuma Deluxe 11-Colors Mod - 1-Click Binary Builder
+echo    ZuCompleluxe v0.1.1 - 1-Click Unified Builder
 echo    Target: .\binary (Zuma.exe, zumawebp.dll, zumaextrapath.dll, zumares.dll, bass.dll)
 echo =======================================================
 echo.
+
+REM =======================================================================
+REM [PRIORITY 0] Setup & Base Game Assets Verification (base\Zuma.exe & base\bass.dll)
+REM =======================================================================
+set "BASE_DIR=%~dp0base"
+if not exist "%BASE_DIR%" mkdir "%BASE_DIR%"
+
+set "EXPECTED_ZUMA_SIZE=1292157"
+set "EXPECTED_ZUMA_MD5=54228cda040897265f6dc9e9f9cf2b29"
+set "EXPECTED_BASS_SIZE=102196"
+
+REM --- Check if base files already exist in .\base ---
+if exist "%BASE_DIR%\Zuma.exe" if exist "%BASE_DIR%\bass.dll" (
+    echo [INFO] Base files Zuma.exe and bass.dll found in .\base.
+    goto VerifyAssets
+)
+
+echo [INFO] Searching for vanilla Zuma Deluxe installation on system...
+
+REM --- Automatic detection in neighbor / system directories ---
+set "FOUND_DIR="
+if exist "..\Zuma Deluxe - Vanilla\Zuma.exe" set "FOUND_DIR=..\Zuma Deluxe - Vanilla"
+if "%FOUND_DIR%"=="" if exist "..\Zuma Deluxe - Clean Assets\Zuma.exe" set "FOUND_DIR=..\Zuma Deluxe - Clean Assets"
+if "%FOUND_DIR%"=="" if exist "%ProgramFiles(x86)%\GameHouse Games\Zuma Deluxe\Zuma.exe" set "FOUND_DIR=%ProgramFiles(x86)%\GameHouse Games\Zuma Deluxe"
+if "%FOUND_DIR%"=="" if exist "%ProgramFiles%\GameHouse Games\Zuma Deluxe\Zuma.exe" set "FOUND_DIR=%ProgramFiles%\GameHouse Games\Zuma Deluxe"
+if "%FOUND_DIR%"=="" if exist "C:\GameHouse\Zuma Deluxe\Zuma.exe" set "FOUND_DIR=C:\GameHouse\Zuma Deluxe"
+
+if not "%FOUND_DIR%"=="" (
+    echo [FOUND] Detected game installation at: "%FOUND_DIR%"
+    echo [COPY] Copying Zuma.exe and bass.dll to .\base ...
+    copy /y "%FOUND_DIR%\Zuma.exe" "%BASE_DIR%\Zuma.exe" >nul
+    if exist "%FOUND_DIR%\bass.dll" copy /y "%FOUND_DIR%\bass.dll" "%BASE_DIR%\bass.dll" >nul
+    goto VerifyAssets
+)
+
+REM --- If not detected automatically, prompt user for installation path ---
+echo.
+echo -------------------------------------------------------------------
+echo  [NOTICE] Vanilla Zuma Deluxe files were not found automatically.
+echo -------------------------------------------------------------------
+echo  Required 2 original files from retail Zuma Deluxe (PopCap / GameHouse 2004):
+echo    1. Zuma.exe  (Size: %EXPECTED_ZUMA_SIZE% bytes)
+echo    2. bass.dll  (Size: %EXPECTED_BASS_SIZE% bytes)
+echo.
+echo  You must provide files from an authentic retail copy (v1.0.0.1 retail edition).
+echo -------------------------------------------------------------------
+echo.
+set /p USER_INPUT_PATH="Enter your Zuma Deluxe installation folder path (or press Enter to cancel): "
+if "%USER_INPUT_PATH%"=="" (
+    echo [CANCELLED] Operation cancelled. Please place Zuma.exe and bass.dll into .\base manually.
+    pause
+    exit /b 1
+)
+
+set "USER_INPUT_PATH=%USER_INPUT_PATH:"=%"
+
+if not exist "%USER_INPUT_PATH%\Zuma.exe" (
+    echo [ERROR] Zuma.exe not found at: "%USER_INPUT_PATH%"
+    pause
+    exit /b 1
+)
+
+echo [COPY] Copying files from: "%USER_INPUT_PATH%" ...
+copy /y "%USER_INPUT_PATH%\Zuma.exe" "%BASE_DIR%\Zuma.exe" >nul
+if exist "%USER_INPUT_PATH%\bass.dll" copy /y "%USER_INPUT_PATH%\bass.dll" "%BASE_DIR%\bass.dll" >nul
+
+:VerifyAssets
+echo [CHECK] Verifying integrity of base files in .\base ...
+set "VERIFY_PASS=1"
+
+if not exist "%BASE_DIR%\Zuma.exe" (
+    echo [ERROR] .\base\Zuma.exe was not found!
+    set "VERIFY_PASS=0"
+)
+if not exist "%BASE_DIR%\bass.dll" (
+    echo [ERROR] .\base\bass.dll was not found!
+    set "VERIFY_PASS=0"
+)
+if "%VERIFY_PASS%"=="0" goto BaseSetupFailed
+
+for %%A in ("%BASE_DIR%\Zuma.exe") do set "ZUMA_SIZE=%%~zA"
+echo [CHECK] Zuma.exe size : %ZUMA_SIZE% bytes (Target: %EXPECTED_ZUMA_SIZE% bytes)
+if not "%ZUMA_SIZE%"=="%EXPECTED_ZUMA_SIZE%" (
+    echo [ERROR] Zuma.exe size mismatch! Found: %ZUMA_SIZE% bytes, Target: %EXPECTED_ZUMA_SIZE% bytes.
+    echo         Ensure file is from Zuma Deluxe v1.0.0.1 retail edition.
+    goto BaseSetupFailed
+)
+
+for %%A in ("%BASE_DIR%\bass.dll") do set "BASS_SIZE=%%~zA"
+echo [CHECK] bass.dll size : %BASS_SIZE% bytes (Target: %EXPECTED_BASS_SIZE% bytes)
+if not "%BASS_SIZE%"=="%EXPECTED_BASS_SIZE%" (
+    echo [ERROR] bass.dll size mismatch! Found: %BASS_SIZE% bytes, Target: %EXPECTED_BASS_SIZE% bytes.
+    goto BaseSetupFailed
+)
+
+set "CALC_MD5="
+for /f %%H in ('certutil -hashfile "%BASE_DIR%\Zuma.exe" MD5 ^| findstr /v :') do (
+    set "RAW_HEX=%%H"
+    set "RAW_HEX=!RAW_HEX: =!"
+    set "CALC_MD5=!RAW_HEX:~0,32!"
+)
+echo [CHECK] Zuma.exe MD5  : !CALC_MD5!
+if /i not "!CALC_MD5!"=="%EXPECTED_ZUMA_MD5%" (
+    echo [ERROR] Zuma.exe MD5 hash mismatch!
+    echo         Expected : %EXPECTED_ZUMA_MD5%
+    echo         Found    : !CALC_MD5!
+    echo         Ensure file is from GameHouse / PopCap Zuma Deluxe v1.0.0.1 retail release.
+    goto BaseSetupFailed
+) else (
+    echo [OK] base\Zuma.exe MD5 verified authentic GameHouse / PopCap retail release!
+)
+echo.
+goto ContinueBuild
+
+:BaseSetupFailed
+echo.
+echo =======================================================
+echo  [ERROR] Base game setup failed.
+echo  Ensure authentic retail v1.0.0.1 files are in .\base
+echo =======================================================
+pause
+exit /b 1
+
+:ContinueBuild
 
 REM =======================================================================
 REM [PRIORITY 1] Check Computer Specs & Active Drives
@@ -58,7 +170,7 @@ set "VCVARS_BAT="
 echo [INFO] Detecting active drives on this system...
 set "ACTIVE_DRIVES="
 
-REM 1. Coba fsutil fsinfo drives (Sangat cepat bawaan Windows NT)
+REM 1. Try fsutil fsinfo drives (fast built-in Windows NT)
 for /f "tokens=1*" %%a in ('fsutil fsinfo drives 2^>nul') do (
     for %%d in (%%b) do (
         set "drv=%%d"
@@ -69,7 +181,7 @@ for /f "tokens=1*" %%a in ('fsutil fsinfo drives 2^>nul') do (
     )
 )
 
-REM 2. Fallback jika fsutil dibatasi: loop huruf drive
+REM 2. Fallback if fsutil is restricted: drive letter loop
 if "%ACTIVE_DRIVES%"=="" (
     for %%d in (C D E F G H I J K L M N O P Q R S T U V W X Y Z A B) do (
         if exist "%%d:\" set "ACTIVE_DRIVES=!ACTIVE_DRIVES! %%d:"
@@ -84,7 +196,7 @@ REM =======================================================================
 REM [PRIORITY 2] Adaptive 32-bit Compiler Search
 REM =======================================================================
 
-REM --- 1. Cek MSVC 32-bit via vswhere ---
+REM --- 1. Check MSVC 32-bit via vswhere ---
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" set "VSWHERE=%ProgramFiles%\Microsoft Visual Studio\Installer\vswhere.exe"
 
@@ -100,7 +212,7 @@ if exist "%VSWHERE%" (
     )
 )
 
-REM --- 2. Cek System PATH ---
+REM --- 2. Check System PATH ---
 if "!COMPILER_TYPE!"=="" (
     for %%c in (gcc.exe g++.exe clang.exe cl.exe) do (
         if "!COMPILER_TYPE!"=="" (
@@ -150,7 +262,7 @@ if "!COMPILER_TYPE!"=="" (
                 )
             )
 
-            REM Cek Subfolder 1 Level - WinLibs / Qt Tools
+            REM Check 1-level subfolder - WinLibs / Qt Tools
             if "!COMPILER_TYPE!"=="" (
                 for /d %%w in ("%%d\winlibs*" "%%d\Qt\Tools\mingw*") do (
                     if exist "%%w\bin\gcc.exe" if "!COMPILER_TYPE!"=="" (
@@ -196,7 +308,7 @@ if "!COMPILER_TYPE!"=="" (
 
 if not "!COMPILER_TYPE!"=="" goto CompilerFound
 
-REM --- 4. Deep-Scan Rekursif ---
+REM --- 4. Recursive Deep Scan ---
 echo [INFO] Fast-path missed. Executing DEEP SCAN on active drives...
 for /f "usebackq delims=" %%f in (`powershell -NoProfile -Command "Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -gt 0 -or $_.Free -gt 0 } | ForEach-Object { Get-ChildItem -Path $_.Root -Filter 'gcc.exe' -Recurse -ErrorAction SilentlyContinue } | Select-Object -First 1 -ExpandProperty FullName"`) do (
     if exist "%%f" (
@@ -231,7 +343,7 @@ if "!COMPILER_TYPE!"=="MSVC" (
 echo.
 
 REM =======================================================================
-REM [PRIORITY 3] Inisialisasi Direktori ./binary
+REM [PRIORITY 3] Initialize ./binary Directory
 REM =======================================================================
 set "BIN_DIR=%~dp0binary"
 if not exist "!BIN_DIR!" (
@@ -242,15 +354,12 @@ echo [OK] Output folder ready : !BIN_DIR!
 echo.
 
 REM =======================================================================
-REM [PRIORITY 4] Pembuatan 5 File Target dalam ./binary
+REM [PRIORITY 4] Building 5 Target Files in ./binary
 REM 1. zumawebp.dll (animated WebP sidecar)
-REM 2. zumaextrapath.dll (path ekstra 4..10 sidecar)
+REM 2. zumaextrapath.dll (extra path 4..10 sidecar)
 REM 3. zumares.dll (registration/resource helper)
 REM 4. bass.dll (audio engine)
-REM 5. Zuma.exe
-REM 1. zumawebp.dll (animated WebP background sidecar)
-REM 2. zumaextrapath.dll (path ekstra 4..10 sidecar)
-REM 3. Zuma.exe
+REM 5. Zuma.exe (main game executable)
 REM =======================================================================
 
 echo -------------------------------------------------------
@@ -263,22 +372,21 @@ set "GCC32="
 if exist "C:\msys64\mingw32\bin\gcc.exe" set "GCC32=C:\msys64\mingw32\bin\gcc.exe"
 if "!GCC32!"=="" if not "!COMPILER_BIN!"=="" set "GCC32=!COMPILER_BIN!"
 if "!GCC32!"=="" (
-    echo [ERROR] gcc 32-bit tidak ditemukan. Pasang MSYS2: pacman -S mingw-w64-i686-gcc mingw-w64-i686-libwebp
+    echo [ERROR] 32-bit gcc not found. Install MSYS2: pacman -S mingw-w64-i686-gcc mingw-w64-i686-libwebp
 ) else (
     for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
-    echo [COMPILING] zumawebp.dll memakai !GCC32!
-    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumawebp.dll" zumawebp.dll.c zumawebp_player.c -static -lwebpdemux -lwebp -lsharpyuv -lm >nul 2>&1
+    echo [COMPILING] zumawebp.dll using !GCC32!
+    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumawebp.dll" src\zumawebp.dll.c src\zumawebp_player.c -static -lwebpdemux -lwebp -lsharpyuv -lm >nul 2>&1
     if !ERRORLEVEL! neq 0 (
-        echo [ERROR] Compile zumawebp.dll gagal - isi build_anim.log:
-        echo [ERROR] Compile zumawebp.dll gagal
+        echo [ERROR] Compile zumawebp.dll failed
         del /f /q "!BIN_DIR!\zumawebp.dll" >nul 2>&1
     ) else (
         findstr /c:"Anim_LoadImage" "!BIN_DIR!\zumawebp.dll" >nul
         if !ERRORLEVEL! equ 0 (
             set "BUILD_ANIM_SUCCESS=1"
-            echo [OK] zumawebp.dll compiled, export Anim_LoadImage ada
+            echo [OK] zumawebp.dll compiled, export Anim_LoadImage verified
         ) else (
-            echo [ERROR] DLL terbentuk tapi export Anim_LoadImage TIDAK ada
+            echo [ERROR] DLL generated but export Anim_LoadImage is missing
             del /f /q "!BIN_DIR!\zumawebp.dll" >nul 2>&1
         )
     )
@@ -297,21 +405,20 @@ echo -------------------------------------------------------
 set "BUILD_EXTRA_SUCCESS=0"
 del /f /q "!BIN_DIR!\zumaextrapath.dll" >nul 2>&1
 if "!GCC32!"=="" (
-    echo [ERROR] gcc 32-bit tidak ditemukan. Pasang MSYS2: pacman -S mingw-w64-i686-gcc
+    echo [ERROR] 32-bit gcc not found. Install MSYS2: pacman -S mingw-w64-i686-gcc
 ) else (
-    echo [COMPILING] zumaextrapath.dll memakai !GCC32!
-    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextrapath.dll" zumaextrapath.dll.c -static -Wl,--kill-at >nul 2>&1
+    echo [COMPILING] zumaextrapath.dll using !GCC32!
+    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextrapath.dll" src\zumaextrapath.dll.c -static -Wl,--kill-at >nul 2>&1
     if !ERRORLEVEL! neq 0 (
-        echo [ERROR] Compile zumaextrapath.dll gagal - isi build_extrapath.log:
-        echo [ERROR] Compile zumaextrapath.dll gagal
+        echo [ERROR] Compile zumaextrapath.dll failed
         del /f /q "!BIN_DIR!\zumaextrapath.dll" >nul 2>&1
     ) else (
         findstr /c:"ZEP_LevelStart" "!BIN_DIR!\zumaextrapath.dll" >nul
         if !ERRORLEVEL! equ 0 (
             set "BUILD_EXTRA_SUCCESS=1"
-            echo [OK] zumaextrapath.dll compiled, export ZEP_LevelStart ada
+            echo [OK] zumaextrapath.dll compiled, export ZEP_LevelStart verified
         ) else (
-            echo [ERROR] DLL terbentuk tapi export ZEP_LevelStart TIDAK ada
+            echo [ERROR] DLL generated but export ZEP_LevelStart is missing
             del /f /q "!BIN_DIR!\zumaextrapath.dll" >nul 2>&1
         )
     )
@@ -329,21 +436,21 @@ echo -------------------------------------------------------
 set "BUILD_ZUMARES_SUCCESS=0"
 del /f /q "!BIN_DIR!\zumares.dll" >nul 2>&1
 if "!GCC32!"=="" (
-    echo [ERROR] gcc 32-bit tidak ditemukan untuk zumares.dll
+    echo [ERROR] 32-bit gcc not found for zumares.dll
 ) else (
-    echo [COMPILING] zumares.dll memakai !GCC32!
+    echo [COMPILING] zumares.dll using !GCC32!
     for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
-    "!GCC32!" -m32 -O2 -shared -Wl,--kill-at -o "!BIN_DIR!\zumares.dll" zumares.dll.helper.c zumares.dll.def >nul 2>&1
+    "!GCC32!" -m32 -O2 -shared -Wl,--kill-at -o "!BIN_DIR!\zumares.dll" src\zumares.dll.helper.c src\zumares.dll.def >nul 2>&1
     if !ERRORLEVEL! neq 0 (
-        echo [ERROR] Compile zumares.dll gagal
+        echo [ERROR] Compile zumares.dll failed
         del /f /q "!BIN_DIR!\zumares.dll" >nul 2>&1
     ) else (
         findstr /c:"isTrial" "!BIN_DIR!\zumares.dll" >nul
         if !ERRORLEVEL! equ 0 (
             set "BUILD_ZUMARES_SUCCESS=1"
-            echo [OK] zumares.dll compiled, export isTrial ada
+            echo [OK] zumares.dll compiled, export isTrial verified
         ) else (
-            echo [ERROR] zumares.dll terbentuk tapi export isTrial TIDAK ada
+            echo [ERROR] zumares.dll generated but export isTrial is missing
             del /f /q "!BIN_DIR!\zumares.dll" >nul 2>&1
         )
     )
@@ -357,35 +464,19 @@ if exist "!BIN_DIR!\zumares.dll" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/5] Building binary\bass.dll (Audio Engine) ...
+echo  [FILE 4/5] Deploying binary\bass.dll (Audio Engine) ...
 echo -------------------------------------------------------
 set "BUILD_BASS_SUCCESS=0"
 del /f /q "!BIN_DIR!\bass.dll" >nul 2>&1
-if "!GCC32!"=="" (
-    echo [ERROR] gcc 32-bit tidak ditemukan untuk bass.dll
-) else (
-    echo [COMPILING] bass.dll memakai !GCC32!
-    for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
-    "!GCC32!" -m32 -O2 -shared -Wl,--kill-at -o "!BIN_DIR!\bass.dll" bass.dll.helper.c bass.dll.def >nul 2>&1
-    if !ERRORLEVEL! neq 0 (
-        echo [ERROR] Compile bass.dll gagal
-        del /f /q "!BIN_DIR!\bass.dll" >nul 2>&1
-    ) else (
-        findstr /c:"BASS_MusicLoad" "!BIN_DIR!\bass.dll" >nul
-        if !ERRORLEVEL! equ 0 (
-            set "BUILD_BASS_SUCCESS=1"
-            echo [OK] bass.dll compiled, export BASS_MusicLoad ada
-        ) else (
-            echo [ERROR] bass.dll terbentuk tapi export BASS_MusicLoad TIDAK ada
-            del /f /q "!BIN_DIR!\bass.dll" >nul 2>&1
-        )
+if exist "%BASE_DIR%\bass.dll" (
+    copy /y "%BASE_DIR%\bass.dll" "!BIN_DIR!\bass.dll" >nul
+    if exist "!BIN_DIR!\bass.dll" (
+        set "BUILD_BASS_SUCCESS=1"
+        for %%A in ("!BIN_DIR!\bass.dll") do echo [OK] bass.dll deployed clean from base\ - %%~zA bytes
     )
 )
-
-if exist "!BIN_DIR!\bass.dll" (
-    for %%A in ("!BIN_DIR!\bass.dll") do echo [READY] binary\bass.dll - %%~zA bytes
-) else (
-    echo [ERROR] Failed to produce binary\bass.dll
+if "!BUILD_BASS_SUCCESS!"=="0" (
+    echo [ERROR] Failed to deploy binary\bass.dll from base\bass.dll.
 )
 echo.
 
@@ -393,39 +484,44 @@ echo -------------------------------------------------------
 echo  [FILE 5/5] Compiling and Building binary\Zuma.exe ...
 echo -------------------------------------------------------
 set "SRC_ZUMA_VANILLA="
-if exist "..\Zuma Deluxe - Vanilla\Zuma.exe" set "SRC_ZUMA_VANILLA=..\Zuma Deluxe - Vanilla\Zuma.exe"
-if "!SRC_ZUMA_VANILLA!"=="" if exist "..\Zuma Deluxe - Clean Assets\Zuma.exe" set "SRC_ZUMA_VANILLA=..\Zuma Deluxe - Clean Assets\Zuma.exe"
+if exist "%BASE_DIR%\Zuma.exe" set "SRC_ZUMA_VANILLA=%BASE_DIR%\Zuma.exe"
 
 set "BUILD_SUCCESS=0"
 del /f /q "!BIN_DIR!\Zuma.exe" >nul 2>&1
-if "!SRC_ZUMA_VANILLA!"=="" echo [ERROR] Zuma.exe vanilla tidak ditemukan di ..\Zuma Deluxe - Vanilla
-
-REM 1. Coba kompilasi langsung via Compiler jika tersedia
-if "1"=="0" (
-    echo [COMPILING] Testing C source compilation of Zuma.exe.c...
-    "!COMPILER_BIN!" -m32 -O2 -fmax-errors=1 -s -c "Zuma.exe.c" -o "binary\Zuma_temp.o" >nul 2>&1
-    if !ERRORLEVEL! equ 0 (
-        echo [OK] C Source compiled successfully! Linking...
-        "!COMPILER_BIN!" -m32 -s "binary\Zuma_temp.o" -o "!BIN_DIR!\Zuma.exe" -luser32 -lgdi32 -lwinmm -ladvapi32 -lshell32 -lole32 -loleaut32 -lwsock32 >nul 2>&1
-        if exist "!BIN_DIR!\Zuma.exe" set "BUILD_SUCCESS=1"
-        del /f /q "binary\Zuma_temp.o" >nul 2>&1
-    ) else (
-        echo [INFO] Decompiled C source requires symbol synthesis - activating Mod Binary Synthesizer...
-    )
+if "!SRC_ZUMA_VANILLA!"=="" (
+    echo.
+    echo =======================================================
+    echo  [ERROR] File .\base\Zuma.exe was not found!
+    echo =======================================================
+    echo.
+    set "ALL_OK=0"
+    goto BuildSummary
 )
 
-REM 2. Automated Mod Binary Synthesis (menerapkan mod 11 warna bola langsung ke executable)
-if "!BUILD_SUCCESS!"=="0" (
+REM 1. Inject static sidecar imports into .zdata (zumaextrapath.dll & zumawebp.dll)
+if exist ".builder\patch_imports.py" (
+    echo [PATCHING] Injecting static sidecar imports into .zdata...
+    python ".builder\patch_imports.py" "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe"
+    if !ERRORLEVEL! neq 0 (
+        echo [ERROR] patch_imports.py failed
+        set "ALL_OK=0"
+        goto BuildSummary
+    )
+) else (
+    copy /y "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe" >nul
+)
+
+REM 2. Automated Mod Binary Synthesis (apply 11-ball colors mod directly to executable)
+if exist "!BIN_DIR!\Zuma.exe" (
     if exist ".builder\build_mod_exe.py" (
-        python ".builder\build_mod_exe.py" "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe"
+        python ".builder\build_mod_exe.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
         if exist "!BIN_DIR!\Zuma.exe" set "BUILD_SUCCESS=1"
     ) else (
-        if not "!SRC_ZUMA_VANILLA!"=="" copy /y "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe" >nul
-        if exist "!BIN_DIR!\Zuma.exe" set "BUILD_SUCCESS=1"
+        set "BUILD_SUCCESS=1"
     )
 )
 
-REM 3. Pasang hook animated WebP di atas Zuma.exe hasil langkah sebelumnya (WAJIB berhasil)
+REM 3. Install animated WebP hooks into Zuma.exe
 set "PATCH_OK=0"
 if "!BUILD_SUCCESS!"=="1" (
     if exist ".builder\patch_anim_hook.py" (
@@ -435,14 +531,14 @@ if "!BUILD_SUCCESS!"=="1" (
             set "PATCH_OK=1"
             echo [OK] Anim hook applied
         ) else (
-            echo [ERROR] Anim hook gagal - Zuma.exe TIDAK punya dukungan WebP
+            echo [ERROR] Anim hook failed - Zuma.exe will not have WebP support
         )
     ) else (
-        echo [ERROR] .builder\patch_anim_hook.py tidak ditemukan
+        echo [ERROR] .builder\patch_anim_hook.py not found
     )
 )
 
-REM 4. Path ekstra TAHAP 1: pindahkan array Curve milik Board ke heap. Belum menambah path baru, gameplay harus identik vanilla
+REM 4. Extra paths STAGE 1: Board curve heap array expansion
 if "!PATCH_OK!"=="1" (
     if exist ".builder\patch_extrapath.py" (
         echo [PATCHING] Applying extra-path stage 1 - Board curve arrays...
@@ -450,15 +546,15 @@ if "!PATCH_OK!"=="1" (
         if !ERRORLEVEL! equ 0 (
             echo [OK] Extra-path stage 1 applied
         ) else (
-            echo [ERROR] .builder\patch_extrapath.py gagal - lihat pesan ABORT di atas
+            echo [ERROR] .builder\patch_extrapath.py failed
             set "PATCH_OK=0"
         )
     ) else (
-        echo [ERROR] .builder\patch_extrapath.py tidak ditemukan
+        echo [ERROR] .builder\patch_extrapath.py not found
     )
 )
 
-REM 5. Path ekstra TAHAP 2: aktifkan pembacaan curve 4..10 via zumaextrapath.dll
+REM 5. Extra paths STAGE 2: Curve4..10 runtime activation via zumaextrapath.dll
 if "!PATCH_OK!"=="1" (
     if exist ".builder\patch_extrapath_stage2.py" (
         echo [PATCHING] Applying extra-path stage 2 - Curve4..10 runtime activation...
@@ -466,11 +562,11 @@ if "!PATCH_OK!"=="1" (
         if !ERRORLEVEL! equ 0 (
             echo [OK] Extra-path stage 2 applied
         ) else (
-            echo [ERROR] .builder\patch_extrapath_stage2.py gagal - lihat log
+            echo [ERROR] .builder\patch_extrapath_stage2.py failed
             set "PATCH_OK=0"
         )
     ) else (
-        echo [ERROR] .builder\patch_extrapath_stage2.py tidak ditemukan
+        echo [ERROR] .builder\patch_extrapath_stage2.py not found
     )
 )
 
@@ -482,8 +578,9 @@ if exist "!BIN_DIR!\Zuma.exe" (
 echo.
 
 REM =======================================================================
-REM [PRIORITY 5] Verification Summary & Launch Prompt
+REM [PRIORITY 5] Verification Summary & Integrity Check
 REM =======================================================================
+:BuildSummary
 echo =======================================================
 echo    BUILD VERIFICATION SUMMARY
 echo =======================================================
@@ -502,8 +599,6 @@ if exist "!BIN_DIR!\zumawebp.dll" (
     echo  [MISSING] .\binary\zumawebp.dll
     set "ALL_OK=0"
 )
-
-
 
 if exist "!BIN_DIR!\zumares.dll" (
     for %%A in ("!BIN_DIR!\zumares.dll") do echo  [OK] .\binary\zumares.dll       - %%~zA bytes
@@ -527,8 +622,16 @@ if exist "!BIN_DIR!\zumaextrapath.dll" (
 )
 
 if not "!PATCH_OK!"=="1" (
-    echo  [MISSING] anim hook belum terpasang di Zuma.exe
+    echo  [MISSING] anim hook not installed in Zuma.exe
     set "ALL_OK=0"
+)
+
+if exist "!BIN_DIR!\Zuma.exe" if exist ".builder\verify_pe.py" (
+    echo.
+    python ".builder\verify_pe.py" "!BIN_DIR!\Zuma.exe" "%BASE_DIR%\Zuma.exe" "!BIN_DIR!"
+    if !ERRORLEVEL! neq 0 (
+        set "ALL_OK=0"
+    )
 )
 
 echo =======================================================

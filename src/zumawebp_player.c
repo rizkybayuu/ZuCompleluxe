@@ -4,41 +4,41 @@
 #include <string.h>
 #include <webp/demux.h>
 
-#define MIN_FRAME_MS   10   /* frame berdurasi 0 diperlakukan minimal 10 ms agar tidak loop tak hingga */
+#define MIN_FRAME_MS   10   /* frames with duration 0 are treated as min 10 ms to prevent infinite loops */
 #define MAX_DECODE_PER_UPDATE 16
 
 struct WebpPlayer {
-    uint8_t         *file;       /* WebPAnimDecoder TIDAK menyalin data, buffer harus tetap hidup */
+    uint8_t         *file;       /* WebPAnimDecoder DOES NOT copy data; buffer must remain alive */
     size_t           file_size;
     WebPAnimDecoder *dec;
     int              w, h;
     uint32_t         frames;
-    int              have;       /* sudah ada frame saat ini */
-    const uint8_t   *cur;        /* canvas BGRA milik decoder */
-    int              cur_end;    /* timestamp akhir frame saat ini (ms, relatif awal loop) */
-    uint32_t         base_ms;    /* now_ms saat loop saat ini dimulai */
+    int              have;       /* currently holds a valid frame */
+    const uint8_t   *cur;        /* BGRA canvas owned by decoder */
+    int              cur_end;    /* end timestamp of current frame (ms, relative to loop start) */
+    uint32_t         base_ms;    /* now_ms when current loop began */
     int              started;
-    int              reported;   /* frame saat ini sudah dilaporkan sebagai "berubah" */
+    int              reported;   /* current frame already reported as "changed" */
 };
 
 static char g_err[200] = "";
-const char *wp_last_error(void) { return g_err[0] ? g_err : "(tidak ada info)"; }
+const char *wp_last_error(void) { return g_err[0] ? g_err : "(no info)"; }
 #define FAIL(...) (snprintf(g_err, sizeof g_err, __VA_ARGS__), (void)0)
 
 WebpPlayer *wp_open(const char *path)
 {
     g_err[0] = 0;
     FILE *f = fopen(path, "rb");
-    if (!f) { FAIL("fopen gagal: %s", path); return NULL; }
+    if (!f) { FAIL("fopen failed: %s", path); return NULL; }
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz <= 12 || sz > 256L * 1024 * 1024) { FAIL("ukuran file tidak wajar: %ld", sz); fclose(f); return NULL; }
+    if (sz <= 12 || sz > 256L * 1024 * 1024) { FAIL("unreasonable file size: %ld", sz); fclose(f); return NULL; }
 
     WebpPlayer *p = (WebpPlayer *)calloc(1, sizeof(*p));
     if (!p) { fclose(f); return NULL; }
     p->file = (uint8_t *)malloc((size_t)sz);
-    if (!p->file || fread(p->file, 1, (size_t)sz, f) != (size_t)sz) { FAIL("malloc/fread gagal (%ld byte)", sz); fclose(f); wp_close(p); return NULL; }
+    if (!p->file || fread(p->file, 1, (size_t)sz, f) != (size_t)sz) { FAIL("malloc/fread failed (%ld bytes)", sz); fclose(f); wp_close(p); return NULL; }
     fclose(f);
     p->file_size = (size_t)sz;
 
@@ -49,11 +49,11 @@ WebpPlayer *wp_open(const char *path)
 
     WebPData data = { p->file, p->file_size };
     p->dec = WebPAnimDecoderNew(&data, &opt);
-    if (!p->dec) { FAIL("WebPAnimDecoderNew gagal (bukan WebP valid / korup / fitur tak didukung)"); wp_close(p); return NULL; }
+    if (!p->dec) { FAIL("WebPAnimDecoderNew failed (invalid WebP / corrupt / unsupported features)"); wp_close(p); return NULL; }
 
     WebPAnimInfo info;
     if (!WebPAnimDecoderGetInfo(p->dec, &info) || info.canvas_width == 0 || info.canvas_height == 0 || info.frame_count == 0) {
-        FAIL("info animasi tidak valid (canvas/frame 0)"); wp_close(p); return NULL;
+        FAIL("invalid animation info (canvas/frame count is 0)"); wp_close(p); return NULL;
     }
     p->w = (int)info.canvas_width;
     p->h = (int)info.canvas_height;
@@ -74,7 +74,7 @@ int      wp_height(const WebpPlayer *p)      { return p->h; }
 uint32_t wp_frame_count(const WebpPlayer *p) { return p->frames; }
 const uint32_t *wp_pixels(const WebpPlayer *p) { return p->have ? (const uint32_t *)p->cur : NULL; }
 
-/* Decode frame berikutnya. Return 1 jika berhasil. */
+/* Decode next frame. Returns 1 on success. */
 static int next_frame(WebpPlayer *p)
 {
     uint8_t *buf = NULL;
@@ -100,14 +100,14 @@ int wp_update(WebpPlayer *p, uint32_t now_ms)
     }
 
     for (int guard = 0; guard < MAX_DECODE_PER_UPDATE; guard++) {
-        uint32_t t = now_ms - p->base_ms;                 /* unsigned: aman terhadap wrap GetTickCount */
-        if ((int)t < p->cur_end) break;                   /* masih di frame saat ini */
+        uint32_t t = now_ms - p->base_ms;                 /* unsigned: safe against GetTickCount wraparound */
+        if ((int)t < p->cur_end) break;                   /* still within current frame */
 
         if (WebPAnimDecoderHasMoreFrames(p->dec)) {
             if (!next_frame(p)) break;
             changed = 1;
         } else {
-            /* loop selesai: panjang loop = cur_end. Lompati loop utuh yang terlewat (mis. setelah pause). */
+            /* loop complete: loop duration = cur_end. Skip entire missed loops (e.g. after pause). */
             uint32_t L = (uint32_t)p->cur_end;
             uint32_t loops = (t / L);
             if (loops < 1) loops = 1;
