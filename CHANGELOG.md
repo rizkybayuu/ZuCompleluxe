@@ -9,12 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.1] - 2026-10-14
 
-### Added / Improved
-- **Smart WebP Asset Resolution & Format Priority Hierarchy**:
+### Added
+- **Smart WebP Asset Resolution**:
   - `zumawebp.dll` now automatically detects and loads `.webp` files even when referenced without file extensions in `levels.xml` (e.g., `image="bg"` and `<Sprite image="sprite" />` seamlessly resolve to `bg.webp` and `sprite.webp`).
+- **Format Priority Hierarchy**:
   - Implemented strict format priority: if multiple image formats are present (`bg.webp`, `bg.png`, `bg.jpg`, `bg.bmp`, `bg.img`), WebP is always prioritized as #1.
   - Seamless fallback to Zuma's vanilla asset loader (`.jpg`, `.png`, `.gif`) if no matching WebP asset is located.
-  - Relaxed string length constraints (`size < 1` instead of `size < 6`) and removed hardcoded extension filtering in `Anim_LoadImage` and Level memory scanner (`try_explicit_path`).
+
+### Changed
+- Relaxed string length constraints (`size < 1` instead of `size < 6`) in `Anim_LoadImage` to allow short asset names like `bg`.
+- Removed hardcoded extension filtering in `Anim_LoadImage` and level memory scanner (`try_explicit_path`).
 
 ---
 
