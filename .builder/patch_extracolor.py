@@ -85,7 +85,7 @@ def rel32(target, next_ip):
     return struct.pack('<i', target - next_ip)
 
 
-def build_zcol(new_va, iat, va_block, va_flag, mode_orig6, loop_back_va):
+def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va):
     """Returns (blob, vas). Pure code; no data. 'iat' maps export name -> IAT slot VA."""
     blob = bytearray()
     vas = {}
@@ -97,18 +97,76 @@ def build_zcol(new_va, iat, va_block, va_flag, mode_orig6, loop_back_va):
         while len(blob) % 16:
             blob.append(0xCC)
 
-    # thunks: jmp [IAT]  (cdecl passes straight through)
-    for key, fn in (('ball', 'ZEC_GetBallImage'), ('bomb', 'ZEC_GetBombImage'), ('light', 'ZEC_GetLightImage')):
-        vas[key] = here()
-        blob += b'\xFF\x25' + struct.pack('<I', iat[fn])
-        pad()
+    def make_getter(va_array):
+        # in: [esp+4] = color. Returns Image* in EAX, strictly preserving ECX, EDX, EBX, ESI, EDI.
+        b = bytearray()
+        b += b'\x8B\x44\x24\x04'                               # mov eax, [esp+4]
+        b += b'\x85\xC0'                                       # test eax, eax
+        b += b'\x79\x02'                                       # jns +2
+        b += b'\x31\xC0'                                       # xor eax, eax
+        b += b'\x83\xF8\x0A'                                   # cmp eax, 10
+        b += b'\x7E\x05'                                       # jle +5
+        b += b'\xB8\x0A\x00\x00\x00'                           # mov eax, 10
+        b += b'\x8B\x04\x85' + struct.pack('<I', va_array)     # mov eax, [eax*4 + va_array]
+        b += b'\x85\xC0'                                       # test eax, eax
+        b += b'\x75\x05'                                       # jnz +5
+        b += b'\xA1' + struct.pack('<I', va_array)             # mov eax, [va_array]
+        b += b'\xC3'                                           # ret
+        return bytes(b)
 
-    # powerup thunk: color on stack, base id in ECX  ->  cdecl ZEC_GetPowerupImage(color, baseId)
+    # Fast in-engine getters with zero register clobbering (Ball: va_arr[0], Bomb: va_arr[4], Light: va_arr[5])
+    vas['ball'] = here()
+    blob += make_getter(va_arr[0])
+    pad()
+
+    vas['bomb'] = here()
+    blob += make_getter(va_arr[4])
+    pad()
+
+    vas['light'] = here()
+    blob += make_getter(va_arr[5])
+    pad()
+
+    # powerup thunk: color on stack ([esp+4]), base id in ECX
     vas['powerup'] = here()
-    blob += b'\x8B\x54\x24\x04'                         # mov edx,[esp+4]
-    blob += b'\x51\x52'                                 # push ecx ; push edx
-    blob += b'\xFF\x15' + struct.pack('<I', iat['ZEC_GetPowerupImage'])
-    blob += b'\x83\xC4\x08\xC3'                         # add esp,8 ; ret
+    p_blob = bytearray()
+    p_blob += b'\x8B\x44\x24\x04'                               # mov eax, [esp+4]
+    p_blob += b'\x85\xC0'                                       # test eax, eax
+    p_blob += b'\x79\x02'                                       # jns +2
+    p_blob += b'\x31\xC0'                                       # xor eax, eax
+    p_blob += b'\x83\xF8\x0A'                                   # cmp eax, 10
+    p_blob += b'\x7E\x05'                                       # jle +5
+    p_blob += b'\xB8\x0A\x00\x00\x00'                           # mov eax, 10
+    # cmp ecx, 0x56 ; je .acc
+    p_blob += b'\x83\xF9\x56'
+    j_acc = len(p_blob); p_blob += b'\x74\x00'
+    # cmp ecx, 0x5C ; je .bkw
+    p_blob += b'\x83\xF9\x5C'
+    j_bkw = len(p_blob); p_blob += b'\x74\x00'
+    # cmp ecx, 0x62 ; je .slw
+    p_blob += b'\x83\xF9\x62'
+    j_slw = len(p_blob); p_blob += b'\x74\x00'
+    # fallback: add eax, ecx ; push eax ; call GET_IMAGE ; add esp, 4 ; ret
+    p_blob += b'\x01\xC8\x50'
+    call_off = len(p_blob)
+    p_blob += b'\xE8' + rel32(GET_IMAGE, here() + call_off + 5)
+    p_blob += b'\x83\xC4\x04\xC3'
+    # .acc
+    p_blob[j_acc + 1] = len(p_blob) - (j_acc + 2)
+    p_blob += b'\x8B\x04\x85' + struct.pack('<I', va_arr[1])
+    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', va_arr[1])
+    p_blob += b'\xC3'
+    # .bkw
+    p_blob[j_bkw + 1] = len(p_blob) - (j_bkw + 2)
+    p_blob += b'\x8B\x04\x85' + struct.pack('<I', va_arr[2])
+    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', va_arr[2])
+    p_blob += b'\xC3'
+    # .slw
+    p_blob[j_slw + 1] = len(p_blob) - (j_slw + 2)
+    p_blob += b'\x8B\x04\x85' + struct.pack('<I', va_arr[3])
+    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', va_arr[3])
+    p_blob += b'\xC3'
+    blob += p_blob
     pad()
 
     # extraction: vanilla extractor first, then ZEC_ExtractAll(resMgr, &block)
@@ -132,16 +190,21 @@ def build_zcol(new_va, iat, va_block, va_flag, mode_orig6, loop_back_va):
     blob += bytes(mode_orig6) + b'\xA3' + struct.pack('<I', va_flag) + b'\xC3'
     pad()
 
-    # colors loop replacement: ZEC_ApplyColors(level=edi, count=eax, isGauntlet=[flag])
+    # colors loop:
+    # In Adventure mode ([flag] == 0): skip loop! Keep levels.xml colors directly!
+    # In Gauntlet mode ([flag] != 0): call ZEC_ApplyColors(level=edi, count=eax, isGauntlet=[flag])
     vas['colors'] = here()
-    blob += b'\x60\x9C'                                 # pushad ; pushfd
-    blob += b'\xFF\x35' + struct.pack('<I', va_flag)    # push [flag]
-    blob += b'\x50\x57'                                 # push eax ; push edi
+    blob += b'\x83\x3D' + struct.pack('<I', va_flag) + b'\x00' # cmp dword [flag], 0
+    blob += b'\x0F\x84' + rel32(loop_back_va, here() + 6)       # je loop_back_va
+    blob += b'\x60\x9C'                                         # pushad ; pushfd
+    blob += b'\xFF\x35' + struct.pack('<I', va_flag)            # push [flag]
+    blob += b'\x50\x57'                                         # push eax ; push edi
     blob += b'\xFF\x15' + struct.pack('<I', iat['ZEC_ApplyColors'])
-    blob += b'\x83\xC4\x0C\x9D\x61'                     # add esp,12 ; popfd ; popad
+    blob += b'\x83\xC4\x0C\x9D\x61'                             # add esp,12 ; popfd ; popad
     blob += b'\xE9' + rel32(loop_back_va, here() + 5)
     pad()
     return bytes(blob), vas
+
 
 
 def img_site_bytes(va, length, prefix, target):
@@ -225,7 +288,7 @@ def patch_extracolor(src, dst):
 
     cave_va = pe.image_base + zdata.virtual_address + ZDATA_CAVE_OFF
     cave_off = pe.va_to_offset(cave_va)
-    cave_len = BLOCK_DWORDS * 4 + 4 * NSLOTS_BYTES + 6 * NSLOTS_BYTES + 4
+    cave_len = BLOCK_DWORDS * 4 + 4 * NSLOTS_BYTES + 6 * NSLOTS_BYTES + 4 + NSLOTS_BYTES
     if any(d[cave_off:cave_off + cave_len]):
         bad.append(f".zdata cave @0x{cave_va:08X} (+0x{cave_len:X}) is not empty - overlaps patch_imports data?")
 
@@ -243,6 +306,7 @@ def patch_extracolor(src, dst):
     for _ in range(6):
         va_arr.append(cur); cur += NSLOTS_BYTES
     va_flag = cur; cur += 4
+    va_particle_balls = cur; cur += NSLOTS_BYTES
     assert cur - cave_va == cave_len
 
     block = struct.pack('<II', ZEC_MAGIC, ZEC_VERSION)
@@ -255,13 +319,15 @@ def patch_extracolor(src, dst):
     for name in ('rgb', 'spark', 'shadow', 'proj'):
         o = pe.va_to_offset(va_pal[name])
         pe.data[o:o + NSLOTS_BYTES] = struct.pack('<11I', *PAL[name])
+    o_part = pe.va_to_offset(va_particle_balls)
+    pe.data[o_part:o_part + NSLOTS_BYTES] = b'\x00' * NSLOTS_BYTES
     print(f"[OK] .zdata cave: {cave_len} bytes @0x{cave_va:08X} (ZecBlock @0x{va_block:08X})")
 
     # ---- .zcol section -----------------------------------------------------------------
     last = max(pe.sections, key=lambda s: s.virtual_address)
     new_va = pe.image_base + align(last.virtual_address + max(last.virtual_size, last.raw_size), pe.section_alignment)
     mode_orig6 = bytes(pe.data[mode_off:mode_off + 6])
-    blob, vas = build_zcol(new_va, iat, va_block, va_flag, mode_orig6, loop_va + len(LOOP_PAT))
+    blob, vas = build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_va + len(LOOP_PAT))
     sec = pe.add_section('.zcol', blob, ZCOL_CHARS)
     assert pe.image_base + sec.virtual_address == new_va
     print(f"[OK] Section .zcol added: RVA=0x{sec.virtual_address:08X}, Chars=0x{sec.characteristics:08X}")
@@ -282,8 +348,7 @@ def patch_extracolor(src, dst):
     D[mode_off:mode_off + 6] = b'\xE8' + rel32(vas['mode'], mode_va + 5) + b'\x90'
     D[loop_off:loop_off + len(LOOP_PAT)] = b'\xE9' + rel32(vas['colors'], loop_va + 5) + b'\x90' * (len(LOOP_PAT) - 5)
 
-    # 4. sentinel: default mNumColors 4 -> 0
-    D[sent_off + 3] = 0x00
+    # 4. sentinel: Keep vanilla default mNumColors = 4 intact (do NOT zero it out)
 
     # 5. palettes: repoint imm32 operands in .text
     for name, old in OLD_PAL.items():
@@ -306,7 +371,13 @@ def patch_extracolor(src, dst):
     else:
         print("[WARN] frog-dots divisor pattern not found (already patched?)")
 
-    # 7. keep .rdata read-only
+    # 7. repoint particle cache references in 0x004035B0 to 11-slot array (prevents overflow into 0x00533D08)
+    for p_va in (0x004035D1, 0x0040363F, 0x00403658):
+        po = pe.va_to_offset(p_va)
+        D[po:po + 4] = struct.pack('<I', va_particle_balls)
+    print(f"[OK] Particle template cache repointed to 11-slot array @0x{va_particle_balls:08X}")
+
+    # 8. keep .rdata read-only
     rd = pe.find_section_by_name('.rdata')
     if rd and (rd.characteristics & 0x80000000):
         struct.pack_into('<I', D, rd.header_offset + 36, rd.characteristics & ~0x80000000)

@@ -192,14 +192,14 @@ ZEC_API int __cdecl ZEC_NumColors(int tier, int sub, int stage, int isGauntlet, 
  * Slot i colors field = level + 0xE4 + i*0x7C. */
 ZEC_API void __cdecl ZEC_ApplyColors(uint8_t *level, int count, int isGauntlet)
 {
-    int i, n, xml, stage, sub;
+    int i, n, stage, sub;
     if (!level || count <= 0) return;
-    xml = *(int *)(level + 0xE4);
+    if (!isGauntlet) return; /* In Adventure mode, levels.xml colors are strictly preserved */
     stage = *(int *)(level + 0xA4);
     sub = *(int *)(level + 0xA8);
-    n = ZEC_NumColors(stage, sub, stage, isGauntlet, xml);
-    zec_log("[ZEC] ApplyColors: isGauntlet=%d, stage=%d, sub=%d, xml=%d -> result=%d (curves=%d)\n",
-            isGauntlet, stage, sub, xml, n, count);
+    n = ZEC_NumColors(stage, sub, stage, isGauntlet, 0);
+    zec_log("[ZEC] ApplyColors: isGauntlet=%d, stage=%d, sub=%d -> result=%d (curves=%d)\n",
+            isGauntlet, stage, sub, n, count);
     for (i = 0; i < count; i++)
         *(int *)(level + 0xE4 + i * 0x7C) = n;
 }
