@@ -13,6 +13,15 @@ if not defined ZUMA_KEEP_OPEN (
 title ZuCompleluxe - 1-Click Game Builder ^& Asset Verifier
 cd /d "%~dp0"
 
+REM 0.1 Check non-interactive / CI flag
+set "NON_INTERACTIVE=0"
+for %%a in (%*) do (
+    if /i "%%a"=="/yes" set "NON_INTERACTIVE=1"
+    if /i "%%a"=="-y" set "NON_INTERACTIVE=1"
+    if /i "%%a"=="/y" set "NON_INTERACTIVE=1"
+)
+if defined CI set "NON_INTERACTIVE=1"
+
 REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
@@ -336,9 +345,176 @@ if "!COMPILER_TYPE!"=="MSVC" (
 echo.
 
 REM =======================================================================
-REM [PRIORITY 3] Initialize ./binary Directory
+REM [PRIORITY 2.5] Adaptive Python Environment Detection & Setup
 REM =======================================================================
-set "BIN_DIR=%~dp0binary"
+echo [INFO] Scanning adaptively for available Python 3.8+ runtime...
+set "PYTHON_BIN="
+
+REM --- 1. Check local tools\python\python.exe first ---
+if exist "tools\python\python.exe" (
+    "tools\python\python.exe" -c "import sys; assert sys.version_info >= (3, 8)" >nul 2>&1
+    if !ERRORLEVEL! equ 0 (
+        set "PYTHON_BIN=tools\python\python.exe"
+    )
+)
+
+REM --- 2. Check System PATH (python.exe or py.exe), filtering WindowsApps stubs ---
+if "!PYTHON_BIN!"=="" (
+    for /f "delims=" %%p in ('where python.exe py.exe 2^>nul') do (
+        if "!PYTHON_BIN!"=="" (
+            echo "%%p" | findstr /i "WindowsApps" >nul
+            if !ERRORLEVEL! neq 0 (
+                "%%p" -c "import sys; assert sys.version_info >= (3, 8)" >nul 2>&1
+                if !ERRORLEVEL! equ 0 (
+                    set "PYTHON_BIN=%%p"
+                )
+            )
+        )
+    )
+)
+
+REM --- 3. Fast-Path Check on Active Drives & Common Directories ---
+if "!PYTHON_BIN!"=="" (
+    for %%d in (%ACTIVE_DRIVES%) do (
+        if "!PYTHON_BIN!"=="" (
+            for %%p in (
+                "Python314\python.exe"
+                "Python313\python.exe"
+                "Python312\python.exe"
+                "Python311\python.exe"
+                "Python310\python.exe"
+                "Python39\python.exe"
+                "Python38\python.exe"
+                "Program Files\Python314\python.exe"
+                "Program Files\Python313\python.exe"
+                "Program Files\Python312\python.exe"
+                "Program Files\Python311\python.exe"
+                "Program Files\Python310\python.exe"
+                "Program Files\Python39\python.exe"
+                "Program Files\Python38\python.exe"
+            ) do (
+                if "!PYTHON_BIN!"=="" (
+                    if exist "%%d\%%~p" (
+                        "%%d\%%~p" -c "import sys; assert sys.version_info >= (3, 8)" >nul 2>&1
+                        if !ERRORLEVEL! equ 0 (
+                            set "PYTHON_BIN=%%d\%%~p"
+                        )
+                    )
+                )
+            )
+
+            REM Check LocalAppData Programs Python
+            if "!PYTHON_BIN!"=="" (
+                if exist "%LocalAppData%\Programs\Python" (
+                    for /d %%w in ("%LocalAppData%\Programs\Python\Python3*") do (
+                        if "!PYTHON_BIN!"=="" (
+                            if exist "%%w\python.exe" (
+                                "%%w\python.exe" -c "import sys; assert sys.version_info >= (3, 8)" >nul 2>&1
+                                if !ERRORLEVEL! equ 0 (
+                                    set "PYTHON_BIN=%%w\python.exe"
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    )
+)
+
+if not "!PYTHON_BIN!"=="" goto PythonFound
+
+REM --- 4. Package Manager Auto-Installation (winget / choco / scoop) ---
+set "PKG_MGR="
+where winget >nul 2>nul && set "PKG_MGR=winget"
+if "!PKG_MGR!"=="" (where choco >nul 2>nul && set "PKG_MGR=choco")
+if "!PKG_MGR!"=="" (where scoop >nul 2>nul && set "PKG_MGR=scoop")
+
+if not "!PKG_MGR!"=="" (
+    echo -------------------------------------------------------
+    echo    [WARNING] Python 3.8+ was not found on your system.
+    echo -------------------------------------------------------
+    set "CONFIRM_PY=y"
+    if "!NON_INTERACTIVE!"=="0" (
+        set /p CONFIRM_PY="[PROMPT] Try installing Python automatically via !PKG_MGR!? (Y/n): "
+    )
+    if not "!CONFIRM_PY!"=="n" if not "!CONFIRM_PY!"=="N" (
+        echo [INFO] Installing Python via !PKG_MGR! ...
+        if "!PKG_MGR!"=="winget" (
+            winget install --id Python.Python.3.11 -e --silent --accept-source-agreements --accept-package-agreements
+        ) else if "!PKG_MGR!"=="choco" (
+            choco install python -y
+        ) else (
+            scoop install python
+        )
+
+        REM Rescan after package manager install
+        for /f "delims=" %%p in ('where python.exe py.exe 2^>nul') do (
+            if "!PYTHON_BIN!"=="" (
+                echo "%%p" | findstr /i "WindowsApps" >nul
+                if !ERRORLEVEL! neq 0 (
+                    "%%p" -c "import sys; assert sys.version_info >= (3, 8)" >nul 2>&1
+                    if !ERRORLEVEL! equ 0 (
+                        set "PYTHON_BIN=%%p"
+                    )
+                )
+            )
+        )
+        if "!PYTHON_BIN!"=="" if exist "%LocalAppData%\Programs\Python" (
+            for /d %%w in ("%LocalAppData%\Programs\Python\Python3*") do (
+                if "!PYTHON_BIN!"=="" if exist "%%w\python.exe" (
+                    "%%w\python.exe" -c "import sys; assert sys.version_info >= (3, 8)" >nul 2>&1
+                    if !ERRORLEVEL! equ 0 set "PYTHON_BIN=%%w\python.exe"
+                )
+            )
+        )
+    )
+)
+
+if not "!PYTHON_BIN!"=="" goto PythonFound
+
+REM --- 5. Portable Embedded Python Fallback Download ---
+echo [INFO] Downloading portable embedded Python 3.11 (zero-dependency fallback)...
+if not exist "tools\python" mkdir "tools\python"
+set "PY_ZIP=%TEMP%\python_embed_%RANDOM%.zip"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $url = 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-win32.zip'; $outFile = '%PY_ZIP%'; $dest = 'tools\python'; $success = $false; for ($i=0; $i -lt 3; $i++) { try { Invoke-WebRequest -Uri $url -OutFile $outFile -TimeoutSec 30; if (Test-Path $outFile) { Expand-Archive -Path $outFile -DestinationPath $dest -Force; $success = $true; break } } catch { Start-Sleep -Seconds 2 } } Remove-Item $outFile -Force -ErrorAction SilentlyContinue; if (-not $success -or -not (Test-Path 'tools\python\python.exe')) { exit 1 }"
+
+if exist "tools\python\python.exe" (
+    "tools\python\python.exe" -c "import sys; assert sys.version_info >= (3, 8)" >nul 2>&1
+    if !ERRORLEVEL! equ 0 (
+        set "PYTHON_BIN=tools\python\python.exe"
+    )
+)
+
+if "!PYTHON_BIN!"=="" (
+    if exist "tools\python" rmdir /s /q "tools\python" >nul 2>&1
+)
+
+:PythonFound
+if "!PYTHON_BIN!"=="" goto PythonNotFound
+
+echo "!PYTHON_BIN!" | findstr /c:"\\" >nul
+if !ERRORLEVEL! equ 0 (
+    for %%F in ("!PYTHON_BIN!") do set "PATH=%%~dpF;!PATH!"
+)
+set "PY_VER_STR=unknown"
+for /f "tokens=*" %%V in ('"!PYTHON_BIN!" --version 2^>^&1') do set "PY_VER_STR=%%V"
+echo [FOUND] Python Runtime    : "!PYTHON_BIN!" - !PY_VER_STR!
+goto PythonReady
+
+:PythonNotFound
+echo [ERROR] Python 3.8+ could not be located or installed.
+echo         Please install Python manually from https://www.python.org/
+pause
+exit /b 1
+
+:PythonReady
+echo.
+
+REM =======================================================================
+REM [PRIORITY 3] Initialize .\binary Directory
+REM =======================================================================
+set "BIN_DIR=binary"
 if not exist "!BIN_DIR!" (
     echo [INFO] Creating directory: .\binary
     mkdir "!BIN_DIR!"
@@ -437,7 +613,7 @@ if not "!GCC32!"=="" (
     "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c -static -Wl,--kill-at >nul 2>&1
 ) else (
     echo [COMPILING] zumaextracolor.dll using zig cc
-    python -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c >nul 2>&1
+    "!PYTHON_BIN!" -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c >nul 2>&1
 )
 if exist "!BIN_DIR!\zumaextracolor.dll" (
     findstr /c:"ZEC_ExtractAll" "!BIN_DIR!\zumaextracolor.dll" >nul
@@ -480,7 +656,7 @@ if "!SRC_ZUMA_VANILLA!"=="" (
 REM 1. Inject static sidecar imports into .zdata (zumaextrapath.dll, zumawebp.dll, zumaextracolor.dll)
 if exist ".builder\patch_imports.py" (
     echo [PATCHING] Injecting static sidecar imports into .zdata...
-    python ".builder\patch_imports.py" "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe"
+    "!PYTHON_BIN!" ".builder\patch_imports.py" "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe"
     if !ERRORLEVEL! neq 0 (
         echo [ERROR] patch_imports.py failed
         set "ALL_OK=0"
@@ -494,7 +670,7 @@ REM 2. Automated Mod Binary Synthesis (apply 11-ball colors mod via .zcol and zu
 if exist "!BIN_DIR!\Zuma.exe" (
     if exist ".builder\patch_extracolor.py" (
         echo [PATCHING] Applying 11-ball colors mod via .zcol and zumaextracolor.dll...
-        python ".builder\patch_extracolor.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        "!PYTHON_BIN!" ".builder\patch_extracolor.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             set "BUILD_SUCCESS=1"
             echo [OK] Extra colors mod applied
@@ -515,7 +691,7 @@ set "PATCH_OK=0"
 if "!BUILD_SUCCESS!"=="1" (
     if exist ".builder\patch_anim_hook.py" (
         echo [PATCHING] Applying animated WebP hook...
-        python ".builder\patch_anim_hook.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        "!PYTHON_BIN!" ".builder\patch_anim_hook.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             set "PATCH_OK=1"
             echo [OK] Anim hook applied
@@ -531,7 +707,7 @@ REM 4. Extra paths STAGE 1: Board curve heap array expansion
 if "!PATCH_OK!"=="1" (
     if exist ".builder\patch_extrapath.py" (
         echo [PATCHING] Applying extra-path stage 1 - Board curve arrays...
-        python ".builder\patch_extrapath.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        "!PYTHON_BIN!" ".builder\patch_extrapath.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Extra-path stage 1 applied
         ) else (
@@ -547,7 +723,7 @@ REM 5. Extra paths STAGE 2: Curve4..10 runtime activation via zumaextrapath.dll
 if "!PATCH_OK!"=="1" (
     if exist ".builder\patch_extrapath_stage2.py" (
         echo [PATCHING] Applying extra-path stage 2 - Curve4..10 runtime activation...
-        python ".builder\patch_extrapath_stage2.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        "!PYTHON_BIN!" ".builder\patch_extrapath_stage2.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Extra-path stage 2 applied
         ) else (
@@ -610,7 +786,7 @@ if not "!PATCH_OK!"=="1" (
 
 if exist "!BIN_DIR!\Zuma.exe" if exist ".builder\verify_pe.py" (
     echo.
-    python ".builder\verify_pe.py" "!BIN_DIR!\Zuma.exe" "%BASE_DIR%\Zuma.exe" "!BIN_DIR!"
+    "!PYTHON_BIN!" ".builder\verify_pe.py" "!BIN_DIR!\Zuma.exe" "%BASE_DIR%\Zuma.exe" "!BIN_DIR!"
     if !ERRORLEVEL! neq 0 (
         set "ALL_OK=0"
     )
@@ -628,5 +804,5 @@ if "!ALL_OK!"=="1" (
     echo.
 )
 
-pause
+if "!NON_INTERACTIVE!"=="0" pause
 exit /b 0

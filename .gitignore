@@ -35,6 +35,11 @@ Zuma.exe.c
 Zuma.exe.h
 bass.dll.c
 zumares.dll.c
+# Local tools cache
+tools/
+.tools/
+*.imports.txt
+*.strings.txt
 .imports.txt
 .strings.txt
 

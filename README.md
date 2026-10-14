@@ -83,28 +83,33 @@ ZuCompleluxe/
 ## Build Instructions
 
 ### Prerequisites
-1. **Windows OS** (Windows 7 / 10 / 11).
-2. **MinGW-w64 32-bit (i686)**: Required for compiling 32-bit sidecar DLLs (`gcc.exe`). Recommended via MSYS2:
-   ```bash
-   pacman -S mingw-w64-i686-gcc mingw-w64-i686-libwebp
-   ```
-3. **Python 3.8+**: Built using pure standard library (`struct`, `re`, `os`, `sys`). No third-party packages required.
+1. **Windows OS** (Windows 7 / 8 / 10 / 11).
+2. **Vanilla Game Executable**: Authentic retail copy of *Zuma Deluxe* v1.0.0.1:
+   - Size: `1,292,157` bytes
+   - MD5: `54228cda040897265f6dc9e9f9cf2b29`
+   - SHA-256: `ec3aaf01a887b8f6093aef7ff7c20d8612f86ebecaabbc35ac18b0d1977eb00d`
+3. **Compiler & Python Toolchain (Automated)**:
+   - **C Compiler**: MinGW-w64 (GCC), Zig (`zig cc`), Clang, or MSVC. If none are present, `build.bat` automatically downloads a portable 32-bit w64devkit toolchain.
+   - **Python 3.8+**: Built with 100% pure standard library (`struct`, `re`, `os`, `sys`, `hashlib`). Zero pip packages needed. If not installed on the system, `build.bat` automatically offers package-manager installation or downloads an isolated portable embedded Python runtime.
 
 ### 1-Click Build (`build.bat`)
-Due to copyright protections (PopCap Games / Electronic Arts), proprietary game assets are **not distributed** in this repository. You must provide the original game executable from your own legal retail copy of *Zuma Deluxe* (v1.0.0.1 GameHouse retail release):
-- Place vanilla `Zuma.exe` into `base/Zuma.exe` (1,292,157 bytes, MD5: `54228cda040897265f6dc9e9f9cf2b29`).
+Due to intellectual property protections (PopCap Games / Electronic Arts), proprietary game assets are **not distributed** in this repository. You must provide the original game executable from your own legal retail copy of *Zuma Deluxe* (v1.0.0.1 GameHouse retail release):
+- Place vanilla `Zuma.exe` into `base/Zuma.exe`.
 *(Note: bass.dll and zumares.dll are untouched vanilla files already in your game directory; they do not need to be in `base/` or `binary/`)*.
 
 Run the master build script:
 ```cmd
 build.bat
 ```
+*(Or run non-interactively in automated environments with `build.bat /yes`)*.
+
 The script automatically:
-1. **Verifies base game asset**: Checks `base\Zuma.exe`, auto-detects existing local installations if missing, prompts if needed, and validates file size and MD5 hash.
-2. **Detects 32-bit C compiler**: Automatically searches MSVC, system PATH, MSYS2 MinGW, or portable toolchains.
-3. **Compiles sidecar DLLs**: Builds `zumawebp.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll`.
-4. **Patches Zuma.exe**: Applies static sidecar imports in `.zdata`, 11-ball colors via `.zcol`, animated WebP hooks, and multi-curve runtime sidecars.
-5. **Outputs ready-to-play mod**: All 4 mod binaries are deployed directly to `binary\` and validated with `verify_pe.py`. Copy these 4 files into your Zuma Deluxe game installation folder to play!
+1. **Verifies base game asset**: Checks `base\Zuma.exe`, auto-detects existing local installations if missing, prompts if needed, and validates file size, MD5, and integrity.
+2. **Detects 32-bit C compiler**: Automatically searches MSVC, system PATH, MSYS2 MinGW, active drives, or portable toolchains.
+3. **Detects Python runtime**: Adaptively detects system Python 3.8+, sweeps active drives, or bootstraps a portable embedded runtime.
+4. **Compiles sidecar DLLs**: Builds `zumawebp.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll`.
+5. **Patches Zuma.exe**: Applies static sidecar imports in `.zdata`, 11-ball colors via `.zcol`, animated WebP hooks, and multi-curve runtime sidecars.
+6. **Outputs ready-to-play mod**: All 4 mod binaries are deployed directly to `binary\` and validated with `verify_pe.py`. Copy these 4 files into your Zuma Deluxe game installation folder to play!
 
 ---
 
