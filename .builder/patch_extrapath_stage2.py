@@ -174,13 +174,16 @@ def patch_extrapath_stage2(src, dst):
 
     # Cave C: va_desc1 (CurveDesc in FUN_004173e0)
     # Replaces 'lea eax, [ecx + eax + 0xac]' (7 bytes) at 0x004173F9
-    # eax = LevelDesc*, edi = curve_idx, ecx = curve_idx * 0x7c
+    # Output: eax = CurveDesc*. Must preserve EDX (HoleMgr* in flight across hook)
     a = Asm(); va_desc1 = a.start
     a.raw(b"\x83\xFF\x03")                  # cmp edi, 3
     jl_desc1 = len(a.b); a.raw(b"\x7C\x00") # jl vanilla
+    a.raw(b"\x52")                          # push edx (PRESERVE HoleMgr*)
     a.raw(b"\x57\x50")                      # push edi ; push eax
-    a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call dword ptr [va_ptr_getdesc]
-    a.raw(b"\x83\xC4\x08\xC3")              # add esp, 8 ; ret
+    a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call [ZEP_GetCurveDesc]
+    a.raw(b"\x83\xC4\x08")                  # add esp, 8
+    a.raw(b"\x5A")                          # pop edx (RESTORE HoleMgr*)
+    a.raw(b"\xC3")                          # ret
     a.b[jl_desc1+1] = len(a.b) - (jl_desc1+2) # vanilla:
     a.raw(b"\x8D\x84\x01\xAC\x00\x00\x00")  # lea eax, [ecx + eax + 0xac]
     a.raw(b"\xC3")                          # ret
@@ -188,14 +191,17 @@ def patch_extrapath_stage2(src, dst):
 
     # Cave D: va_desc2 (CurveDesc in FUN_00414550)
     # Replaces 'lea edx, [ecx + eax + 0xac]' (7 bytes) at 0x00414564
-    # eax = active_LevelDesc*, [esi + 0x1c] = curve_idx, ecx = curve_idx * 0x7c
+    # Output: edx = CurveDesc*. Must preserve EAX (LevelDesc*) and ECX
     a = Asm(); va_desc2 = a.start
     a.raw(b"\x83\x7E\x1C\x03")              # cmp dword ptr [esi + 0x1c], 3
     jl_desc2 = len(a.b); a.raw(b"\x7C\x00") # jl vanilla
+    a.raw(b"\x51\x50")                      # push ecx ; push eax (PRESERVE)
     a.raw(b"\xFF\x76\x1C\x50")              # push dword ptr [esi + 0x1c] ; push eax
-    a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call dword ptr [va_ptr_getdesc]
+    a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call [ZEP_GetCurveDesc]
     a.raw(b"\x83\xC4\x08")                  # add esp, 8
-    a.raw(b"\x89\xC2\xC3")                  # mov edx, eax ; ret
+    a.raw(b"\x89\xC2")                      # mov edx, eax (result in edx)
+    a.raw(b"\x58\x59")                      # pop eax ; pop ecx (RESTORE)
+    a.raw(b"\xC3")                          # ret
     a.b[jl_desc2+1] = len(a.b) - (jl_desc2+2) # vanilla:
     a.raw(b"\x8D\x94\x01\xAC\x00\x00\x00")  # lea edx, [ecx + eax + 0xac]
     a.raw(b"\xC3")                          # ret
@@ -203,14 +209,17 @@ def patch_extrapath_stage2(src, dst):
 
     # Cave E: va_desc3 (CurveDesc in FUN_004044d0)
     # Replaces 'lea ebx, [edx + eax + 0xac]' (7 bytes) at 0x004044E1
-    # eax = LevelDesc*, [ecx + 0x1c] = curve_idx, edx = curve_idx * 0x7c
+    # Output: ebx = CurveDesc*. Must preserve EAX (LevelDesc*), ECX (Curve*), and EDX
     a = Asm(); va_desc3 = a.start
     a.raw(b"\x83\x79\x1C\x03")              # cmp dword ptr [ecx + 0x1c], 3
     jl_desc3 = len(a.b); a.raw(b"\x7C\x00") # jl vanilla
+    a.raw(b"\x51\x52\x50")                  # push ecx ; push edx ; push eax (PRESERVE)
     a.raw(b"\xFF\x71\x1C\x50")              # push dword ptr [ecx + 0x1c] ; push eax
-    a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call dword ptr [va_ptr_getdesc]
+    a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call [ZEP_GetCurveDesc]
     a.raw(b"\x83\xC4\x08")                  # add esp, 8
-    a.raw(b"\x89\xC3\xC3")                  # mov ebx, eax ; ret
+    a.raw(b"\x89\xC3")                      # mov ebx, eax (result in ebx)
+    a.raw(b"\x58\x5A\x59")                  # pop eax ; pop edx ; pop ecx (RESTORE)
+    a.raw(b"\xC3")                          # ret
     a.b[jl_desc3+1] = len(a.b) - (jl_desc3+2) # vanilla:
     a.raw(b"\x8D\x9C\x02\xAC\x00\x00\x00")  # lea ebx, [edx + eax + 0xac]
     a.raw(b"\xC3")                          # ret

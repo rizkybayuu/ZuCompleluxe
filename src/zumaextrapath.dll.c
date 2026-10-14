@@ -546,7 +546,18 @@ EXPORT void * __cdecl ZEP_GetCurveDesc(void *desc, int curve_idx)
         return (char *)desc + 0xAC + curve_idx * 0x7C;
     }
     int extra_idx = curve_idx - 3;
-    if (extra_idx >= 7) extra_idx = 6;
+    if (extra_idx < 0 || extra_idx >= 7) {
+        logf_("ZEP_GetCurveDesc: WARNING out-of-range curve_idx=%d (extra_idx=%d)", curve_idx, extra_idx);
+        if (extra_idx < 0) extra_idx = 0;
+        if (extra_idx >= 7) extra_idx = 6;
+    }
+    if (!g_extra_desc_initialized) {
+        CurveDescCtorFn desc_ctor = (CurveDescCtorFn)CURVEDESC_CTOR_VA;
+        for (int k = 0; k < 7; k++) {
+            desc_ctor(g_extra_curve_desc[k]);
+        }
+        g_extra_desc_initialized = 1;
+    }
     return (void *)g_extra_curve_desc[extra_idx];
 }
 
