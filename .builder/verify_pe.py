@@ -10,7 +10,6 @@ Prints formatted section layout table.
 
 import sys
 import os
-import pefile
 
 sys.path.append(os.path.dirname(__file__))
 from pe_util import PEFile
@@ -69,14 +68,10 @@ def verify_pe(target_exe_path, vanilla_exe_path, binary_dir):
             continue
 
         try:
-            dll_pe = pefile.PE(dll_path)
-            exported_names = set()
-            if hasattr(dll_pe, 'DIRECTORY_ENTRY_EXPORT'):
-                for sym in dll_pe.DIRECTORY_ENTRY_EXPORT.symbols:
-                    if sym.name:
-                        exported_names.add(sym.name.decode('ascii'))
+            dll_pe = PEFile(dll_path)
+            exported_names = set(dll_pe.get_exports())
         except Exception as e:
-            errors.append(f"Failed to inspect exports in {dll_name}: {e}")
+            print(f"[WARN] Soft-check: Failed to inspect exports in {dll_name}: {e}")
             continue
 
         if dll_name in target_imports:

@@ -284,6 +284,37 @@ class PEFile:
             return None
         return dll_dict.get(func_name)
 
+    def get_exports(self):
+        """Extracts list of exported function names from IMAGE_DIRECTORY_ENTRY_EXPORT.
+        Returns list of str (names).
+        """
+        if not self.data_directories or len(self.data_directories) < 1:
+            return []
+        export_dir = self.data_directories[0]
+        if export_dir['rva'] == 0 or export_dir['size'] == 0:
+            return []
+        off = self.rva_to_offset(export_dir['rva'])
+        if off is None or off + 40 > len(self.data):
+            return []
+
+        (characteristics, timedate, major, minor, name_rva, base,
+         num_funcs, num_names, funcs_rva, names_rva, ords_rva) = struct.unpack_from('<IIHHIIIIIII', self.data, off)
+
+        names_off = self.rva_to_offset(names_rva)
+        if names_off is None or num_names == 0:
+            return []
+
+        exported_names = []
+        for i in range(num_names):
+            p_name_rva = struct.unpack_from('<I', self.data, names_off + i * 4)[0]
+            p_name_off = self.rva_to_offset(p_name_rva)
+            if p_name_off is not None:
+                end = self.data.find(b'\x00', p_name_off)
+                if end != -1:
+                    name = self.data[p_name_off:end].decode('ascii', errors='ignore')
+                    exported_names.append(name)
+        return exported_names
+
     def update_checksum(self):
         """Calculates and writes valid PE checksum into OptionalHeader."""
         cs = compute_pe_checksum(self.data, self.pe_offset)
