@@ -522,18 +522,33 @@ EXPORT void TC ZEP_SetHoleSomething(void *m, int idx, uint32_t v)
     HM_MAP(m)[0] = savedmap;
 }
 
-/* ----------------------------------------------------------- ZEP_BindExtras (Stage 2) */
+/* ----------------------------------------------------------- Sidecar CurveDesc & ZEP_BindExtras */
 #define OPNEW_VA          0x004D1915u
 #define CURVE_CTOR_VA     0x00414290u
-#define REC_COPY_CTOR_VA  0x00409C00u
+#define CURVEDESC_CTOR_VA 0x00406B20u
 #define STR_ASSIGN_VA     0x00409B00u
-#define STR_DTOR_VA       0x00483280u
+#define CURVE_INIT_VA     0x004173E0u
 
 typedef void* (__cdecl *OpNewFn)(size_t sz);
 typedef void* (__thiscall *CurveCtorFn)(void *curve, void *board);
-typedef void* (__thiscall *RecCopyCtorFn)(void *dst, void *src);
+typedef void* (__thiscall *CurveDescCtorFn)(void *desc);
 typedef void* (__thiscall *StrAssignFn)(void *str, const char *src);
-typedef void  (__fastcall *StrDtorFn)(void *str);
+typedef int   (__thiscall *CurveInitFn)(void *curve, void *desc, void *holeMgr, int curveIdx, int param4);
+
+/* Sidecar storage for extra curve descriptors (curves 3..9, i.e., 4th..10th curves) */
+static uint8_t g_extra_curve_desc[7][0x7C];
+static int     g_extra_desc_initialized = 0;
+
+EXPORT void * __cdecl ZEP_GetCurveDesc(void *desc, int curve_idx)
+{
+    if (curve_idx < 3) {
+        if (!desc) return NULL;
+        return (char *)desc + 0xAC + curve_idx * 0x7C;
+    }
+    int extra_idx = curve_idx - 3;
+    if (extra_idx >= 7) extra_idx = 6;
+    return (void *)g_extra_curve_desc[extra_idx];
+}
 
 EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
 {
@@ -561,30 +576,24 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
         ZEP_HoleReset(staging_hole_mgr);
     }
 
-    /* 2. Clear counters and path record strings 3..9 in LevelDesc */
-    StrDtorFn str_dtor = (StrDtorFn)STR_DTOR_VA;
-    *(int *)(desc + 0x584) = 0;
-    for (int k = 0; k < 7; k++) {
-        char *rec = desc + 0xAC + (3 + k) * 0x7C;
-        size_t cap = *(size_t *)(rec + 0x18);
-        if (cap > 15) {
-            str_dtor(rec);
-        }
-        *(size_t *)(rec + 0x14) = 0; /* length = 0 */
-        *(size_t *)(rec + 0x18) = 15;
-        char *p = rec + 4;
-        p[0] = '\0';
-    }
-
-    /* 3. Load curves from XML */
+    /* 2. Load extra curves from XML */
     int n = ZEP_LevelStart(id);
     logf_("ZEP_BindExtras: %d extra curves defined for level '%s'", n, id);
     if (n <= 0) return;
 
-    OpNewFn       op_new     = (OpNewFn)OPNEW_VA;
-    CurveCtorFn   curve_ctor = (CurveCtorFn)CURVE_CTOR_VA;
-    RecCopyCtorFn rec_copy   = (RecCopyCtorFn)REC_COPY_CTOR_VA;
-    StrAssignFn   str_assign = (StrAssignFn)STR_ASSIGN_VA;
+    OpNewFn          op_new     = (OpNewFn)OPNEW_VA;
+    CurveCtorFn      curve_ctor = (CurveCtorFn)CURVE_CTOR_VA;
+    CurveDescCtorFn  desc_ctor  = (CurveDescCtorFn)CURVEDESC_CTOR_VA;
+    StrAssignFn      str_assign = (StrAssignFn)STR_ASSIGN_VA;
+    CurveInitFn      curve_init = (CurveInitFn)CURVE_INIT_VA;
+
+    /* Initialize g_extra_curve_desc via native default constructor on first run */
+    if (!g_extra_desc_initialized) {
+        for (int k = 0; k < 7; k++) {
+            desc_ctor(g_extra_curve_desc[k]);
+        }
+        g_extra_desc_initialized = 1;
+    }
 
     void **staging_curves = *(void ***)(board + 0x6C);
     void **active_curves  = *(void ***)(board + 0x68);
@@ -594,13 +603,14 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
 
     for (int k = 0; k < extra_bound; k++) {
         int curve_num = 4 + k;
+        int slot = 3 + k;
         const char *cname = ZEP_GetCurveName(curve_num);
         if (!cname || !cname[0]) continue;
 
-        char *rec = desc + 0xAC + (3 + k) * 0x7C;
+        /* Inherit level baseline settings (speed, cutoff, colors, etc) from CurveDesc[0] */
+        memcpy(g_extra_curve_desc[k] + 0x1C, (desc + 0xAC) + 0x1C, 0x7C - 0x1C);
 
-        rec_copy(rec, desc + 0xAC);
-
+        /* Set curve path string */
         char full_path[MAX_PATH];
         if (_strnicmp(cname, "levels/", 7) == 0) {
             strncpy(full_path, cname, sizeof(full_path) - 1);
@@ -608,33 +618,41 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
             _snprintf(full_path, sizeof(full_path), "levels/%s/%s", id, cname);
         }
         full_path[sizeof(full_path) - 1] = '\0';
+        str_assign(g_extra_curve_desc[k], full_path);
 
-        str_assign(rec, full_path);
+        logf_("  [BIND] slot %d (curve%d) -> sidecar_desc=%p, path='%s'",
+              slot, curve_num, g_extra_curve_desc[k], full_path);
 
-        logf_("  [BIND] slot %d (curve%d) -> record=%p, path='%s'", 3 + k, curve_num, rec, full_path);
-
-        if (staging_curves && staging_curves[3 + k] == NULL) {
+        /* Ensure staging Curve object exists */
+        if (staging_curves && staging_curves[slot] == NULL) {
             void *c_obj = op_new(0x84);
             if (c_obj) {
                 curve_ctor(c_obj, board);
-                staging_curves[3 + k] = c_obj;
-                logf_("  [NEW CURVE] staging[%d] = %p", 3 + k, c_obj);
+                staging_curves[slot] = c_obj;
+                logf_("  [NEW CURVE] staging[%d] = %p", slot, c_obj);
             }
         }
 
-        if (active_curves && active_curves[3 + k] == NULL) {
+        /* Ensure active Curve object exists */
+        if (active_curves && active_curves[slot] == NULL) {
             void *c_obj = op_new(0x84);
             if (c_obj) {
                 curve_ctor(c_obj, board);
-                active_curves[3 + k] = c_obj;
-                logf_("  [NEW CURVE] active[%d] = %p", 3 + k, c_obj);
+                active_curves[slot] = c_obj;
+                logf_("  [NEW CURVE] active[%d] = %p", slot, c_obj);
             }
         }
+
+        /* Initialize staging curve via native FUN_004173e0 */
+        if (staging_curves && staging_curves[slot] && staging_hole_mgr) {
+            curve_init(staging_curves[slot], desc, staging_hole_mgr, slot, 0);
+            logf_("  [INIT CURVE OK] staging[%d] initialized via native engine", slot);
+        }
+
         actually_bound++;
     }
 
-    *(int *)(desc + 0x584) = actually_bound;
-    logf_("ZEP_BindExtras SUCCESS: desc+0x584 populated with %d extra curves", actually_bound);
+    logf_("ZEP_BindExtras SUCCESS: %d extra curves active for level '%s'", actually_bound, id);
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID res)
