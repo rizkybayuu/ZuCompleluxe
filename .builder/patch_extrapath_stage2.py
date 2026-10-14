@@ -18,7 +18,7 @@ No entry point stubs, no entry point hijacking.
 import sys
 import os
 import struct
-from capstone import Cs, CS_ARCH_X86, CS_MODE_32, CS_GRP_JUMP, CS_GRP_CALL, CS_GRP_RET, CS_GRP_BRANCH_RELATIVE
+import hashlib
 
 sys.path.append(os.path.dirname(__file__))
 from pe_util import PEFile, align
@@ -34,6 +34,15 @@ SWAP_VA, SWAP_EXPECT = 0x004055FE, bytes.fromhex("E8EDF6FFFF")
 COUNT_FN = 0x00404CF0
 HOLE_FUNCS = {0x00402790: 0x08, 0x00402810: 0x08, 0x00402860: 0x10}        # VA -> argument bytes (ret N)
 HOLE_MIN_CURVE = 3
+
+# Verified deterministic hole prologue metrics for Zuma Deluxe retail v1.0.0.1:
+# VA: (prologue_len, sha256_of_stolen_bytes)
+# Raw instructions are read dynamically from user's retail binary at runtime.
+HOLE_PROLOGUES = {
+    0x00402790: (6, "752d295d4b35e84bb368c9514d4c5fc8dd12e5ea23bbc5bf50c4d518aca7d346"),
+    0x00402810: (6, "65c8e94615d9debf237b1fd8eea43f7ccfbc5665a10a1c187d3cc2f48a9e9f17"),
+    0x00402860: (6, "dff450abf084d622f21cd9d7f7ca9ce9627a6a5d4221f084bad43a6547be71c6")
+}
 
 ZEP2_CHARS = 0x60000020  # IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ
 
@@ -61,16 +70,30 @@ def patch_extrapath_stage2(src, dst):
         if not ptr:
             sys.exit(f"[ABORT] IAT slot {name} from zumaextrapath.dll not found. Run patch_imports.py first!")
 
-    md = Cs(CS_ARCH_X86, CS_MODE_32); md.detail = True
     def steal(va, need=5):
+        if va not in HOLE_PROLOGUES:
+            sys.exit(f"[ABORT] Unregistered prologue function: 0x{va:08X}")
+        n, expected_hash = HOLE_PROLOGUES[va]
+        assert n >= need, f"Prologue length {n} < requested {need}"
         off = pe.va_to_offset(va)
-        out, n = b"", 0
-        for ins in md.disasm(bytes(pe.data[off:off+32]), va):
-            if ins.group(CS_GRP_JUMP) or ins.group(CS_GRP_CALL) or ins.group(CS_GRP_RET) or ins.group(CS_GRP_BRANCH_RELATIVE):
-                sys.exit(f"[ABORT] Relative/branch instruction in prologue 0x{va:08X}: {ins.mnemonic} {ins.op_str} - cannot relocate automatically")
-            out += bytes(ins.bytes); n += ins.size
-            if n >= need: return out, n
-        sys.exit(f"[ABORT] Failed to read prologue 0x{va:08X}")
+        if off is None:
+            sys.exit(f"[ABORT] VA 0x{va:08X} outside PE bounds")
+        stolen = bytes(pe.data[off:off + n])
+        calc_hash = hashlib.sha256(stolen).hexdigest()
+        if calc_hash != expected_hash:
+            sys.exit(f"[ABORT] Prologue byte verification failed for 0x{va:08X}! Expected SHA-256 {expected_hash}, got {calc_hash}. Ensure retail Zuma.exe v1.0.0.1 is used.")
+
+        # Optional Dev Verification if capstone is installed in local dev environment
+        try:
+            from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+            md = Cs(CS_ARCH_X86, CS_MODE_32)
+            disasm_len = sum(ins.size for ins in md.disasm(stolen, va))
+            if disasm_len != n:
+                sys.exit(f"[ABORT] Capstone dev check failed: disassembled {disasm_len} != expected {n}")
+        except ImportError:
+            pass
+
+        return stolen, n
 
     # 2. Validate sites
     bad = []
