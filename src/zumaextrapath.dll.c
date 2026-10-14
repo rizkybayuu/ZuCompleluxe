@@ -30,17 +30,15 @@
 #define EXPORT __declspec(dllexport)
 
 /* ---------------------------------------------------------------- log */
-static int  g_log_on = 0;
-static char g_log_path[MAX_PATH] = "zumaextrapath.log";
-
 static void logf_(const char *fmt, ...)
 {
-    if (!g_log_on) return;
-    FILE *f = fopen(g_log_path, "a");
+    if (GetFileAttributesA("zumatest.log") == INVALID_FILE_ATTRIBUTES) return;
+    FILE *f = fopen("zumatest.log", "a");
     if (!f) return;
-    fprintf(f, "[%8lu] ", (unsigned long)GetTickCount());
+    fprintf(f, "[%8lu][ExtraPath] ", (unsigned long)GetTickCount());
     va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);
     fputc('\n', f);
+    fflush(f);
     fclose(f);
 }
 
@@ -307,7 +305,6 @@ static int try_load_(const char *id, const char *name, ZepCurv *out)
 EXPORT int ZEP_Init(void)
 {
     if (g_ready) return 1;
-    if (g_log_on) { FILE *f = fopen(g_log_path, "w"); if (f) fclose(f); }
     logf_("=== ZUMA EXTRA PATH INITIALIZING (UNLIMITED DYNAMIC PATH ENGINE) ===");
     
     size_t len = 0;
@@ -645,9 +642,6 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID res)
     (void)res;
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
-        if (GetFileAttributesA("zumaextrapath_debug.txt") != INVALID_FILE_ATTRIBUTES) {
-            g_log_on = 1;
-        }
         AddVectoredExceptionHandler(0, veh_);
         logf_("zumaextrapath.dll loaded (Unlimited Dynamic Mode)");
     } else if (reason == DLL_PROCESS_DETACH) {

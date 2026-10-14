@@ -27,20 +27,20 @@
 
 enum { K_BALL, K_ACCURACY, K_BACKWARDS, K_SLOW, K_BOMB, K_LIGHT };
 
+#include <windows.h>
+
 static void zec_log(const char *fmt, ...)
 {
-#ifdef ZEC_DEBUG
-    FILE *f = fopen("zumaextracolor.log", "a");
+    if (GetFileAttributesA("zumatest.log") == INVALID_FILE_ATTRIBUTES) return;
+    FILE *f = fopen("zumatest.log", "a");
     if (!f) return;
+    fprintf(f, "[%8lu][ExtraColor] ", (unsigned long)GetTickCount());
     va_list ap;
     va_start(ap, fmt);
     vfprintf(f, fmt, ap);
     va_end(ap);
     fflush(f);
     fclose(f);
-#else
-    (void)fmt;
-#endif
 }
 
 /* Written statically by the patcher at the start of the .zdata cave (all fields are VAs/dwords). */

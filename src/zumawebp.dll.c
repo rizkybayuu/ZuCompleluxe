@@ -57,12 +57,13 @@ static const char *volatile g_stage = "init";   /* last stage; printed on crash 
 
 static void logf_(const char *fmt, ...)
 {
-    if (!g_log_on) return;
-    FILE *f = fopen(g_log_path, "a");
+    if (GetFileAttributesA("zumatest.log") == INVALID_FILE_ATTRIBUTES) return;
+    FILE *f = fopen("zumatest.log", "a");
     if (!f) return;
-    fprintf(f, "[%8lu] ", (unsigned long)GetTickCount());
+    fprintf(f, "[%8lu][WebP] ", (unsigned long)GetTickCount());
     va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);
     fputc('\n', f);
+    fflush(f);
     fclose(f);
 }
 
