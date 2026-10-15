@@ -85,10 +85,10 @@ if exist "!USER_INPUT_PATH!\*" (
 if "!SRC_FILE!"=="" (
     echo.
     echo ===================================================================
-    echo  [ERROR] Executable Zuma tidak ditemukan pada lokasi:
+    echo  [ERROR] Zuma executable not found at specified path:
     echo  "!USER_INPUT_PATH!"
     echo.
-    echo  Pastikan path mengarah langsung ke file .exe atau folder yang memuatnya.
+    echo  Please ensure the path points directly to an .exe or folder containing it.
     echo ===================================================================
     echo.
     pause
@@ -707,10 +707,10 @@ del /f /q "!BIN_DIR!\Zuma.exe" >nul 2>&1
 echo.
 echo ===================================================================
 echo  [COMPATIBILITY WARNING]
-echo  Gagal menerapkan patch pada executable yang diberikan.
-echo  Tolong gunakan Zuma.exe yang cocok.
+echo  Failed to apply patch to the provided executable.
+echo  Please provide a compatible Zuma.exe binary.
 echo.
-echo  (DISARANKAN PAKAI VERSI V1.0.0.1 GAMEHOUSE / POPCAP RETAIL)
+echo  (RECOMMENDED: Zuma Deluxe v1.0.0.1 GameHouse / PopCap Retail)
 echo ===================================================================
 echo.
 set "ALL_OK=0"

@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Polite Compatibility Advisory & Centralized Failure Handling**:
   - Unified error handling across all 5 patch scripts (`patch_imports.py`, `patch_extracolor.py`, `patch_anim_hook.py`, `patch_extrapath.py`, `patch_extrapath_stage2.py`).
   - Added centralized `:PatchFailed` handler in `build.bat` displaying clear technical error details alongside a polite, non-coercive recommendation:
-    `(DISARANKAN PAKAI VERSI V1.0.0.1 GAMEHOUSE / POPCAP RETAIL)`.
+    `(RECOMMENDED: Zuma Deluxe v1.0.0.1 GameHouse / PopCap Retail)`.
 
 ### Changed
 - **Eliminated Rigid Upfront Byte-Size and Hash Gatekeeping**:
