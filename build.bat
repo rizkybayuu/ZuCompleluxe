@@ -57,19 +57,45 @@ if "!USER_INPUT_PATH!"=="" (
     exit /b 1
 )
 
+REM Strip surrounding quotes if entered
 set "USER_INPUT_PATH=!USER_INPUT_PATH:"=!"
 
+REM Strip trailing backslash/slash if present
+if "!USER_INPUT_PATH:~-1!"=="\" set "USER_INPUT_PATH=!USER_INPUT_PATH:~0,-1!"
+if "!USER_INPUT_PATH:~-1!"=="/" set "USER_INPUT_PATH=!USER_INPUT_PATH:~0,-1!"
+
 set "SRC_FILE="
-if exist "!USER_INPUT_PATH!\Zuma.exe" set "SRC_FILE=!USER_INPUT_PATH!\Zuma.exe"
-if "!SRC_FILE!"=="" if exist "!USER_INPUT_PATH!" set "SRC_FILE=!USER_INPUT_PATH!"
+
+REM 1. Check if USER_INPUT_PATH is a directory
+if exist "!USER_INPUT_PATH!\*" (
+    if exist "!USER_INPUT_PATH!\Zuma.exe" (
+        set "SRC_FILE=!USER_INPUT_PATH!\Zuma.exe"
+    ) else if exist "!USER_INPUT_PATH!\Zuma800x600.exe" (
+        set "SRC_FILE=!USER_INPUT_PATH!\Zuma800x600.exe"
+    ) else (
+        for %%f in ("!USER_INPUT_PATH!\*.exe") do (
+            if "!SRC_FILE!"=="" set "SRC_FILE=%%~ff"
+        )
+    )
+) else if exist "!USER_INPUT_PATH!" (
+    REM 2. Check if USER_INPUT_PATH is a direct file
+    set "SRC_FILE=!USER_INPUT_PATH!"
+)
 
 if "!SRC_FILE!"=="" (
-    echo [ERROR] Zuma.exe was not found at specified path: "!USER_INPUT_PATH!"
+    echo.
+    echo ===================================================================
+    echo  [ERROR] Executable Zuma tidak ditemukan pada lokasi:
+    echo  "!USER_INPUT_PATH!"
+    echo.
+    echo  Pastikan path mengarah langsung ke file .exe atau folder yang memuatnya.
+    echo ===================================================================
+    echo.
     pause
     exit /b 1
 )
 
-echo [COPY] Copying Zuma.exe from: "!SRC_FILE!" ...
+echo [COPY] Staging executable from: "!SRC_FILE!" ...
 copy /y "!SRC_FILE!" "%BASE_DIR%\Zuma.exe" >nul
 
 if not exist "%BASE_DIR%\Zuma.exe" (
@@ -597,8 +623,7 @@ if exist ".builder\patch_imports.py" (
     "!PYTHON_BIN!" ".builder\patch_imports.py" "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe"
     if !ERRORLEVEL! neq 0 (
         echo [ERROR] patch_imports.py failed
-        set "ALL_OK=0"
-        goto BuildSummary
+        goto PatchFailed
     )
 ) else (
     copy /y "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe" >nul
@@ -614,13 +639,11 @@ if exist "!BIN_DIR!\Zuma.exe" (
             echo [OK] Extra colors mod applied
         ) else (
             echo [ERROR] patch_extracolor.py failed
-            set "ALL_OK=0"
-            goto BuildSummary
+            goto PatchFailed
         )
     ) else (
         echo [ERROR] .builder\patch_extracolor.py not found
-        set "ALL_OK=0"
-        goto BuildSummary
+        goto PatchFailed
     )
 )
 
@@ -634,10 +657,12 @@ if "!BUILD_SUCCESS!"=="1" (
             set "PATCH_OK=1"
             echo [OK] Anim hook applied
         ) else (
-            echo [ERROR] Anim hook failed - Zuma.exe will not have WebP support
+            echo [ERROR] patch_anim_hook.py failed
+            goto PatchFailed
         )
     ) else (
         echo [ERROR] .builder\patch_anim_hook.py not found
+        goto PatchFailed
     )
 )
 
@@ -650,10 +675,11 @@ if "!PATCH_OK!"=="1" (
             echo [OK] Extra-path stage 1 applied
         ) else (
             echo [ERROR] .builder\patch_extrapath.py failed
-            set "PATCH_OK=0"
+            goto PatchFailed
         )
     ) else (
         echo [ERROR] .builder\patch_extrapath.py not found
+        goto PatchFailed
     )
 )
 
@@ -666,12 +692,31 @@ if "!PATCH_OK!"=="1" (
             echo [OK] Extra-path stage 2 applied
         ) else (
             echo [ERROR] .builder\patch_extrapath_stage2.py failed
-            set "PATCH_OK=0"
+            goto PatchFailed
         )
     ) else (
         echo [ERROR] .builder\patch_extrapath_stage2.py not found
+        goto PatchFailed
     )
 )
+
+goto PostPatch
+
+:PatchFailed
+del /f /q "!BIN_DIR!\Zuma.exe" >nul 2>&1
+echo.
+echo ===================================================================
+echo  [COMPATIBILITY WARNING]
+echo  Gagal menerapkan patch pada executable yang diberikan.
+echo  Tolong gunakan Zuma.exe yang cocok.
+echo.
+echo  (DISARANKAN PAKAI VERSI V1.0.0.1 GAMEHOUSE / POPCAP RETAIL)
+echo ===================================================================
+echo.
+set "ALL_OK=0"
+goto BuildSummary
+
+:PostPatch
 
 if exist "!BIN_DIR!\Zuma.exe" (
     for %%A in ("!BIN_DIR!\Zuma.exe") do echo [READY] binary\Zuma.exe - %%~zA bytes
@@ -687,7 +732,7 @@ REM =======================================================================
 echo =======================================================
 echo    BUILD VERIFICATION SUMMARY
 echo =======================================================
-set "ALL_OK=1"
+if not defined ALL_OK set "ALL_OK=1"
 
 if exist "!BIN_DIR!\Zuma.exe" (
     for %%A in ("!BIN_DIR!\Zuma.exe") do echo  [OK] .\binary\Zuma.exe          - %%~zA bytes

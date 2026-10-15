@@ -198,4 +198,16 @@ def patch_imports(src_path, dst_path):
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit("Usage: python patch_imports.py <input_exe> <output_exe>")
-    patch_imports(sys.argv[1], sys.argv[2])
+    try:
+        patch_imports(sys.argv[1], sys.argv[2])
+    except Exception as e:
+        print("\n" + "=" * 67)
+        print(" [COMPATIBILITY ERROR] Gagal mendeteksi atribut unik pada target executable.")
+        print(f" Detail: {e}")
+        print("=" * 67)
+        print(" [PERINGATAN]")
+        print(" File executable ini tidak memiliki struktur/atribut yang cocok untuk dipatch.")
+        print(" Tolong gunakan Zuma.exe yang cocok.")
+        print(" (DISARANKAN PAKAI VERSI V1.0.0.1 GAMEHOUSE / POPCAP RETAIL)")
+        print("=" * 67 + "\n")
+        sys.exit(1)

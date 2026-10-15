@@ -390,4 +390,16 @@ def patch_extracolor(src, dst):
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit(__doc__)
-    patch_extracolor(sys.argv[1], sys.argv[2])
+    try:
+        patch_extracolor(sys.argv[1], sys.argv[2])
+    except Exception as e:
+        print("\n" + "=" * 67)
+        print(" [COMPATIBILITY ERROR] Gagal mendeteksi atribut unik warna pada executable.")
+        print(f" Detail: {e}")
+        print("=" * 67)
+        print(" [PERINGATAN]")
+        print(" File executable ini tidak memiliki struktur/atribut yang cocok untuk dipatch.")
+        print(" Tolong gunakan Zuma.exe yang cocok.")
+        print(" (DISARANKAN PAKAI VERSI V1.0.0.1 GAMEHOUSE / POPCAP RETAIL)")
+        print("=" * 67 + "\n")
+        sys.exit(1)
