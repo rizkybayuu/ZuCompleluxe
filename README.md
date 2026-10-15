@@ -1,13 +1,13 @@
-# ZuCompleluxe (v0.3.0)
+# ZuCompleluxe (v0.3.0.1)
 
-> **Version:** 0.3.0  
+> **Version:** 0.3.0.1  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap)  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), and lightweight sidecar DLLs.
 
-This framework represents the foundational engine layer (**v0.3.0**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.3.0.1**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 ---
 

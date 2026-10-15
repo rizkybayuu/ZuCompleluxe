@@ -26,7 +26,7 @@ REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.3.0 - 1-Click Unified Builder
+echo    ZuCompleluxe v0.3.0.1 - 1-Click Unified Builder
 echo    Target: .\binary (Zuma.exe, zumawebp.dll, zumaextrapath.dll, zumaextracolor.dll)
 echo =======================================================
 echo.

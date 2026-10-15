@@ -107,29 +107,10 @@ static uint32_t flat(uint32_t p)
     return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
-static int is_idchar(unsigned c)
-{
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
-}
-
 static int file_exists(const char *p)
 {
     DWORD a = GetFileAttributesA(p);
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-/* s[0..n) is level folder name? If levels/<s>/bg.webp exists -> fill path_out. */
-static int try_candidate(const char *s, size_t n, char *path_out, size_t cap)
-{
-    if (n < 1 || n > 48) return 0;
-    for (size_t i = 0; i < n; i++) if (!is_idchar((unsigned char)s[i])) return 0;
-    char path[160];
-    _snprintf(path, sizeof path, "levels/%.*s/bg.webp", (int)n, s);
-    path[sizeof path - 1] = 0;
-    if (!file_exists(path)) return 0;
-    _snprintf(path_out, cap, "%s", path);
-    path_out[cap - 1] = 0;
-    return 1;
 }
 
 /* Check whether .webp file exists for base path 'base' (with or without .webp extension).
@@ -231,15 +212,14 @@ static const char *string_at(const uint8_t *o, size_t len, size_t off, uint32_t 
     return NULL;
 }
 
-/* mode 0 = search for explicit .webp path (most reliable: image= attribute from levels.xml)
- * mode 1 = search for level folder name (id) that contains levels/<id>/bg.webp */
-static int scan_object(const uint8_t *o, size_t len, int mode, char *path_out, size_t cap, size_t *off_out)
+/* Search for explicit .webp path configured via image= attribute in levels.xml */
+static int scan_object(const uint8_t *o, size_t len, char *path_out, size_t cap, size_t *off_out)
 {
     for (size_t off = 0; off + 0x18 <= len; off += 4) {
         uint32_t size;
         const char *s = string_at(o, len, off, &size);
         if (!s) continue;
-        if (mode == 0 ? try_explicit_path(s, size, path_out, cap) : try_candidate(s, size, path_out, cap)) {
+        if (try_explicit_path(s, size, path_out, cap)) {
             if (off_out) *off_out = off;
             return 1;
         }
@@ -249,11 +229,9 @@ static int scan_object(const uint8_t *o, size_t len, int mode, char *path_out, s
 
 static char g_how[64];   /* source where path was resolved from (for logging) */
 
-/* Priority hierarchy (most to least trusted):
+/* Find background path strictly matching levels.xml configuration:
  *   1. explicit .webp path directly inside Level object
- *   2. level id directly inside Level object
- *   3. explicit .webp path inside object referenced by Level
- *   4. level id inside object referenced by Level (most prone to error: shared objects may hold other level IDs)
+ *   2. explicit .webp path inside object referenced by Level
  */
 static int find_bg_path(const void *level, char *path_out, size_t cap)
 {
@@ -261,21 +239,17 @@ static int find_bg_path(const void *level, char *path_out, size_t cap)
     if (!level || IsBadReadPtr(level, LEVEL_SCAN_BYTES)) return 0;
     const uint8_t *lv = (const uint8_t *)level;
     size_t off = 0;
-    int mode;
-    for (mode = 0; mode < 2; mode++)
-        if (scan_object(lv, LEVEL_SCAN_BYTES, mode, path_out, cap, &off)) {
-            _snprintf(g_how, sizeof g_how, "level+0x%X %s", (unsigned)off, mode ? "id" : "xml-path");
+    if (scan_object(lv, LEVEL_SCAN_BYTES, path_out, cap, &off)) {
+        _snprintf(g_how, sizeof g_how, "level+0x%X xml-path", (unsigned)off);
+        return 1;
+    }
+    for (size_t po = 0; po + 4 <= LEVEL_SCAN_BYTES; po += 4) {      /* one pointer level dereference */
+        uintptr_t p = *(const uintptr_t *)(lv + po);
+        if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3)) continue;
+        if (IsBadReadPtr((void *)p, LEVEL_SCAN_BYTES)) continue;
+        if (scan_object((const uint8_t *)p, LEVEL_SCAN_BYTES, path_out, cap, &off)) {
+            _snprintf(g_how, sizeof g_how, "level+0x%X->+0x%X xml-path", (unsigned)po, (unsigned)off);
             return 1;
-        }
-    for (mode = 0; mode < 2; mode++) {
-        for (size_t po = 0; po + 4 <= LEVEL_SCAN_BYTES; po += 4) {      /* one pointer level dereference */
-            uintptr_t p = *(const uintptr_t *)(lv + po);
-            if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3)) continue;
-            if (IsBadReadPtr((void *)p, LEVEL_SCAN_BYTES)) continue;
-            if (scan_object((const uint8_t *)p, LEVEL_SCAN_BYTES, mode, path_out, cap, &off)) {
-                _snprintf(g_how, sizeof g_how, "level+0x%X->+0x%X %s", (unsigned)po, (unsigned)off, mode ? "id" : "xml-path");
-                return 1;
-            }
         }
     }
     return 0;
@@ -475,31 +449,7 @@ static int resolve_webp_path(const char *name, char *out, size_t cap)
         if (check_webp_candidate(t, out, cap)) return 1;
     }
 
-    /* 3. If name is "levels/<folder>/<name>" and <name> == <folder> (e.g. levels/spiral/spiral),
-     *    check whether "levels/<folder>/bg.webp" exists as background */
-    if (last_slash && last_slash > t) {
-        char folder[120];
-        const char *folder_start = t;
-        if (_strnicmp(t, "levels/", 7) == 0) folder_start = t + 7;
-        size_t flen = (size_t)(last_slash - folder_start);
-        if (flen > 0 && flen < sizeof(folder)) {
-            memcpy(folder, folder_start, flen);
-            folder[flen] = 0;
-            const char *file_part = last_slash + 1;
-            if (_stricmp(file_part, folder) == 0 || _stricmp(file_part, "bg") == 0) {
-                char bgpath[260];
-                _snprintf(bgpath, sizeof(bgpath), "levels/%s/bg.webp", folder);
-                bgpath[sizeof(bgpath) - 1] = 0;
-                if (file_exists(bgpath)) {
-                    _snprintf(out, cap, "%s", bgpath);
-                    out[cap - 1] = 0;
-                    return 1;
-                }
-            }
-        }
-    }
-
-    /* 4. Plain name without directory (e.g. "bg" or "bg.webp"): search inside levels/<folder>/ */
+    /* 3. Plain name without directory (e.g. "sprite" or "sprite.webp"): search inside levels/<folder>/ */
     if (!last_slash) {
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA("levels/*", &fd);

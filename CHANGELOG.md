@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.3.0.1] - 2026-10-15
+
+### Fixed
+- **Strict `levels.xml` Asset Resolution in `zumawebp.dll`**:
+  - Eliminated automatic folder-to-`bg.webp` redirection in `resolve_webp_path`: previously, any level with `image="<level_id>"` (such as `image="spiral"`) was hijacked to load `bg.webp` if present in the level folder. The loader now strictly follows the declared attribute in `levels.xml`.
+  - Removed blind `try_candidate` fallback in `find_bg_path`: non-WebP backgrounds (vanilla JPG/PNG assets) are no longer overridden at runtime by unreferenced `bg.webp` files.
+  - Full backward compatibility: levels explicitly specifying `image="bg"` continue to load and animate `bg.webp` as intended.
+
+---
+
 ## [0.3.0] - 2026-10-15
 
 ### Added
