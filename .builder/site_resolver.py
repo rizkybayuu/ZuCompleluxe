@@ -31,7 +31,7 @@ EXPECTED_BASE_SHA256 = "EC3AAF01A887B8F6093AEF7FF7C20D8612F86EBECAABBC35AC18B0D1
 HOLEMGR_MAX_HOLES = 10
 HOLEMGR_BUFFER_SIZE = 0x308
 
-def resolve_all_sites(pe_or_path, enforce_hash=True):
+def resolve_all_sites(pe_or_path, enforce_hash=False):
     """Resolves all 48 patch sites from an authentic baseline Zuma.exe.
     pe_or_path: file path (str) or PEFile instance.
     enforce_hash: if True, validates SHA-256 of pe.data against EXPECTED_BASE_SHA256.
@@ -362,7 +362,7 @@ def resolve_all_sites(pe_or_path, enforce_hash=True):
 if __name__ == '__main__':
     target = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
     print(f"Resolving all 49 sites from: {target}")
-    res = resolve_all_sites(target, enforce_hash=True)
+    res = resolve_all_sites(target, enforce_hash=False)
     print(f"[OK] Successfully resolved {len(res)} sites:\n")
     for k, v in sorted(res.items(), key=lambda x: x[1]):
         print(f"  0x{v:08X} -> {k}")

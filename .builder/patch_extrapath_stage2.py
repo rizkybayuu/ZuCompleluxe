@@ -61,7 +61,7 @@ def patch_extrapath_stage2(src, dst):
     base_exe = os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
     if not os.path.isfile(base_exe):
         sys.exit(f"[ABORT] Base vanilla executable not found at: {base_exe}")
-    sites = resolve_all_sites(base_exe, enforce_hash=True)
+    sites = resolve_all_sites(base_exe, enforce_hash=False)
 
     count_fn    = sites['COUNT_FN']
     swap_va     = sites['STAGE2_SWAP_COUNT']

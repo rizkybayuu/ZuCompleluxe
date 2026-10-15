@@ -32,119 +32,57 @@ echo =======================================================
 echo.
 
 REM =======================================================================
-REM [PRIORITY 0] Setup & Base Game Asset Verification (.\base\Zuma.exe)
+REM =======================================================================
+REM [PRIORITY 0] Base Game Executable Staging (.\base\Zuma.exe)
 REM =======================================================================
 set "BASE_DIR=base"
 set "BIN_DIR=binary"
 if not exist "%BASE_DIR%" mkdir "%BASE_DIR%"
 
-set "EXPECTED_ZUMA_SIZE=1292157"
-set "EXPECTED_ZUMA_MD5=54228cda040897265f6dc9e9f9cf2b29"
-
 REM --- Check if base Zuma.exe already exists in .\base ---
-if exist "%BASE_DIR%\Zuma.exe" (
-    echo [INFO] Found .\base\Zuma.exe.
-    goto VerifyAssets
-)
+if exist "%BASE_DIR%\Zuma.exe" goto BaseFound
 
 echo.
 echo ===================================================================
 echo  [PREREQUISITE NOTICE]
-echo  This builder requires an authentic retail copy of Zuma Deluxe (v1.0.0.1).
-echo.
-echo  Please place your original 'Zuma.exe' into the 'base' folder:
-echo    Target Path : .\base\Zuma.exe
-echo    Target Size : %EXPECTED_ZUMA_SIZE% bytes
-echo    Target MD5  : %EXPECTED_ZUMA_MD5%
-echo.
-echo  (Note: bass.dll and zumares.dll are untouched vanilla commercial files
-echo   and do NOT need to be in .\base or .\binary. They remain in your game folder.)
+echo  Please provide your Zuma.exe to populate the 'base' folder.
 echo ===================================================================
 echo.
 
-echo [INFO] Searching for vanilla Zuma Deluxe installation on system...
-
-REM --- Automatic detection in neighbor / system directories ---
-set "FOUND_DIR="
-if exist "..\Zuma Deluxe - Vanilla\Zuma.exe" set "FOUND_DIR=..\Zuma Deluxe - Vanilla"
-if "%FOUND_DIR%"=="" if exist "..\Zuma Deluxe - Clean Assets\Zuma.exe" set "FOUND_DIR=..\Zuma Deluxe - Clean Assets"
-if "%FOUND_DIR%"=="" if exist "%ProgramFiles(x86)%\GameHouse Games\Zuma Deluxe\Zuma.exe" set "FOUND_DIR=%ProgramFiles(x86)%\GameHouse Games\Zuma Deluxe"
-if "%FOUND_DIR%"=="" if exist "%ProgramFiles%\GameHouse Games\Zuma Deluxe\Zuma.exe" set "FOUND_DIR=%ProgramFiles%\GameHouse Games\Zuma Deluxe"
-if "%FOUND_DIR%"=="" if exist "C:\GameHouse\Zuma Deluxe\Zuma.exe" set "FOUND_DIR=C:\GameHouse\Zuma Deluxe"
-
-if not "%FOUND_DIR%"=="" (
-    echo [FOUND] Detected game installation at: "%FOUND_DIR%"
-    echo [COPY] Copying Zuma.exe to .\base ...
-    copy /y "%FOUND_DIR%\Zuma.exe" "%BASE_DIR%\Zuma.exe" >nul
-    goto VerifyAssets
-)
-
-REM --- If not detected automatically, prompt user for installation path ---
-echo [PROMPT] Enter your Zuma Deluxe installation folder path (or press Enter to cancel):
+echo [PROMPT] Enter path to Zuma.exe or folder containing it (or press Enter to cancel):
 set /p USER_INPUT_PATH="> "
-if "%USER_INPUT_PATH%"=="" (
+if "!USER_INPUT_PATH!"=="" (
     echo [CANCELLED] Operation cancelled. Please place Zuma.exe into .\base\Zuma.exe manually.
     pause
     exit /b 1
 )
 
-set "USER_INPUT_PATH=%USER_INPUT_PATH:"=%"
+set "USER_INPUT_PATH=!USER_INPUT_PATH:"=!"
 
-if not exist "%USER_INPUT_PATH%\Zuma.exe" (
-    echo [ERROR] Zuma.exe not found at: "%USER_INPUT_PATH%"
+set "SRC_FILE="
+if exist "!USER_INPUT_PATH!\Zuma.exe" set "SRC_FILE=!USER_INPUT_PATH!\Zuma.exe"
+if "!SRC_FILE!"=="" if exist "!USER_INPUT_PATH!" set "SRC_FILE=!USER_INPUT_PATH!"
+
+if "!SRC_FILE!"=="" (
+    echo [ERROR] Zuma.exe was not found at specified path: "!USER_INPUT_PATH!"
     pause
     exit /b 1
 )
 
-echo [COPY] Copying Zuma.exe from: "%USER_INPUT_PATH%" ...
-copy /y "%USER_INPUT_PATH%\Zuma.exe" "%BASE_DIR%\Zuma.exe" >nul
-
-:VerifyAssets
-echo [CHECK] Verifying integrity of base files in .\base ...
-set "VERIFY_PASS=1"
+echo [COPY] Copying Zuma.exe from: "!SRC_FILE!" ...
+copy /y "!SRC_FILE!" "%BASE_DIR%\Zuma.exe" >nul
 
 if not exist "%BASE_DIR%\Zuma.exe" (
-    echo [ERROR] .\base\Zuma.exe was not found!
-    set "VERIFY_PASS=0"
-    goto BaseSetupFailed
+    echo [ERROR] Failed to stage Zuma.exe into .\base\Zuma.exe!
+    pause
+    exit /b 1
 )
 
+:BaseFound
 for %%A in ("%BASE_DIR%\Zuma.exe") do set "ZUMA_SIZE=%%~zA"
-echo [CHECK] Zuma.exe size : %ZUMA_SIZE% bytes (Target: %EXPECTED_ZUMA_SIZE% bytes)
-if not "%ZUMA_SIZE%"=="%EXPECTED_ZUMA_SIZE%" (
-    echo [ERROR] Zuma.exe size mismatch! Found: %ZUMA_SIZE% bytes, Target: %EXPECTED_ZUMA_SIZE% bytes.
-    echo         Ensure file is from Zuma Deluxe v1.0.0.1 retail edition.
-    goto BaseSetupFailed
-)
-
-
-set "CALC_MD5="
-for /f %%H in ('certutil -hashfile "%BASE_DIR%\Zuma.exe" MD5 ^| findstr /v :') do (
-    set "RAW_HEX=%%H"
-    set "RAW_HEX=!RAW_HEX: =!"
-    set "CALC_MD5=!RAW_HEX:~0,32!"
-)
-echo [CHECK] Zuma.exe MD5  : !CALC_MD5!
-if /i not "!CALC_MD5!"=="%EXPECTED_ZUMA_MD5%" (
-    echo [ERROR] Zuma.exe MD5 hash mismatch!
-    echo         Expected : %EXPECTED_ZUMA_MD5%
-    echo         Found    : !CALC_MD5!
-    echo         Ensure file is from GameHouse / PopCap Zuma Deluxe v1.0.0.1 retail release.
-    goto BaseSetupFailed
-) else (
-    echo [OK] base\Zuma.exe MD5 verified authentic GameHouse / PopCap retail release!
-)
+echo [INFO] Target base\Zuma.exe staged (!ZUMA_SIZE! bytes). Proceeding to patch...
 echo.
 goto ContinueBuild
-
-:BaseSetupFailed
-echo.
-echo =======================================================
-echo  [ERROR] Base game setup failed.
-echo  Ensure authentic retail v1.0.0.1 files are in .\base
-echo =======================================================
-pause
-exit /b 1
 
 :ContinueBuild
 

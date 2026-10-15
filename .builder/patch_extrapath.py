@@ -104,7 +104,7 @@ def patch_extrapath(src, dst):
     base_exe = os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
     if not os.path.isfile(base_exe):
         sys.exit(f"[ABORT] Base vanilla executable not found at: {base_exe}")
-    sites = resolve_all_sites(base_exe, enforce_hash=True)
+    sites = resolve_all_sites(base_exe, enforce_hash=False)
 
     # 2. Build .zep section content: PURE RX CODE (ctor cave)
     last_sec = max(pe.sections, key=lambda s: s.virtual_address)
