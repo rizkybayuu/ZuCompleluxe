@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.3.0] - 2026-10-15
+
+### Added
+- **Dynamic AOB & Capstone Structural Signature Resolver (`site_resolver.py`)**:
+  - Dynamically resolves all 59 engine sites (38 Stage 1, 15 Stage 2, 4 Engine Config symbols, 1 read reference, and 1 count function) from vanilla baseline using signature patterns and Capstone x86 operand inspection.
+  - Completely eliminated brittle hardcoded virtual addresses.
+- **Dynamic Engine Config v2 (`.zdata` @ +0x400)**:
+  - Injected 52-byte runtime engine configuration passing engine RVAs (`Curve::Curve`, `CurveDesc::CurveDesc`, `std::string::assign`, `Curve::Init`, `op_new`, etc.), `sizeof(Curve)=0x84`, and dynamic `max_holes=10`.
+  - Single Source of Truth architecture: constants shared directly between patcher and sidecar DLL.
+  - Automatic fail-safe fallback to vanilla mode (3 holes, vanilla curves) if config is invalid or out of bounds.
+- **10-Hole Skull & Multi-Path Subsystem**:
+  - Unlocked `HoleMgr` proxy guards in `zumaextrapath.dll` to support up to 10 distinct skull endpoints.
+  - Full visual rendering and independent mouth-opening animation for all 10 paths simultaneously.
+- **5-Gate Strict Acceptance Test Suite (`test_aob_scan.py`)**:
+  - Gate 1: Cryptographic SHA-256 hash validation across all 4 mod binaries.
+  - Gate 2: Nominal VA assertions for all 59 sites.
+  - Gate 3: Negative tamper and patched binary rejection tests.
+  - Gate 4: Bidirectional byte-by-byte diff audit (proving exactly 263 modified bytes in `.text`, 0 unowned diffs).
+  - Gate 5: Zero ghost sites, zero overlapping sites.
+
+### Fixed
+- **Definitive Resolution of Ball Waypoint Crash (PageHeap UAF / Out-of-Bounds)**:
+  - Repointed `Ball::SetWayPoint` (`0x00401D20`) and `Ball::GetWayPoint` (`0x00401D40`) to dynamic sidecar implementations, eliminating hardcoded 3-curve bounds in the `Ball` struct.
+- **Multi-Curve Loop Clamping & Crash Preventions**:
+  - Clamped `TreasurePoint` node distance loop (`0x00413D0B` / `0x00413D48`) to `min(mNumCurves, 3)` via pure RX cave in `.zep2`, preventing heap overread beyond the fixed 3-element distance array.
+  - Clamped `DescReset` loop (`0x00421BF7` / `0x00421C61`) to `min(mNumCurves, 3)` via `.zep2` cave (`va_clamp_ecx` & `va_clamp_eax`), preventing heap overwrite past `LevelDesc`.
+  - Comprehensive audit of all 30+ curve-iterating loops in the engine.
+- **Multi-Skull Visual Bug (Missing Skulls on Path 9 & 10)**:
+  - Relieved hardcoded `num_holes < 3` and `h >= 3` checks in `zumaextrapath.dll`, allowing distinct curve endpoints to provision physical skull holes and render all skulls in multi-path levels (`spiral`).
+
+---
+
 ## [0.2.0] - 2026-10-14
 
 ### Added

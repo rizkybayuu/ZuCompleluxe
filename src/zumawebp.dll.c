@@ -675,7 +675,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         if (g_log_on) { FILE *lf = fopen(g_log_path, "w"); if (lf) fclose(lf); }
         GetCurrentDirectoryA(sizeof cwd, cwd);
         GetModuleFileNameA(h, exe, sizeof exe);
-        logf_("=== zumawebp start === dll=%s cwd=%s build=" __DATE__ " " __TIME__ " verbose=%d", exe, cwd, g_verbose);
+        logf_("=== zumawebp start === dll=%s cwd=%s build=v1.0.0-release verbose=%d", exe, cwd, g_verbose);
         logf_("files: zuma_anim_force.webp=%d levels/=%d", file_exists(FORCE_FILE), (int)(GetFileAttributesA("levels") != INVALID_FILE_ATTRIBUTES));
         AddVectoredExceptionHandler(1, veh_);
     }

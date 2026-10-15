@@ -19,6 +19,7 @@ import struct
 
 sys.path.append(os.path.dirname(__file__))
 from pe_util import PEFile, align
+from site_resolver import resolve_all_sites, HOLEMGR_MAX_HOLES
 
 NEW_DLLS = [
     ('zumaextrapath.dll', [
@@ -140,6 +141,44 @@ def patch_imports(src_path, dst_path):
     # Pad blob to reserve size
     if len(blob) < ZDATA_RESERVE_SIZE:
         blob.extend(b'\x00' * (ZDATA_RESERVE_SIZE - len(blob)))
+
+    # 3.5 Write ZEP_EngineConfig into .zdata @ offset 0x400
+    ZEP_CFG_OFFSET = 0x400
+    eng_sites = resolve_all_sites(src_path, enforce_hash=False)
+    image_base = pe.image_base
+
+    # ZEP_EngineConfig layout (13 dwords = 52 bytes):
+    #   uint32_t magic;              // 0x4350455A ("ZEPC")
+    #   uint32_t version;            // 2
+    #   uint32_t struct_size;        // 52 (0x34)
+    #   uint32_t rva_curve_ctor;     // Curve::Curve
+    #   uint32_t rva_curvedesc_ctor; // CurveDesc ctor
+    #   uint32_t rva_str_assign;     // std::string::assign
+    #   uint32_t rva_curve_init;     // Curve::Init
+    #   uint32_t rva_op_new;         // op_new
+    #   uint32_t rva_add_hole;       // AddHole (STAGE2_HOLE_HOOK3)
+    #   uint32_t rva_set_percent;    // SetHolePercent (STAGE2_HOLE_HOOK1)
+    #   uint32_t rva_set_something;  // SetHoleSomething (STAGE2_HOLE_HOOK2)
+    #   uint32_t sizeof_curve;       // 0x84
+    #   uint32_t max_holes;          // 10 (HOLEMGR_MAX_HOLES)
+    cfg_bytes = struct.pack(
+        '<13I',
+        0x4350455A,                                  # magic "ZEPC"
+        2,                                           # version (v2)
+        52,                                          # struct_size (0x34)
+        eng_sites['CURVE_CTOR'] - image_base,        # rva_curve_ctor
+        eng_sites['CURVEDESC_CTOR'] - image_base,    # rva_curvedesc_ctor
+        eng_sites['STR_ASSIGN'] - image_base,        # rva_str_assign
+        eng_sites['CURVE_INIT'] - image_base,        # rva_curve_init
+        eng_sites['STAGE1_OPNEW'] - image_base,      # rva_op_new
+        eng_sites['STAGE2_HOLE_HOOK3'] - image_base, # rva_add_hole (0x00402860)
+        eng_sites['STAGE2_HOLE_HOOK1'] - image_base, # rva_set_percent (0x00402790)
+        eng_sites['STAGE2_HOLE_HOOK2'] - image_base, # rva_set_something (0x00402810)
+        0x84,                                        # sizeof_curve
+        HOLEMGR_MAX_HOLES                            # max_holes (10)
+    )
+    blob[ZEP_CFG_OFFSET : ZEP_CFG_OFFSET + len(cfg_bytes)] = cfg_bytes
+    print(f"[OK] ZEP_EngineConfig (v2, {len(cfg_bytes)} bytes, max_holes={HOLEMGR_MAX_HOLES}) written to .zdata @ +0x{ZEP_CFG_OFFSET:X}")
 
     # 4. Add section .zdata
     new_sec = pe.add_section('.zdata', blob, ZDATA_CHARS, virtual_size=ZDATA_RESERVE_SIZE)

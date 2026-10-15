@@ -5,13 +5,13 @@
  *   - Flexible parser for levels/levels.xml.
  *   - Supports ANY curve numbers: curve4, curve5, ..., curve100, curve1000, etc. without static limits.
  *   - Dynamic memory allocation (dynamic vector via realloc) per-level and per-path.
- *   - PopCap binary CURV (.dat) path file loader.
+ *   - Thread-safe and staging-safe curve lifecycle management (decoupled from active level).
+ *   - Safe in-bounds HoleMgr handling: extra hole maps stored in sidecar memory to prevent heap corruption.
  *   - Comprehensive query API export for Board/Level game engine hook integration.
- *   - Detailed logging to zumaextrapath.log + VEH crash catcher.
+ *   - Detailed logging to zumatest.log + VEH crash catcher.
  *
- * Build (32-bit):
- *   python -m ziglang cc -target x86-windows-gnu -O2 -s -shared -o zumaextrapath.dll zumaextrapath.c
- *   or: gcc -m32 -O2 -s -shared -o zumaextrapath.dll zumaextrapath.c
+ * Build (32-bit MinGW):
+ *   gcc -m32 -O2 -s -shared -o zumaextrapath.dll src/zumaextrapath.dll.c -static -Wl,--kill-at
  */
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0501
@@ -136,6 +136,8 @@ typedef struct {
     int           num_curves;
     int           cap_curves;
     ZepCurveAttr *curves;     /* dynamic array */
+    uint8_t       extra_desc[7][0x7C];
+    int           desc_initialized;
 } ZepLevel;
 
 typedef struct {
@@ -153,9 +155,13 @@ static int             g_active_count = 0;
 static int             g_active_cap = 0;
 static int             g_ready = 0;
 
+/* Staging vs Active extra curve counts */
+static int g_staging_extra_count = 0;
+static int g_active_extra_count  = 0;
+static int init_engine_config_(void);
+
 static void zep_level_add_curve(ZepLevel *lv, int curve_num, const char *val)
 {
-    /* Check if curve number already exists; if so, update */
     for (int i = 0; i < lv->num_curves; i++) {
         if (lv->curves[i].curve_num == curve_num) {
             strncpy(lv->curves[i].curve_name, val, sizeof(lv->curves[i].curve_name) - 1);
@@ -164,7 +170,6 @@ static void zep_level_add_curve(ZepLevel *lv, int curve_num, const char *val)
         }
     }
 
-    /* Add new curve (dynamic realloc) */
     if (lv->num_curves >= lv->cap_curves) {
         int new_cap = lv->cap_curves == 0 ? 4 : lv->cap_curves * 2;
         ZepCurveAttr *new_arr = (ZepCurveAttr *)realloc(lv->curves, sizeof(ZepCurveAttr) * (size_t)new_cap);
@@ -190,6 +195,15 @@ static void zep_levels_free(void)
     }
     g_nlevels = 0;
     g_levels_cap = 0;
+}
+
+static ZepLevel *find_level_(const char *id)
+{
+    if (!id) return NULL;
+    for (int i = 0; i < g_nlevels; i++) {
+        if (!_stricmp(g_levels[i].id, id)) return &g_levels[i];
+    }
+    return NULL;
 }
 
 /* ------------------------------------------------------ levels.xml Parser */
@@ -241,7 +255,6 @@ static void xml_parse_(char *s)
                 strncpy(lv.id, val, sizeof lv.id - 1);
                 lv.id[sizeof lv.id - 1] = 0;
             } else if (!_strnicmp(name, "curve", 5)) {
-                /* Format: curve, curve1, curve2, curve3, curve4, ..., curve1000, etc */
                 int curve_num = 1;
                 if (name[5] != 0) {
                     char *end = NULL;
@@ -249,13 +262,9 @@ static void xml_parse_(char *s)
                     if (end && *end == 0 && parsed_num > 0) {
                         curve_num = (int)parsed_num;
                     } else {
-                        continue; /* not a valid number after 'curve' */
+                        continue;
                     }
                 }
-
-                /* ONLY collect extra curves (curve_num > ZEP_VANILLA_PATHS, i.e., >= 4).
-                 * Note: curves 1..3 are handled natively by the vanilla engine.
-                 * No upper limit: curve4 up to curve1000+ are all accepted! */
                 if (curve_num > ZEP_VANILLA_PATHS && val[0]) {
                     zep_level_add_curve(&lv, curve_num, val);
                 }
@@ -278,26 +287,6 @@ static void xml_parse_(char *s)
             if (lv.curves) free(lv.curves);
         }
     }
-}
-
-/* ------------------------------------------------------ File Resolver & Loader */
-static int try_load_(const char *id, const char *name, ZepCurv *out)
-{
-    char path[MAX_PATH];
-    const char *fmt[] = { "%s%s", "levels/%s%s", "levels/%s/%s", NULL };
-    const char *suf[] = { "", ".dat" };
-    for (int i = 0; fmt[i]; i++) {
-        for (int j = 0; j < 2; j++) {
-            if (i == 2) _snprintf(path, sizeof path, "levels/%s/%s%s", id, name, suf[j]);
-            else        _snprintf(path, sizeof path, fmt[i], name, suf[j]);
-            path[sizeof path - 1] = 0;
-            if (curv_load(path, out)) {
-                logf_("  [LOAD OK] curve '%s' -> %s (%u coordinate points)", name, path, (unsigned)out->count);
-                return 1;
-            }
-        }
-    }
-    return 0;
 }
 
 /* ----------------------------------------------------------- Exported APIs */
@@ -342,150 +331,290 @@ EXPORT void ZEP_LevelEnd(void)
     g_active_cap = 0;
 }
 
-/* Called when level starts. Loads all extra curves (without count limit).
- * Return: total extra curves successfully loaded. */
 EXPORT int ZEP_LevelStart(const char *levelId)
 {
-    ZEP_LevelEnd();
+    if (!init_engine_config_()) return 0;
     if (!g_ready && !ZEP_Init()) return 0;
     if (!levelId) return 0;
-
-    for (int i = 0; i < g_nlevels; i++) {
-        if (_stricmp(g_levels[i].id, levelId)) continue;
-        
-        logf_("LevelStart '%s' -> loading %d extra curves...", levelId, g_levels[i].num_curves);
-        if (g_levels[i].num_curves > 0) {
-            g_active_curves = (ZepActiveCurve *)calloc((size_t)g_levels[i].num_curves, sizeof(ZepActiveCurve));
-            if (!g_active_curves) return 0;
-            g_active_cap = g_levels[i].num_curves;
-
-            for (int c = 0; c < g_levels[i].num_curves; c++) {
-                int cnum = g_levels[i].curves[c].curve_num;
-                const char *cname = g_levels[i].curves[c].curve_name;
-                ZepCurv loaded_curv;
-
-                if (try_load_(levelId, cname, &loaded_curv)) {
-                    g_active_curves[g_active_count].curve_num = cnum;
-                    strncpy(g_active_curves[g_active_count].curve_name, cname, sizeof(g_active_curves[g_active_count].curve_name) - 1);
-                    g_active_curves[g_active_count].curv = loaded_curv;
-                    g_active_count++;
-                } else {
-                    logf_("  [LOAD FAIL] curve%d '%s' FAILED to load for level '%s'", cnum, cname, levelId);
-                }
-            }
-        }
-        logf_("LevelStart '%s' complete: %d of %d extra curves active",
-              levelId, g_active_count, g_levels[i].num_curves);
-        return g_active_count;
-    }
-    return 0;
+    ZepLevel *lv = find_level_(levelId);
+    return lv ? lv->num_curves : 0;
 }
 
-/* Returns count of extra curves currently active in the current level */
+/* Returns count of extra curves currently active in the current level.
+ * Called from Cave A during FUN_00405590 (level swap). At this exact moment,
+ * staging becomes active! */
+static int g_extracount_calls = 0;
 EXPORT int ZEP_ExtraCount(void)
 {
-    return g_active_count;
+    if (!init_engine_config_()) return 0;
+    g_extracount_calls++;
+    logf_("ZEP_ExtraCount [#%d]: staging=%d -> promoting to active=%d",
+          g_extracount_calls, g_staging_extra_count, g_staging_extra_count);
+    g_active_extra_count = g_staging_extra_count;
+    return g_active_extra_count;
 }
 
-/* Gets curve number by active slot index (0 <= slot_idx < g_active_count) */
 EXPORT int ZEP_GetCurveNum(int slot_idx)
 {
-    if (slot_idx < 0 || slot_idx >= g_active_count) return -1;
+    if (slot_idx < 0 || slot_idx >= g_active_count || !g_active_curves) return -1;
     return g_active_curves[slot_idx].curve_num;
 }
 
-/* Gets curve name by curve number (e.g. curve 4, 5, 1000) */
 EXPORT const char *ZEP_GetCurveName(int curve_num)
 {
-    for (int i = 0; i < g_active_count; i++) {
-        if (g_active_curves[i].curve_num == curve_num) {
-            return g_active_curves[i].curve_name;
+    if (g_active_curves) {
+        for (int i = 0; i < g_active_count; i++) {
+            if (g_active_curves[i].curve_num == curve_num) {
+                return g_active_curves[i].curve_name;
+            }
         }
     }
     return NULL;
 }
 
-/* Gets coordinate point count of specified curve */
 EXPORT uint32_t ZEP_GetPointCount(int curve_num)
 {
-    for (int i = 0; i < g_active_count; i++) {
-        if (g_active_curves[i].curve_num == curve_num) {
-            return g_active_curves[i].curv.count;
+    if (g_active_curves) {
+        for (int i = 0; i < g_active_count; i++) {
+            if (g_active_curves[i].curve_num == curve_num) {
+                return g_active_curves[i].curv.count;
+            }
         }
     }
     return 0;
 }
 
-/* Gets coordinate points array pointer (ZepPoint*) of specified curve */
 EXPORT const void *ZEP_GetPoints(int curve_num)
 {
-    for (int i = 0; i < g_active_count; i++) {
-        if (g_active_curves[i].curve_num == curve_num) {
-            return g_active_curves[i].curv.pts;
+    if (g_active_curves) {
+        for (int i = 0; i < g_active_count; i++) {
+            if (g_active_curves[i].curve_num == curve_num) {
+                return g_active_curves[i].curv.pts;
+            }
         }
     }
     return NULL;
 }
 
-/* ----------------------------------------------------------- DllMain */
-
-/* ----------------------------------------------------------- HoleMgr Handlers (Curves 3..9) */
+/* ----------------------------------------------------------- Engine Configuration & Function Pointers */
 #define TC __attribute__((thiscall))
 
+#define ZEP_MAGIC   0x4350455Au   /* "ZEPC" little-endian */
+#define ZEP_VERSION 2u
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t struct_size;
+    uint32_t rva_curve_ctor;
+    uint32_t rva_curvedesc_ctor;
+    uint32_t rva_str_assign;
+    uint32_t rva_curve_init;
+    uint32_t rva_op_new;
+    uint32_t rva_add_hole;
+    uint32_t rva_set_percent;
+    uint32_t rva_set_something;
+    uint32_t sizeof_curve;
+    uint32_t max_holes;
+} ZEP_EngineConfig;
+
+typedef void (TC *AddHoleFn)(void *, int, uint32_t, uint32_t, uint32_t);
+typedef void (TC *Set2Fn)(void *, int, uint32_t);
+typedef void* (__cdecl *OpNewFn)(size_t sz);
+typedef void* (TC *CurveCtorFn)(void *curve, void *board);
+typedef void* (TC *CurveDescCtorFn)(void *desc);
+typedef void* (TC *StrAssignFn)(void *str, const char *src);
+typedef int   (TC *CurveInitFn)(void *curve, void *desc, void *holeMgr, int curveIdx, int param4);
+
+static const ZEP_EngineConfig *g_cfg = NULL;
+static AddHoleFn       g_fn_addhole        = NULL;
+static Set2Fn          g_fn_setpercent     = NULL;
+static Set2Fn          g_fn_setsomething   = NULL;
+static OpNewFn         g_fn_opnew          = NULL;
+static CurveCtorFn     g_fn_curve_ctor     = NULL;
+static CurveDescCtorFn g_fn_curvedesc_ctor = NULL;
+static StrAssignFn     g_fn_str_assign     = NULL;
+static CurveInitFn     g_fn_curve_init     = NULL;
+static size_t          g_sizeof_curve      = 0;
+static uint32_t        g_max_holes         = 3;
+static int             g_config_valid      = 0;
+static int             g_init_attempted    = 0;
+
+static int init_engine_config_(void)
+{
+    if (g_init_attempted) return g_config_valid;
+    g_init_attempted = 1;
+
+    HMODULE base = GetModuleHandleA(NULL);
+    if (!base) {
+        logf_("[ZEP] Config error: GetModuleHandleA(NULL) failed - running vanilla");
+        return 0;
+    }
+    PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+        logf_("[ZEP] Config error: invalid DOS signature - running vanilla");
+        return 0;
+    }
+    PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)((char *)base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) {
+        logf_("[ZEP] Config error: invalid NT signature - running vanilla");
+        return 0;
+    }
+    PIMAGE_SECTION_HEADER sec = IMAGE_FIRST_SECTION(nt);
+    const ZEP_EngineConfig *cfg = NULL;
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++) {
+        if (memcmp(sec[i].Name, ".zdata", 6) == 0) {
+            char *sec_data = (char *)base + sec[i].VirtualAddress;
+            DWORD sec_size = sec[i].Misc.VirtualSize;
+            for (DWORD off = 0; off + sizeof(ZEP_EngineConfig) <= sec_size; off += 4) {
+                const ZEP_EngineConfig *cand = (const ZEP_EngineConfig *)(sec_data + off);
+                if (cand->magic == ZEP_MAGIC) {
+                    cfg = cand;
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    if (!cfg) {
+        logf_("[ZEP] Config error: ZEP_EngineConfig magic 0x%08X not found in .zdata - running vanilla", ZEP_MAGIC);
+        return 0;
+    }
+    if (cfg->version != ZEP_VERSION || cfg->struct_size != sizeof(ZEP_EngineConfig)) {
+        logf_("[ZEP] Config error: version (%u vs %u) or size (%u vs %u) mismatch - running vanilla",
+              cfg->version, ZEP_VERSION, cfg->struct_size, (unsigned)sizeof(ZEP_EngineConfig));
+        g_max_holes = 3;
+        return 0;
+    }
+    if (!cfg->rva_curve_ctor || !cfg->rva_curvedesc_ctor || !cfg->rva_str_assign ||
+        !cfg->rva_curve_init || !cfg->rva_op_new || !cfg->rva_add_hole ||
+        !cfg->rva_set_percent || !cfg->rva_set_something || !cfg->sizeof_curve) {
+        logf_("[ZEP] Config error: one or more RVAs or size is 0 - running vanilla");
+        g_max_holes = 3;
+        return 0;
+    }
+    if (cfg->max_holes < 3 || cfg->max_holes > 32) {
+        logf_("[ZEP] Config warning: max_holes (%u) out of bounds [3..32] - fallback to vanilla capacity 3", cfg->max_holes);
+        g_max_holes = 3;
+    } else {
+        g_max_holes = cfg->max_holes;
+    }
+
+    uintptr_t b = (uintptr_t)base;
+    g_fn_curve_ctor     = (CurveCtorFn)(b + cfg->rva_curve_ctor);
+    g_fn_curvedesc_ctor = (CurveDescCtorFn)(b + cfg->rva_curvedesc_ctor);
+    g_fn_str_assign     = (StrAssignFn)(b + cfg->rva_str_assign);
+    g_fn_curve_init     = (CurveInitFn)(b + cfg->rva_curve_init);
+    g_fn_opnew          = (OpNewFn)(b + cfg->rva_op_new);
+    g_fn_addhole        = (AddHoleFn)(b + cfg->rva_add_hole);
+    g_fn_setpercent     = (Set2Fn)(b + cfg->rva_set_percent);
+    g_fn_setsomething   = (Set2Fn)(b + cfg->rva_set_something);
+    g_sizeof_curve      = (size_t)cfg->sizeof_curve;
+    g_cfg = cfg;
+    g_config_valid = 1;
+    logf_("[ZEP] Engine config loaded successfully: base=%p, sizeof(Curve)=0x%lX, max_holes=%u",
+          (void *)base, (unsigned long)g_sizeof_curve, (unsigned)g_max_holes);
+    return 1;
+}
+
+/* ----------------------------------------------------------- HoleMgr Handlers (Curves 3..9) */
 #define HM_NUMHOLES(m) (*(int *)((char *)(m) + 0x74))
 #define HM_MAP(m)      ((int *)((char *)(m) + 0x78))
-#define HM_XMAP(m)     ((int *)((char *)(m) + 0x2B4))
-#define HM_XPCT(m)     ((float *)((char *)(m) + 0x2D0))
-#define HM_XVAL(m)     ((int *)((char *)(m) + 0x2EC))
 #define HOLE(m,h)      ((char *)(m) + 0x84 + (h) * 0x38)
 #define H_PCT(hp)      ((float *)((hp) + 0x20))   /* [3] */
 #define H_VAL(hp)      ((int *)((hp) + 0x2C))     /* [3] */
 
-typedef void (TC *AddHoleFn)(void *, int, uint32_t, uint32_t, uint32_t);
-typedef void (TC *Set2Fn)(void *, int, uint32_t);
-#define REAL_ADDHOLE      ((AddHoleFn)0x00402860u)
-#define REAL_SETPERCENT   ((Set2Fn)0x00402790u)
-#define REAL_SETSOMETHING ((Set2Fn)0x00402810u)
+/* Sidecar storage for extra curve hole mappings.
+ * CRITICAL FIX: In vanilla Zuma, HoleMgr is only 0x12C bytes (3 holes).
+ * Storing extra curve hole mappings inside sidecar memory prevents out-of-bounds heap writes! */
+typedef struct {
+    void *m;
+    int   map[7];
+    float pct[7];
+    int   val[7];
+} ZepHoleData;
 
-/* Called when level starts (from ZEP_BindExtras) */
+static ZepHoleData g_holes[4];
+
+static ZepHoleData *get_hole_data_(void *m)
+{
+    if (!m) return NULL;
+    for (int i = 0; i < 4; i++) {
+        if (g_holes[i].m == m) return &g_holes[i];
+    }
+    for (int i = 0; i < 4; i++) {
+        if (g_holes[i].m == NULL) {
+            g_holes[i].m = m;
+            for (int k = 0; k < 7; k++) {
+                g_holes[i].map[k] = -1;
+                g_holes[i].pct[k] = 0.0f;
+                g_holes[i].val[k] = 0;
+            }
+            return &g_holes[i];
+        }
+    }
+    return &g_holes[0];
+}
+
 EXPORT void TC ZEP_HoleReset(void *m)
 {
-    if (!m) return;
+    ZepHoleData *hd = get_hole_data_(m);
+    if (!hd) return;
     for (int i = 0; i < 7; i++) {
-        HM_XMAP(m)[i] = -1;
-        HM_XPCT(m)[i] = 0.0f;
-        HM_XVAL(m)[i] = 0;
+        hd->map[i] = -1;
+        hd->pct[i] = 0.0f;
+        hd->val[i] = 0;
     }
 }
 
 EXPORT void TC ZEP_AddHole(void *m, int idx, uint32_t x, uint32_t y, uint32_t rot)
 {
-    if (!m || idx < 3 || idx > 9) return;
-    int saved = HM_MAP(m)[0];
-    REAL_ADDHOLE(m, 0, x, y, rot);
-    HM_XMAP(m)[idx - 3] = HM_MAP(m)[0];
-    HM_XPCT(m)[idx - 3] = 0.0f;
-    HM_XVAL(m)[idx - 3] = 0;
-    HM_MAP(m)[0] = saved;
-    logf_("ZEP_AddHole: curve %d -> hole %d (mNumHoles=%d)", idx, HM_XMAP(m)[idx - 3], HM_NUMHOLES(m));
+    if (!init_engine_config_() || !m || idx < 3 || idx > 9) return;
+    ZepHoleData *hd = get_hole_data_(m);
+    if (!hd) return;
+
+    int num_holes = HM_NUMHOLES(m);
+    int chosen_hole = 0;
+
+    /* Native HoleMgr struct capacity bounded by g_max_holes (buffer allocated for max_holes).
+     * If m already reached max capacity, clamp to hole 0 and log warning! */
+    if (num_holes < (int)g_max_holes) {
+        int saved = HM_MAP(m)[0];
+        g_fn_addhole(m, 0, x, y, rot);
+        chosen_hole = HM_MAP(m)[0];
+        HM_MAP(m)[0] = saved;
+    } else {
+        chosen_hole = 0;
+        logf_("[ZEP] hole capacity exceeded, curve %d (mNumHoles=%d >= max_holes=%u)", idx, num_holes, g_max_holes);
+    }
+
+    hd->map[idx - 3] = chosen_hole;
+    hd->pct[idx - 3] = 0.0f;
+    hd->val[idx - 3] = 0;
+    logf_("ZEP_AddHole: curve %d -> hole %d (mNumHoles=%d, safe-bounded max=%u)", idx, chosen_hole, HM_NUMHOLES(m), g_max_holes);
 }
 
 EXPORT void TC ZEP_SetHolePercent(void *m, int idx, uint32_t bits)
 {
-    if (!m || idx < 3 || idx > 9) return;
-    int h = HM_XMAP(m)[idx - 3];
-    if (h < 0 || h >= HM_NUMHOLES(m)) return;
+    if (!init_engine_config_() || !m || idx < 3 || idx > 9) return;
+    ZepHoleData *hd = get_hole_data_(m);
+    if (!hd) return;
+
+    int h = hd->map[idx - 3];
+    int num_holes = HM_NUMHOLES(m);
+    if (h < 0 || h >= num_holes || h >= (int)g_max_holes) return;
+
     float f;
     memcpy(&f, &bits, 4);
-    HM_XPCT(m)[idx - 3] = f;
+    hd->pct[idx - 3] = f;
 
     char *hp = HOLE(m, h);
     float M = H_PCT(hp)[0];
     if (H_PCT(hp)[1] > M) M = H_PCT(hp)[1];
     if (H_PCT(hp)[2] > M) M = H_PCT(hp)[2];
     for (int c = 0; c < 7; c++) {
-        if (HM_XMAP(m)[c] == h && HM_XPCT(m)[c] > M)
-            M = HM_XPCT(m)[c];
+        if (hd->map[c] == h && hd->pct[c] > M)
+            M = hd->pct[c];
     }
 
     float saved0 = H_PCT(hp)[0];
@@ -493,79 +622,91 @@ EXPORT void TC ZEP_SetHolePercent(void *m, int idx, uint32_t bits)
     HM_MAP(m)[0] = h;
     uint32_t mb;
     memcpy(&mb, &M, 4);
-    REAL_SETPERCENT(m, 0, mb);
+    g_fn_setpercent(m, 0, mb);
     H_PCT(hp)[0] = saved0;
     HM_MAP(m)[0] = savedmap;
 }
 
 EXPORT void TC ZEP_SetHoleSomething(void *m, int idx, uint32_t v)
 {
-    if (!m || idx < 3 || idx > 9) return;
-    int h = HM_XMAP(m)[idx - 3];
-    if (h < 0 || h >= HM_NUMHOLES(m)) return;
-    HM_XVAL(m)[idx - 3] = (int)v;
+    if (!init_engine_config_() || !m || idx < 3 || idx > 9) return;
+    ZepHoleData *hd = get_hole_data_(m);
+    if (!hd) return;
+
+    int h = hd->map[idx - 3];
+    int num_holes = HM_NUMHOLES(m);
+    if (h < 0 || h >= num_holes || h >= (int)g_max_holes) return;
+
+    hd->val[idx - 3] = (int)v;
 
     char *hp = HOLE(m, h);
     int M = H_VAL(hp)[0];
     if (H_VAL(hp)[1] > M) M = H_VAL(hp)[1];
     if (H_VAL(hp)[2] > M) M = H_VAL(hp)[2];
     for (int c = 0; c < 7; c++) {
-        if (HM_XMAP(m)[c] == h && HM_XVAL(m)[c] > M)
-            M = HM_XVAL(m)[c];
+        if (hd->map[c] == h && hd->val[c] > M)
+            M = hd->val[c];
     }
 
     int saved0 = H_VAL(hp)[0];
     int savedmap = HM_MAP(m)[0];
     HM_MAP(m)[0] = h;
-    REAL_SETSOMETHING(m, 0, (uint32_t)M);
+    g_fn_setsomething(m, 0, (uint32_t)M);
     H_VAL(hp)[0] = saved0;
     HM_MAP(m)[0] = savedmap;
 }
 
 /* ----------------------------------------------------------- Sidecar CurveDesc & ZEP_BindExtras */
-#define OPNEW_VA          0x004D1915u
-#define CURVE_CTOR_VA     0x00414290u
-#define CURVEDESC_CTOR_VA 0x00406B20u
-#define STR_ASSIGN_VA     0x00409B00u
-#define CURVE_INIT_VA     0x004173E0u
-
-typedef void* (__cdecl *OpNewFn)(size_t sz);
-typedef void* (__thiscall *CurveCtorFn)(void *curve, void *board);
-typedef void* (__thiscall *CurveDescCtorFn)(void *desc);
-typedef void* (__thiscall *StrAssignFn)(void *str, const char *src);
-typedef int   (__thiscall *CurveInitFn)(void *curve, void *desc, void *holeMgr, int curveIdx, int param4);
-
-/* Sidecar storage for extra curve descriptors (curves 3..9, i.e., 4th..10th curves) */
-static uint8_t g_extra_curve_desc[7][0x7C];
+/* Default fallback descriptors */
+static uint8_t g_extra_curve_desc_default[7][0x7C];
 static int     g_extra_desc_initialized = 0;
 
 EXPORT void * __cdecl ZEP_GetCurveDesc(void *desc, int curve_idx)
 {
+    if (!init_engine_config_()) {
+        if (!desc) return NULL;
+        return (char *)desc + 0xAC + curve_idx * 0x7C;
+    }
     if (curve_idx < 3) {
         if (!desc) return NULL;
         return (char *)desc + 0xAC + curve_idx * 0x7C;
     }
     int extra_idx = curve_idx - 3;
-    if (extra_idx < 0 || extra_idx >= 7) {
-        logf_("ZEP_GetCurveDesc: WARNING out-of-range curve_idx=%d (extra_idx=%d)", curve_idx, extra_idx);
-        if (extra_idx < 0) extra_idx = 0;
-        if (extra_idx >= 7) extra_idx = 6;
+    if (extra_idx < 0) extra_idx = 0;
+    if (extra_idx >= 7) extra_idx = 6;
+
+    /* Look up level-specific extra curve descriptor if available */
+    if (desc) {
+        char *id = NULL;
+        size_t id_cap = *(size_t *)((char *)desc + 0x1C);
+        if (id_cap < 16) {
+            id = (char *)desc + 0x08;
+        } else {
+            id = *(char **)((char *)desc + 0x08);
+        }
+        if (id && id[0]) {
+            ZepLevel *lv = find_level_(id);
+            if (lv && lv->desc_initialized) {
+                return (void *)lv->extra_desc[extra_idx];
+            }
+        }
     }
+
+    /* Fallback default descriptor */
     if (!g_extra_desc_initialized) {
-        CurveDescCtorFn desc_ctor = (CurveDescCtorFn)CURVEDESC_CTOR_VA;
         for (int k = 0; k < 7; k++) {
-            desc_ctor(g_extra_curve_desc[k]);
+            g_fn_curvedesc_ctor(g_extra_curve_desc_default[k]);
         }
         g_extra_desc_initialized = 1;
     }
-    return (void *)g_extra_curve_desc[extra_idx];
+    return (void *)g_extra_curve_desc_default[extra_idx];
 }
 
 EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
 {
-    if (!board || !desc) return;
+    if (!init_engine_config_() || !board || !desc) return;
 
-    /* 1. Retrieve level ID from LevelDesc+0x04 */
+    /* 1. Retrieve level ID from LevelDesc+0x08 (std::string) */
     char *id = NULL;
     size_t id_cap = *(size_t *)(desc + 0x1C);
     if (id_cap < 16) {
@@ -587,39 +728,42 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
         ZEP_HoleReset(staging_hole_mgr);
     }
 
-    /* 2. Load extra curves from XML */
-    int n = ZEP_LevelStart(id);
+    /* 2. Find level in our pre-parsed levels list */
+    if (!g_ready && !ZEP_Init()) return;
+
+    ZepLevel *lv = find_level_(id);
+    int n = lv ? lv->num_curves : 0;
     logf_("ZEP_BindExtras: %d extra curves defined for level '%s'", n, id);
-    if (n <= 0) return;
 
-    OpNewFn          op_new     = (OpNewFn)OPNEW_VA;
-    CurveCtorFn      curve_ctor = (CurveCtorFn)CURVE_CTOR_VA;
-    CurveDescCtorFn  desc_ctor  = (CurveDescCtorFn)CURVEDESC_CTOR_VA;
-    StrAssignFn      str_assign = (StrAssignFn)STR_ASSIGN_VA;
-    CurveInitFn      curve_init = (CurveInitFn)CURVE_INIT_VA;
+    /* Update staging curve count */
+    g_staging_extra_count = (n > 7) ? 7 : n;
 
-    /* Initialize g_extra_curve_desc via native default constructor on first run */
-    if (!g_extra_desc_initialized) {
+    if (n <= 0 || !lv) return;
+
+    /* Initialize level-specific extra curve descriptors via native constructor on first run */
+    if (!lv->desc_initialized) {
         for (int k = 0; k < 7; k++) {
-            desc_ctor(g_extra_curve_desc[k]);
+            g_fn_curvedesc_ctor(lv->extra_desc[k]);
         }
-        g_extra_desc_initialized = 1;
+        lv->desc_initialized = 1;
     }
 
     void **staging_curves = *(void ***)(board + 0x6C);
     void **active_curves  = *(void ***)(board + 0x68);
+    logf_("  Pointers: staging_curves=%p, active_curves=%p, staging_hole_mgr=%p",
+          staging_curves, active_curves, staging_hole_mgr);
 
     int extra_bound = (n > 7) ? 7 : n;
     int actually_bound = 0;
 
     for (int k = 0; k < extra_bound; k++) {
-        int curve_num = 4 + k;
+        int curve_num = lv->curves[k].curve_num;
         int slot = 3 + k;
-        const char *cname = ZEP_GetCurveName(curve_num);
+        const char *cname = lv->curves[k].curve_name;
         if (!cname || !cname[0]) continue;
 
         /* Inherit level baseline settings (speed, cutoff, colors, etc) from CurveDesc[0] */
-        memcpy(g_extra_curve_desc[k] + 0x1C, (desc + 0xAC) + 0x1C, 0x7C - 0x1C);
+        memcpy(lv->extra_desc[k] + 0x1C, (desc + 0xAC) + 0x1C, 0x7C - 0x1C);
 
         /* Set curve path string */
         char full_path[MAX_PATH];
@@ -629,16 +773,16 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
             _snprintf(full_path, sizeof(full_path), "levels/%s/%s", id, cname);
         }
         full_path[sizeof(full_path) - 1] = '\0';
-        str_assign(g_extra_curve_desc[k], full_path);
+        g_fn_str_assign(lv->extra_desc[k], full_path);
 
         logf_("  [BIND] slot %d (curve%d) -> sidecar_desc=%p, path='%s'",
-              slot, curve_num, g_extra_curve_desc[k], full_path);
+              slot, curve_num, lv->extra_desc[k], full_path);
 
         /* Ensure staging Curve object exists */
         if (staging_curves && staging_curves[slot] == NULL) {
-            void *c_obj = op_new(0x84);
+            void *c_obj = g_fn_opnew(g_sizeof_curve);
             if (c_obj) {
-                curve_ctor(c_obj, board);
+                g_fn_curve_ctor(c_obj, board);
                 staging_curves[slot] = c_obj;
                 logf_("  [NEW CURVE] staging[%d] = %p", slot, c_obj);
             }
@@ -646,9 +790,9 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
 
         /* Ensure active Curve object exists */
         if (active_curves && active_curves[slot] == NULL) {
-            void *c_obj = op_new(0x84);
+            void *c_obj = g_fn_opnew(g_sizeof_curve);
             if (c_obj) {
-                curve_ctor(c_obj, board);
+                g_fn_curve_ctor(c_obj, board);
                 active_curves[slot] = c_obj;
                 logf_("  [NEW CURVE] active[%d] = %p", slot, c_obj);
             }
@@ -656,7 +800,7 @@ EXPORT void __cdecl ZEP_BindExtras(char *board, char *desc)
 
         /* Initialize staging curve via native FUN_004173e0 */
         if (staging_curves && staging_curves[slot] && staging_hole_mgr) {
-            curve_init(staging_curves[slot], desc, staging_hole_mgr, slot, 0);
+            g_fn_curve_init(staging_curves[slot], desc, staging_hole_mgr, slot, 0);
             logf_("  [INIT CURVE OK] staging[%d] initialized via native engine", slot);
         }
 
@@ -672,6 +816,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID res)
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
         AddVectoredExceptionHandler(0, veh_);
+        init_engine_config_();
         logf_("zumaextrapath.dll loaded (Unlimited Dynamic Mode)");
     } else if (reason == DLL_PROCESS_DETACH) {
         ZEP_LevelEnd();

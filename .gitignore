@@ -43,3 +43,12 @@ tools/
 .imports.txt
 .strings.txt
 
+# Scratch investigation & one-off audit scripts
+.builder/audit_*.py
+.builder/tugas_*.py
+.builder/analyze_*.py
+.builder/find_*.py
+.builder/test_new_ball_ops.py
+*.tmp
+err.txt
+

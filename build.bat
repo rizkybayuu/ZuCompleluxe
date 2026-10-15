@@ -2,18 +2,8 @@
 setlocal EnableDelayedExpansion
 
 REM =======================================================================
-REM 0. Keep Console Open Check (for Explorer double-click)
+REM 0. Check non-interactive / CI flag
 REM =======================================================================
-if not defined ZUMA_KEEP_OPEN (
-    set "ZUMA_KEEP_OPEN=1"
-    cmd /k call "%~f0" %*
-    exit /b
-)
-
-title ZuCompleluxe - 1-Click Game Builder ^& Asset Verifier
-cd /d "%~dp0"
-
-REM 0.1 Check non-interactive / CI flag
 set "NON_INTERACTIVE=0"
 for %%a in (%*) do (
     if /i "%%a"=="/yes" set "NON_INTERACTIVE=1"
@@ -21,12 +11,22 @@ for %%a in (%*) do (
     if /i "%%a"=="/y" set "NON_INTERACTIVE=1"
 )
 if defined CI set "NON_INTERACTIVE=1"
+if "!NON_INTERACTIVE!"=="1" set "ZUMA_KEEP_OPEN=1"
+
+REM =======================================================================
+REM 0.1 Keep Console Open Check (for Explorer double-click only)
+REM =======================================================================
+if not defined ZUMA_KEEP_OPEN (
+    set "ZUMA_KEEP_OPEN=1"
+    cmd /k call "%~f0" %*
+    exit /b
+)
 
 REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.2.0 - 1-Click Unified Builder
+echo    ZuCompleluxe v0.3.0 - 1-Click Unified Builder
 echo    Target: .\binary (Zuma.exe, zumawebp.dll, zumaextrapath.dll, zumaextracolor.dll)
 echo =======================================================
 echo.
@@ -548,7 +548,7 @@ if "!GCC32!"=="" (
 ) else (
     for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
     echo [COMPILING] zumawebp.dll using !GCC32!
-    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumawebp.dll" src\zumawebp.dll.c src\zumawebp_player.c -static -lwebpdemux -lwebp -lsharpyuv -lm >nul 2>&1
+    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumawebp.dll" src\zumawebp.dll.c src\zumawebp_player.c -static -lwebpdemux -lwebp -lsharpyuv -lm -Wl,--no-insert-timestamp >nul 2>&1
     if !ERRORLEVEL! neq 0 (
         echo [ERROR] Compile zumawebp.dll failed
         del /f /q "!BIN_DIR!\zumawebp.dll" >nul 2>&1
@@ -580,7 +580,7 @@ if "!GCC32!"=="" (
     echo [ERROR] 32-bit gcc not found. Install MSYS2: pacman -S mingw-w64-i686-gcc
 ) else (
     echo [COMPILING] zumaextrapath.dll using !GCC32!
-    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextrapath.dll" src\zumaextrapath.dll.c -static -Wl,--kill-at >nul 2>&1
+    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextrapath.dll" src\zumaextrapath.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
     if !ERRORLEVEL! neq 0 (
         echo [ERROR] Compile zumaextrapath.dll failed
         del /f /q "!BIN_DIR!\zumaextrapath.dll" >nul 2>&1
@@ -610,7 +610,7 @@ del /f /q "!BIN_DIR!\zumaextracolor.dll" >nul 2>&1
 if not "!GCC32!"=="" (
     echo [COMPILING] zumaextracolor.dll using !GCC32!
     for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
-    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c -static -Wl,--kill-at >nul 2>&1
+    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
 ) else (
     echo [COMPILING] zumaextracolor.dll using zig cc
     "!PYTHON_BIN!" -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c >nul 2>&1
