@@ -1,13 +1,13 @@
-# ZuCompleluxe (v0.3.0.1)
+# ZuCompleluxe (v0.3.0.2)
 
-> **Version:** 0.3.0.1  
-> **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap)  
+> **Version:** 0.3.0.2  
+> **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap / Regional PE Builds)  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), and lightweight sidecar DLLs.
 
-This framework represents the foundational engine layer (**v0.3.0.1**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.3.0.2**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 ---
 
@@ -69,6 +69,7 @@ During multi-curve stress testing under Windows *PageHeap* on complex 10-path la
 - **Dedicated 11-Color Sidecar (`zumaextracolor.dll`)**: Dynamic ball color progression across Adventure and Gauntlet modes, sentinel descriptor patching, and PopCap resource manager tree walker.
 - **Animated WebP Backgrounds & Sprites (`zumawebp.dll`)**: Integrated WebP demuxing and decoding enabling animated backgrounds (`bg.webp`) and multi-layer sprites without modifying original PAK archives.
 - **Clean 4-File Mod Distribution**: Generates strictly the modified and custom files needed (`Zuma.exe`, `zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`). Untouched commercial files (`zumares.dll` and `bass.dll`) remain in your existing game folder.
+- **Adaptive Universal Staging (`build.bat`)**: Ingests direct file or folder paths seamlessly (with/without quotes), bypassing rigid byte-size gates to dynamically patch arbitrary Zuma PE builds (PopCap retail, GameHouse, unpacked DRM-free binaries, widescreen 800x600 mods, and regional releases) using pure semantic AOB validation.
 
 ---
 

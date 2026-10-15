@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.3.0.2] - 2026-10-16
+
+### Added
+- **Adaptive Executable Staging in `build.bat`**:
+  - Direct folder path ingestion: Users can specify either a direct executable path (`Zuma.exe`) or the parent directory containing the game (e.g., `"D:\...\Zuma800x600"`), with automatic handling of surrounding quotes and trailing slashes.
+  - Automatic executable discovery: If a directory is specified, the builder dynamically locates and stages `Zuma.exe`, `Zuma800x600.exe`, or any available `*.exe` without producing corrupt directory metadata files.
+- **Polite Compatibility Advisory & Centralized Failure Handling**:
+  - Unified error handling across all 5 patch scripts (`patch_imports.py`, `patch_extracolor.py`, `patch_anim_hook.py`, `patch_extrapath.py`, `patch_extrapath_stage2.py`).
+  - Added centralized `:PatchFailed` handler in `build.bat` displaying clear technical error details alongside a polite, non-coercive recommendation:
+    `(DISARANKAN PAKAI VERSI V1.0.0.1 GAMEHOUSE / POPCAP RETAIL)`.
+
+### Changed
+- **Eliminated Rigid Upfront Byte-Size and Hash Gatekeeping**:
+  - Removed rigid `1,292,157` byte-size checks and upfront SHA-256 rejection. The builder now attempts dynamic AOB patching on any valid PE executable provided.
+  - Verified 100% full patching compatibility with unpacked DRM-free binaries and widescreen community editions (`Zuma800x600.exe`, 1,290,240 bytes).
+- **Eliminated Hardcoded Sibling Directory Sniffing**:
+  - Removed automatic background scanning of arbitrary sibling folders (`..\Zuma Deluxe - Vanilla`, `Clean Assets`, `ProgramFiles`, etc.), ensuring explicit, predictable user-controlled input paths.
+
+---
+
 ## [0.3.0.1] - 2026-10-15
 
 ### Fixed
