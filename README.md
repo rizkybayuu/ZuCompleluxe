@@ -1,170 +1,208 @@
 # ZuCompleluxe (v0.3.0)
 
-> **Version:** 0.3.0 (Multi-Path & Multi-Skull Stability Milestone)  
+> **Version:** 0.3.0  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap)  
-> **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Total Conversion Mod  
+> **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
-**ZuCompleluxe** adalah framework modifikasi biner (*binary modding framework*) dan reverse-engineering tingkat rendah untuk *Zuma Deluxe* (v1.0.0.1). Framework ini dirancang untuk memodernisasi engine asli PopCap Games era 2003 secara non-invasif: menyuntikkan kapabilitas multi-jalur, visual multi-skull, 11 warna bola dinamis, dan animasi WebP tanpa memerlukan dekompilasi ulang ilegal maupun modifikasi file game proprietary lainnya.
+**ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), and lightweight sidecar DLLs.
 
-Framework ini merupakan fondasi engine (**v0.3.0**) yang dikembangkan khusus untuk mewujudkan total conversion mod: **Zuma Compleluxe**.
-
----
-
-## 🧭 Filosofi & Inti Awal Proyek (Core Concept & Philosophy)
-
-Sejak awal pengembangannya, proyek ini dibangun di atas dua prinsip rekayasa balik yang sangat tegas:
-
-### 1. Patch Eksklusif pada `Zuma.exe` (Untouched Vanilla Ecosystem)
-Modifikasi engine game sering kali terjebak dalam pembongkaran menyeluruh atau penggantian file dependensi komersial. ZuCompleluxe mengambil pendekatan bedah ortogonal:
-- **Hanya `Zuma.exe` yang Dipatch**: Seluruh modifikasi kode game dan penambahan fitur dipusatkan 100% ke dalam eksekutable `Zuma.exe` melalui penambahan section PE resmi (`.zdata`, `.zcol`, `.anim`, `.zep`, `.zep2`) dan pemanggilan sidecar DLL baru.
-- **Ekosistem Pendukung Dibiarkan Vanilla**: Komponen komersial retail seperti `zumares.dll` (wrapper DRM GameHouse / decoding entry point) dan `bass.dll` (audio engine Un4seen) dibiarkan 100% murni vanilla, tidak dipatch, tidak dibungkus (*wrapper*), dan tidak didistribusikan ulang. Mod bekerja dengan beradaptasi terhadap ekosistem yang sudah ada.
-
-### 2. Penggantian Nilai Atribut Unik Semantik Alih-Alih Alamat Kaku (AOB Signature Scanning)
-Patcher modifikasi generasi lama umumnya menggunakan alamat virtual memori yang di-*hardcode* (`0x00418B15`, `0x00406B20`, dsb.). Pendekatan alamat kaku ini sangat rapuh: bila ada build berbeda, pergeseran section, atau distribusi game lain (misal Steam vs CD vs GameHouse), patcher langsung rusak atau merusak biner.
-
-ZuCompleluxe mengganti paradigma tersebut dengan **Dynamic AOB (Array of Bytes) & Capstone Structural Scanning**:
-- **Pencocokan Pola Semantik**: Patcher memindai biner `.text` menggunakan tanda tangan instruksi unik (seperti pola alokasi `push 0x12C`, sequence register swap, displacement struct unik `[esi + 0x5C]`, dan opcode pembagi warna), bukan alamat memori statis.
-- **Penggantian Nilai Atribut Unik**: Setelah lokasi unik ditemukan melalui sidik jari semantiknya, patcher hanya mengganti nilai atribut kritis secara presisi:
-  - Nilai alokasi: `push 0x12C` (300 byte) diganti menjadi `push 0x308` (776 byte).
-  - Batas loop konstruktor vektor: `push 3` (`6A 03`) diganti menjadi `push 10` (`6A 0A`).
-  - Pembagi warna katak: divisor `6` diganti menjadi `11`.
-  - Sentinel status XML: default `mNumColors` diubah menjadi `0` untuk membedakan deklarasi warna eksplisit.
-  - Alih alur loop: Relokasi array kurva aktif/staging dari buffer struct tetap ke array pointer heap dinamis.
-- **Penyaluran Konfigurasi Runtime Dinamis (`.zdata`)**: RVA fungsi penting engine (`Curve::Curve`, `CurveDesc`, `std::string::assign`, `Curve::Init`, `op_new`, dsb.) dan kapasitas `max_holes` di-resolve saat build dan disuntikkan ke tabel data `ZEP_EngineConfig` v2 di `.zdata`. Kode C sidecar membaca tabel ini saat runtime tanpa memiliki satupun alamat mesin yang di-hardcode.
+This framework represents the foundational engine layer (**v0.3.0**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 ---
 
-## 🐛 Riwayat Bug Kritis pada v0.2.0 dan Solusinya di v0.3.0
+## Core Architecture & Engineering Philosophy
 
-Pada rilis **v0.2.0**, engine berhasil menjalankan 11 warna bola dan pengujian dasar kurva ekstra. Namun, ketika level multi-kurva kompleks (seperti `spiral` dengan 10 kurva) dimainkan secara penuh di bawah pengawasan ketat *PageHeap* (debugger diagnosis memori), serangkaian bug tersembunyi yang diwarisi dari arsitektur engine PopCap 2003 terungkap dan berhasil dituntaskan pada **v0.3.0**:
+The framework adheres to two primary reverse-engineering principles:
 
-### 1. Crash Use-After-Free / Out-of-Bounds `Ball::mNearestWaypoint` (Access Violation @ `0x00401D46`)
-- **Penyebab (v0.2.0)**: Di dalam engine vanilla, struct `Ball` memiliki array tetap berukuran 3 elemen: `mNearestWaypoint[3]` pada offset `+0x9C`, `+0xA0`, dan `+0xA4` (total alokasi chunk `Ball` adalah `0xA8` / 168 byte). Ketika level memiliki 4 kurva atau lebih, fungsi setter (`0x00401D20`) dan getter (`0x00401D40`) menggunakan indeks kurva `EAX >= 3`, sehingga mengakses memori `+0xA8` ke atas. Operasi ini menimpa heap chunk tetangga (*wild write*), memicu crash di `Gun::Draw` atau `RtlFreeHeap`, dan melempar PageHeap fault instan di `0x00401D46`.
-- **Solusi (v0.3.0)**: Memetakan ulang pemanggilan `Ball::SetWayPoint` dan `Ball::GetWayPoint` di `.text` ke implementasi dinamis di sidecar DLL dengan buffer yang aman.
+### 1. Zuma.exe-Exclusive Binary Patching (Untouched Vanilla Ecosystem)
+Modifications are isolated strictly within `Zuma.exe`:
+- **Exclusive Executable Modifications**: All engine modifications, hook stubs, and feature extensions are concentrated 100% within `Zuma.exe` through native PE section injection (`.zdata`, `.zcol`, `.anim`, `.zep`, `.zep2`) and modular sidecar DLL calls.
+- **Untouched Commercial Dependencies**: Third-party commercial retail dependencies—specifically `zumares.dll` (GameHouse DRM handshake and CRT startup decoder) and `bass.dll` (Un4seen audio engine)—remain 100% untouched vanilla. They are neither wrapped, patched, nor redistributed.
 
-### 2. Crash Latent Overread Koin `TreasurePoint` (`FUN_00413BA0` @ `0x00413D0B` / `0x00413D48`)
-- **Penyebab (v0.2.0)**: Node `TreasurePoint` (titik koin harta) hanya mengalokasikan 28 byte memori (`push 0x1C`), yang hanya menyediakan array jarak untuk 3 kurva (`dist[3]` pada offset `node+0x10..+0x1B`). Namun, loop pemrosesan koin di `FUN_00413BA0` melakukan perulangan sebanyak `mNumCurves` (10 kurva). Pada iterasi kurva ke-5 (`EDI=4`), instruksi membaca `node+0x20` yang langsung menabrak *guard page* PageHeap (`0x2BA2B000`) dan crash Access Violation.
-- **Solusi (v0.3.0)**: Memasang *guard clamp* `min(mNumCurves, 3)` melalui code cave murni RX di section `.zep2` (`STAGE2_TREASURE_CLAMP_A` dan `CLAMP_B`), menjaga agar pembacaan node jarak koin tidak pernah melampaui 3 kurva.
-
-### 3. Heap Corruption Latent Loop `DescReset` (`FUN_00421A10` @ `0x00421BF7` / `0x00421C61`)
-- **Penyebab (v0.2.0)**: Loop reset deskriptor kurva menulis ke `LevelDesc + i * 0x7C` sebanyak `mNumCurves` kali. Struktur `LevelDesc` vanilla hanya dialokasikan sebesar `0x220` byte (hanya muat 3 record kurva @ 0x7C byte). Jika level memiliki kurva $\ge 4$, loop menulis melewati batas heap chunk `LevelDesc`.
-- **Solusi (v0.3.0)**: Memasang clamp semantik `min(mNumCurves, 3)` pada register `ECX` dan `EAX` di `.zep2` (`STAGE2_DESCRESET_CLAMP_A` dan `CLAMP_B`), mencegah penulisan liar ke buffer `LevelDesc`.
-
-### 4. Bug Visual: Tengkorak Path 9 & 10 Hilang dan Persebaran Skull Kacau
-- **Penyebab (v0.2.0)**: Fungsi `ZEP_AddHole` pada sidecar DLL memiliki pengecekan hardcoded `if (num_holes < 3)`. Begitu engine membuat 3 lubang skull, pembuatan lubang baru langsung ditolak dan kurva 4..10 dipaksa memakai `hole 0`. Akibatnya, pada level 10-kurva seperti `spiral` (di mana koordinat akhir Path 9 dan Path 10 berjarak > 89 pixel dari lubang lainnya dan membutuhkan lubang fisik sendiri), tengkorak untuk Path 9 dan 10 **tidak pernah dirender** sama sekali dan persebaran tengkorak menjadi berantakan. Selain itu, pengecekan `h >= 3` di `ZEP_SetHolePercent` memotong animasi mulut terbuka untuk lubang ke-4 dan seterusnya.
-- **Solusi (v0.3.0)**: Menyalurkan field dinamis `max_holes` (10) melalui konfigurasi `ZEP_EngineConfig` v2. Membuka kapasitas `ZEP_AddHole`, `ZEP_SetHolePercent`, dan `ZEP_SetHoleSomething` hingga 10 lubang penuh, menyajikan tengkorak dan animasi mulut membuka untuk seluruh 10 jalur secara akurat.
-
-### 5. Ketergantungan Alamat Hardcoded pada Sidecar
-- **Penyebab (v0.2.0)**: Sidecar DLL masih memuat pemanggilan ke alamat absolut engine (misal `0x00414290`, `0x00406B20`, `0x004D1915`).
-- **Solusi (v0.3.0)**: Dirombak total menjadi arsitektur konfigurasi dinamis. Patcher menulis seluruh RVA hasil resolve ke `.zdata` (+0x400), dan DLL mengonsumsinya secara dinamis saat proses attaching (`DllMain`).
+### 2. Semantic Unique Attributes over Rigid Hardcoded Addresses (AOB Signature Scanning)
+Legacy patches rely on brittle hardcoded virtual addresses (`0x00418B15`, `0x00406B20`, etc.) that break across binary re-alignments and distributor releases. ZuCompleluxe replaces static address patching with **Dynamic AOB (Array of Bytes) & Capstone Structural Scanning**:
+- **Semantic Instruction Fingerprinting**: The patcher scans raw `.text` opcodes using semantic instruction fingerprints (allocation calls with `push 0x12C`, register swap sequences, unique struct displacements such as `[esi + 0x5C]`, and opcode color divisors) rather than static addresses.
+- **In-Place Unique Attribute Modification**: Once matched structurally, the patcher modifies targeted attribute constants in-place:
+  - Allocation capacity: `push 0x12C` (300 B) → `push 0x308` (776 B)
+  - Vector constructor bounds: `push 3` (`6A 03`) → `push 10` (`6A 0A`)
+  - Frog ball color divisor: `6` → `11`
+  - Sentinel descriptor status: default `mNumColors` set to `0` to discriminate explicit XML overrides from unassigned slots.
+  - Loop redirection: Active and staging curve pointer arrays repointed to dynamic heap arrays.
+- **Dynamic Runtime Config Injection (`.zdata`)**: Engine function RVAs (`Curve::Curve`, `CurveDesc`, `std::string::assign`, `Curve::Init`, `op_new`, etc.) and buffer limits (`max_holes`) are resolved at build time and injected into `ZEP_EngineConfig` v2 in section `.zdata` (+0x400). Sidecar C code consumes this table dynamically with zero hardcoded machine addresses.
 
 ---
 
-## 🌟 Fitur Utama & Pencapaian Arsitektur v0.3.0
+## Resolved Critical Bugs (from v0.2.0 to v0.3.0)
 
-1. **Arsitektur Multi-Curve Penuh (Hingga 10 Jalur Simultan)**:
-   - Dukungan penuh `curve4` hingga `curve10` di `levels.xml`.
-   - 19 loop kritis engine (pergerakan bola, tubrukan, rendering, swap kurva) dialihkan ke array pointer heap dinamis.
-   - Bersertifikasi bersih di bawah Windows PageHeap (`gflags /p /enable Zuma.exe /full`).
-2. **Sub-Sistem Multi-Skull Dinamis (10 Lubang Fisik & Animasi Mulut)**:
-   - Alokasi buffer `HoleMgr` `0x308` byte menampung 10 objek `Hole` fisik secara native.
-   - Rendering presisi untuk semua endpoint jalur terpisah (> 89 px) dan penggabungan animasi mulut cerdas (`max` percentage) untuk jalur yang berbagi lubang.
-3. **Penyaluran Konfigurasi Runtime Dinamis (`ZEP_EngineConfig` v2)**:
-   - Header konfigurasi 52-byte di section `.zdata` yang menyalurkan seluruh RVA engine dan kapasitas `max_holes=10`.
-   - Dilengkapi *fail-safe fallback*: bila konfigurasi tidak valid, DLL otomatis kembali ke mode vanilla yang aman tanpa crash.
-4. **Dynamic AOB & Capstone Structural Signature Scanning (`site_resolver.py`)**:
-   - 59 situs engine (38 Stage 1, 15 Stage 2, 4 Config symbols, 1 reference count, 1 count function) ditemukan otomatis via signature AOB dan inspeksi operan Capstone x86.
-5. **Acceptance Test Suite 5-Gate (`test_aob_scan.py`)**:
-   - Memvalidasi integritas biner secara ketat: hash kriptografis SHA-256, asersi nominal VA 1:1, uji penolakan biner rusak, dan audit diff byte-per-byte yang membuktikan **263 byte modified di `.text` dan tepat 0 byte tak bertuan (0 unowned diffs)**.
-6. **Sistem 11 Warna Bola Penuh (`zumaextracolor.dll`)**:
-   - Progresi dinamis Adventure (skala 4 s.d. 11 warna) dan Gauntlet (Rabbit s.d. Sun God).
-   - Trampoline murni RX pada section `.zcol` tanpa flag RWX.
-7. **Animasi WebP Backgrounds & Sprites (`zumawebp.dll`)**:
-   - Streaming animasi multi-frame `bg.webp` dan sprite resolusi tinggi tanpa membongkar `.pak`.
-8. **Distribusi Bersih 4-File Mod**:
-   - Hanya menghasilkan: `Zuma.exe`, `zumaextrapath.dll`, `zumaextracolor.dll`, dan `zumawebp.dll`.
+During multi-curve stress testing under Windows *PageHeap* on complex 10-path layouts (`spiral`), several latent architectural limits in PopCap's 2003 engine were diagnosed and resolved in **v0.3.0**:
+
+### 1. `Ball::mNearestWaypoint` UAF / Out-of-Bounds Crash (Access Violation @ `0x00401D46`)
+- **Root Cause (v0.2.0)**: In the vanilla binary, each `Ball` struct allocates an array for only 3 curve waypoints (`mNearestWaypoint[3]` at offsets `+0x9C..+0xA4`, chunk size `0xA8`). When processing curve index $\ge 4$ (`EAX >= 3`), the waypoint setter (`0x00401D20`) and getter (`0x00401D40`) read and wrote past the end of the chunk (`+0xA8`), triggering wild writes into neighbor heap chunks (`Gun::Draw`, `RtlFreeHeap`) and causing an immediate PageHeap fault.
+- **Resolution (v0.3.0)**: Repointed all waypoint setter and getter call sites to safe, dynamically managed sidecar implementations.
+
+### 2. Latent `TreasurePoint` Coin Distance Loop Crash (`FUN_00413BA0` @ `0x00413D0B` / `0x00413D48`)
+- **Root Cause (v0.2.0)**: XML `TreasurePoint` nodes are allocated as 28-byte list nodes (`push 0x1C`), storing distances for only 3 curves (`dist[3]` at `node+0x10..+0x1B`). The coin processing loop in `FUN_00413BA0` iterated up to `mNumCurves` (10 curves). On iteration 5 (`EDI=4`), reading `node+0x20` struck the PageHeap guard page (`0x2BA2B000`), crashing with an Access Violation.
+- **Resolution (v0.3.0)**: Installed semantic clamp caves (`min(mNumCurves, 3)`) in `.zep2` (`STAGE2_TREASURE_CLAMP_A` & `CLAMP_B`), safely bounding distance reads.
+
+### 3. Latent `DescReset` Heap Overwrite Loop (`FUN_00421A10` @ `0x00421BF7` / `0x00421C61`)
+- **Root Cause (v0.2.0)**: The curve descriptor reset loop wrote `LevelDesc + i * 0x7C` up to `mNumCurves` times. Vanilla `LevelDesc` is allocated as `0x220` bytes (holding only 3 records @ 0x7C bytes). For curves $\ge 4$, iterations wrote beyond chunk bounds.
+- **Resolution (v0.3.0)**: Installed semantic clamp caves (`min(mNumCurves, 3)`) on registers `ECX` and `EAX` in `.zep2` (`STAGE2_DESCRESET_CLAMP_A` & `CLAMP_B`).
+
+### 4. Missing Skulls on Path 9 & 10 (`spiral`) and Chaotic Skull Distribution
+- **Root Cause (v0.2.0)**: A hardcoded guard `if (num_holes < 3)` inside sidecar DLL blocked hole creation once 3 holes were instantiated, forcing curves 4..10 onto `hole 0`. On 10-curve levels like `spiral` where path endpoints are > 89 px apart and require distinct physical holes, skulls for Path 9 and Path 10 were never instantiated, leaving them invisible and scrambling skull distribution. Furthermore, `h >= 3` in `ZEP_SetHolePercent` blocked mouth opening animations for holes $\ge 3$.
+- **Resolution (v0.3.0)**: Expanded physical hole capacity via dynamic `max_holes=10` in `ZEP_EngineConfig` v2. Unlocked `ZEP_AddHole`, `ZEP_SetHolePercent`, and `ZEP_SetHoleSomething` to support up to 10 distinct physical skull endpoints with full mouth animations.
+
+### 5. Elimination of Hardcoded Engine Addresses in Sidecars
+- **Root Cause (v0.2.0)**: The sidecar DLL previously contained static address literals (e.g., `0x00414290`, `0x00406B20`).
+- **Resolution (v0.3.0)**: Migrated to dynamic runtime symbol discovery via section `.zdata` (+0x400) populated during the build pipeline.
 
 ---
 
-## 📁 Struktur Repositori
+## Key Features
+
+- **Multi-Curve Architecture (Up to 10 Paths)**: Bypasses the native 3-curve limitation (`curve`, `curve2`, `curve3`), providing scalable runtime support for up to 10 concurrent active ball curves (`curve4` through `curve10`) per level.
+- **Dynamic Multi-Skull Subsystem (10 Holes)**: Native physical hole allocation for up to 10 skulls with automatic multi-curve mouth-opening interpolation (`max` percentage across feeding curves).
+- **Dynamic AOB & Capstone Structural Resolver (`site_resolver.py`)**: Resolves all 59 engine sites dynamically from baseline retail PE data without brittle hardcoded offsets.
+- **5-Gate Strict Acceptance Test Suite (`test_aob_scan.py`)**: Automated cryptographic validation, nominal VA assertions, negative tampering rejection, and bidirectional byte-diff audit proving **exactly 263 modified bytes in `.text` with 0 unowned diffs**.
+- **Pure RX `.zcol` Trampoline & Clean PE Compliance**: Zero code caves in `.text` padding, zero writable-executable (W+X) sections, `.rdata` strictly read-only (`0x40000040`), and authentic PopCap DRM entry point `0x00589000`.
+- **Dedicated 11-Color Sidecar (`zumaextracolor.dll`)**: Dynamic ball color progression across Adventure and Gauntlet modes, sentinel descriptor patching, and PopCap resource manager tree walker.
+- **Animated WebP Backgrounds & Sprites (`zumawebp.dll`)**: Integrated WebP demuxing and decoding enabling animated backgrounds (`bg.webp`) and multi-layer sprites without modifying original PAK archives.
+- **Clean 4-File Mod Distribution**: Generates strictly the modified and custom files needed (`Zuma.exe`, `zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`). Untouched commercial files (`zumares.dll` and `bass.dll`) remain in your existing game folder.
+
+---
+
+## Repository Structure
 
 ```
 ZuCompleluxe/
-├── .builder/                     # Patcher PE byte-level dan generator code cave
+├── .builder/                     # Byte-level PE patchers and code cave generators
 │   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver (59 sites)
-│   ├── patch_imports.py          # Injektor IAT & konfigurasi ZEP_EngineConfig v2 ke .zdata
-│   ├── patch_extracolor.py       # Patcher 11 warna bola (.zcol RX trampoline & palet)
-│   ├── patch_anim_hook.py        # Hook runtime render animasi WebP (.anim cave)
-│   ├── patch_extrapath.py        # Stage 1: Ekspansi heap array kurva Board (.zep cave)
-│   ├── patch_extrapath_stage2.py # Stage 2: Hook runtime kurva 4..10 & loop clamps (.zep2 cave)
-│   ├── test_aob_scan.py          # Test suite 5-gate acceptance test & byte diff audit
-│   ├── pe_util.py                # Parser PE murni Python dan manipulator section
-│   └── verify_pe.py              # Auditor keamanan section PE dan integritas impor
-├── docs/                         # Catatan audit reverse-engineering dan layout memori
-├── src/                          # Kode sumber C untuk sidecar DLL
-│   ├── zumaextrapath.dll.c       # Implementasi sidecar kurva dinamis & proksi HoleMgr
-│   ├── zumaextracolor.dll.c      # Implementasi sidecar 11-warna bola & tree walker
-│   ├── zumawebp.dll.c            # Renderer WebP terintegrasi PopCap
-│   └── zumawebp_player.c / .h    # Demuxer libwebp dan pewaktu frame
-├── base/                         # Folder biner retail Zuma.exe asli (diabaikan git)
-├── binary/                       # Folder output biner mod terkompilasi (diabaikan git)
-├── build.bat                     # Script 1-Click Master Builder terpadu
-├── LICENSE.md                    # Lisensi MIT & catatan legal
-├── CHANGELOG.md                  # Riwayat versi dan perubahan
-└── README.md                     # Dokumentasi utama proyek
+│   ├── patch_imports.py          # Static IAT & ZEP_EngineConfig v2 injector into .zdata
+│   ├── patch_extracolor.py       # 11-color mod (.zcol RX trampoline, sentinel, and palettes)
+│   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage)
+│   ├── patch_extrapath.py        # Stage 1: Board curve heap array expansion (.zep cave)
+│   ├── patch_extrapath_stage2.py # Stage 2: Runtime curve 4..10 hooks & loop clamps (.zep2 cave)
+│   ├── test_aob_scan.py          # 5-gate acceptance test suite & bidirectional diff audit
+│   ├── pe_util.py                # Pure-Python PE parser and section manipulator
+│   └── verify_pe.py              # Automated PE security and integrity audit
+├── docs/                         # Reverse engineering audits, memory maps, and struct notes
+│   ├── map_audit.md
+│   ├── map_curve.md
+│   ├── map_curvecreate.md
+│   ├── map_leveldesc.md
+│   ├── map_limits.md
+│   ├── map_loader.md
+│   ├── map_loops.md
+│   └── toolchain_and_dll.md
+├── src/                          # C source files, sidecars, and headers
+│   ├── zumaextrapath.dll.c       # Dynamic curve and HoleMgr sidecar implementation
+│   ├── zumaextracolor.dll.c      # 11-ball color sidecar (palette lookup, tree walk, color progression)
+│   ├── zumawebp.dll.c            # Animated WebP renderer and sprite manager
+│   └── zumawebp_player.c / .h    # libwebp demuxer and frame timer
+├── base/                         # Local vanilla game executable (git-ignored)
+│   └── Zuma.exe                  # Vanilla Zuma Deluxe 1.0.0.1 retail executable
+├── binary/                       # Output build directory for mod files (git-ignored)
+│   ├── Zuma.exe                  # Patched game executable
+│   ├── zumawebp.dll              # Animated WebP sidecar
+│   ├── zumaextrapath.dll         # Multi-curve sidecar
+│   └── zumaextracolor.dll        # 11-color sidecar
+├── build.bat                     # 1-Click master builder and asset verifier
+├── .gitignore                    # Git exclusion rules
+├── LICENSE.md                    # Legal notices and MIT license
+├── CHANGELOG.md                  # Version release history
+└── README.md                     # Project documentation
 ```
 
 ---
 
-## 🛠️ Panduan Build 1-Klik (`build.bat`)
+## Build Instructions
 
-### Prasyarat
-1. **Sistem Operasi**: Windows 7 / 8 / 10 / 11 (32-bit atau 64-bit).
-2. **Eksekutable Game Asli**: Salinan legal retail *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap):
-   - Ukuran: `1,292,157` bytes
+### Prerequisites
+1. **Windows OS** (Windows 7 / 8 / 10 / 11).
+2. **Vanilla Game Executable**: Authentic retail copy of *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap retail release):
+   - Size: `1,292,157` bytes
    - MD5: `54228cda040897265f6dc9e9f9cf2b29`
    - SHA-256: `ec3aaf01a887b8f6093aef7ff7c20d8612f86ebecaabbc35ac18b0d1977eb00d`
-3. **Toolchain Kompilator C & Python (Otomatis)**:
-   - Didukung: MinGW-w64 (GCC), MSVC, Zig (`zig cc`), atau Clang. Jika belum terpasang, script otomatis mengunduh toolchain portabel.
-   - Python 3.8+ dengan library standar (`struct`, `hashlib`, `os`, `sys`, `pefile`, `capstone`).
+3. **Compiler & Python Toolchain (Automated)**:
+   - **C Compiler**: MinGW-w64 (GCC), MSVC, Zig (`zig cc`), or Clang. If missing, `build.bat` automatically bootstraps a portable toolchain.
+   - **Python 3.8+**: Built with standard library (`struct`, `hashlib`, `os`, `sys`, `pefile`, `capstone`).
 
-### Eksekusi Build
-Letakkan `Zuma.exe` retail asli ke dalam folder `base/Zuma.exe`, lalu jalankan:
+### 1-Click Build (`build.bat`)
+Place your original vanilla `Zuma.exe` into `base/Zuma.exe`, then run:
 
 ```cmd
 build.bat
 ```
-*(Gunakan `build.bat -y` untuk mode non-interaktif/otomatis)*.
+*(Or run non-interactively with `build.bat -y`)*.
 
-Setelah proses build selesai, salin 4 file dari folder `binary\` (`Zuma.exe`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumawebp.dll`) ke folder instalasi game Zuma Deluxe Anda.
+The build script will:
+1. Verify base game asset integrity (`base\Zuma.exe`).
+2. Detect 32-bit C compiler and Python runtime adaptively.
+3. Compile all 3 sidecar DLLs (`zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`).
+4. Apply PE section injections (`.zdata`, `.zcol`, `.anim`, `.zep`, `.zep2`) to `binary\Zuma.exe`.
+5. Run PE architecture verification and integrity checks.
+6. Deploy ready-to-play mod files into `binary\`. Copy these 4 files into your Zuma Deluxe game installation folder to play!
 
 ---
 
-## 📐 Detail Teknis Arsitektur Memori
+## Configuration Example (`levels.xml`)
 
-### Layout `HoleMgr` (`0x308` bytes, Alokasi Dinamis)
+To define 4 or more curves in a level, add extra curve attributes to the `<Graphics>` tag:
+
+```xml
+<Graphics id="spiral" 
+          curve="spiral-1" 
+          curve2="spiral-2" 
+          curve3="spiral-3" 
+          curve4="spiral-4" 
+          curve5="spiral-5" 
+          curve6="spiral-6" 
+          curve7="spiral-7" 
+          curve8="spiral-8" 
+          curve9="spiral-9" 
+          curve10="spiral-10" 
+          image="bg" 
+          dispname="Spiral of Doom" 
+          gx="327" 
+          gy="233">
+```
+
+Curves from index 4 to 10 (`curve4` through `curve10`) are automatically detected and bound by `zumaextrapath.dll`. Paths with distinct endpoints (> 89 px apart) provision separate skull holes with independent animations, while intersecting paths share endpoints cleanly.
+
+### Smart WebP Asset Resolution & Format Priority (v0.1.1)
+
+Image paths in `levels.xml` do not require explicit `.webp` file extensions:
+- Setting `image="bg"` will automatically resolve to `bg.webp` (or `<folder>/bg.webp`).
+- Explicit extensions such as `image="bg.webp"` remain supported for backward compatibility.
+- **Priority Hierarchy**: If multiple formats exist in the directory (e.g., `bg.webp`, `bg.png`, `bg.jpg`, `bg.bmp`, `bg.img`), the engine prioritizes `.webp` as `#1`. If no `.webp` is found, it cleanly falls back to Zuma's vanilla asset loader (`.jpg`, `.png`, `.gif`).
+
+---
+
+## Technical Details: Memory Layouts
+
+### Extended `HoleMgr` Layout (`0x308` bytes, Dynamic Allocation)
 ```
 +0x000: vtable pointer (0x004FE734)
-+0x074: int mNumHoles               (Jumlah hole aktif)
-+0x078: int mCurveToHole[3]         (Pemetaan kurva vanilla 0..2)
-+0x084: Hole mHoles[10]             (10 slot objek Hole @ 0x38 bytes, rentang +0x084 s.d. +0x2B4)
++0x074: int mNumHoles               (Active hole count)
++0x078: int mCurveToHole[3]         (Vanilla curves 0..2 mapping)
++0x084: Hole mHoles[10]             (10 inline Hole objects @ 0x38 bytes, spanning +0x084..+0x2B4)
         ├─ +0x00: id / flags
         ├─ +0x0C: float x
         ├─ +0x10: float y
-        ├─ +0x14: int mFrame        (Frame animasi tengkorak, dibaca DrawSingleHole)
-        ├─ +0x18: int mTimer        (0 pembaca di engine)
-        ├─ +0x1C: float mRotation   (Rotasi derajat tengkorak)
-        ├─ +0x20: float mPercent[3] (Persentase pendekatan kurva vanilla)
-        └─ +0x2C: int mSomething[3] (Buffer pembantu nilai)
-+0x2B4..+0x308: Buffer padding aman (84 byte headroom)
+        ├─ +0x14: int mFrame        (Skull animation frame, read by DrawSingleHole)
+        ├─ +0x18: int mTimer        (0 readers in engine)
+        ├─ +0x1C: float mRotation   (Skull rotation angle)
+        ├─ +0x20: float mPercent[3] (Vanilla curve approach percentage)
+        └─ +0x2C: int mSomething[3] (Auxiliary value buffer)
++0x2B4..+0x308: Safe buffer headroom (84 bytes safe padding)
 ```
 
 ### Layout `ZEP_EngineConfig` v2 (`.zdata` @ `+0x400`, 52 bytes)
 ```
-[Offset] Tipe      Field                  Deskripsi
+[Offset] Type      Field                  Description
 +0x00    uint32_t  magic                  0x4350455A ("ZEPC")
-+0x04    uint32_t  version                2 (Struktur v2)
++0x04    uint32_t  version                2 (Structure v2)
 +0x08    uint32_t  struct_size            52 (0x34 bytes)
 +0x0C    uint32_t  rva_curve_ctor         RVA Curve::Curve (0x00414290)
 +0x10    uint32_t  rva_curvedesc_ctor     RVA CurveDesc::CurveDesc (0x00406B20)
@@ -174,15 +212,15 @@ Setelah proses build selesai, salin 4 file dari folder `binary\` (`Zuma.exe`, `z
 +0x20    uint32_t  rva_add_hole           RVA HoleMgr::AddHole (0x00402860)
 +0x24    uint32_t  rva_set_percent        RVA HoleMgr::SetHolePercent (0x00402790)
 +0x28    uint32_t  rva_set_something      RVA HoleMgr::SetHoleSomething (0x00402810)
-+0x2C    uint32_t  sizeof_curve           Ukuran struct Curve (0x84 bytes)
-+0x30    uint32_t  max_holes              Kapasitas maksimum HoleMgr (10)
++0x2C    uint32_t  sizeof_curve           Size of struct Curve (0x84 bytes)
++0x30    uint32_t  max_holes              Maximum HoleMgr capacity (10)
 ```
 
 ---
 
-## 📜 Lisensi & Ketentuan Hukum (License & Disclaimer)
+## License & Legal Disclaimer
 
-- **Merek Dagang & Hak Cipta**: *Zuma* dan *Zuma Deluxe* adalah merek dagang dan hak cipta terdaftar milik **PopCap Games, Inc.** / **Electronic Arts Inc.**. Biner retail dasar yang dianalisis berasal dari distribusi **GameHouse, Inc.**.
-- **Tujuan Edukasi & Interoperabilitas**: Proyek ini merupakan riset rekayasa balik perangkat lunak independen untuk pelestarian digital dan peningkatan interoperabilitas sistem modern di bawah pengecualian hukum yang berlaku (17 U.S.C. § 1201(f)).
-- **Tanpa Distribusi Aset Proprietary**: Repositori ini tidak memuat dan tidak mendistribusikan arsip game berhak cipta (`.pak`, audio, tekstur, atau eksekutable asli). Pengguna wajib memiliki salinan legal retail *Zuma Deluxe* untuk menerapkan modifikasi ini.
-- **Lisensi Kode**: Seluruh kode sumber baru, skrip `.builder/`, dan sidecar DLL dilisensikan di bawah [MIT License](LICENSE.md).
+- **Trademarks & Copyrights**: *Zuma* and *Zuma Deluxe* are registered trademarks and copyrights of **PopCap Games, Inc.** (a subsidiary of **Electronic Arts Inc.**). The retail edition analyzed in this project originates from the **GameHouse, Inc.** distribution channel.
+- **Non-Commercial Research**: This repository is an independent reverse engineering and software preservation project conducted strictly for educational and interoperability purposes under statutory exemptions (e.g., 17 U.S.C. § 1201(f)). It is not affiliated with or endorsed by PopCap Games, Electronic Arts, or GameHouse.
+- **No Assets Distributed**: This repository does not distribute any proprietary game assets (such as `.pak` archives, audio tracks, or retail executables). Users must legally own an authentic retail copy of *Zuma Deluxe* (v1.0.0.1) to apply the patches.
+- **Source License**: All original code, scripts in `.builder/`, and sidecar libraries in this repository are licensed under the [MIT License](LICENSE.md).
