@@ -42,6 +42,10 @@ BALL_SET_PATCH  = bytes.fromhex("558BEC8B550883FA03730A8B450C8984919C0000005DC20
 BALL_GET_EXPECT = bytes.fromhex("558BEC8B45088B84819C0000005DC20400909090909090909090909090909090")
 BALL_GET_PATCH  = bytes.fromhex("558BEC8B450883F803730B8B84819C0000005DC2040031C05DC2040090909090")
 
+OVERLAY_DRAW_EXPECT = bytes.fromhex("558BEC8B450C")
+HOLE_BG_END_EXPECT  = bytes.fromhex("8B477433DB")
+HOLE_LOOP_PREFIX    = bytes.fromhex("53568BCFE8")
+
 HOLE_MIN_CURVE = 3
 
 ZEP2_CHARS = 0x60000020  # IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ
@@ -63,22 +67,26 @@ def patch_extrapath_stage2(src, dst):
         sys.exit(f"[ABORT] Base vanilla executable not found at: {base_exe}")
     sites = resolve_all_sites(base_exe, enforce_hash=False)
 
-    count_fn    = sites['COUNT_FN']
-    swap_va     = sites['STAGE2_SWAP_COUNT']
-    bind_va     = sites['STAGE2_BIND_VA']
-    desc_site1  = sites['STAGE2_DESC_SITE1']
-    desc_site2  = sites['STAGE2_DESC_SITE2']
-    desc_site3  = sites['STAGE2_DESC_SITE3']
-    clamp_site  = sites['STAGE2_CLAMP_SITE']
-    t_clamp_a   = sites['STAGE2_TREASURE_CLAMP_A']
-    t_clamp_b   = sites['STAGE2_TREASURE_CLAMP_B']
-    d_clamp_a   = sites['STAGE2_DESCRESET_CLAMP_A']
-    d_clamp_b   = sites['STAGE2_DESCRESET_CLAMP_B']
-    hole_hook1  = sites['STAGE2_HOLE_HOOK1']
-    hole_hook2  = sites['STAGE2_HOLE_HOOK2']
-    hole_hook3  = sites['STAGE2_HOLE_HOOK3']
-    ball_set_va = sites['STAGE2_BALL_SET_WAYPOINT']
-    ball_get_va = sites['STAGE2_BALL_GET_WAYPOINT']
+    count_fn        = sites['COUNT_FN']
+    swap_va         = sites['STAGE2_SWAP_COUNT']
+    bind_va         = sites['STAGE2_BIND_VA']
+    desc_site1      = sites['STAGE2_DESC_SITE1']
+    desc_site2      = sites['STAGE2_DESC_SITE2']
+    desc_site3      = sites['STAGE2_DESC_SITE3']
+    clamp_site      = sites['STAGE2_CLAMP_SITE']
+    t_clamp_a       = sites['STAGE2_TREASURE_CLAMP_A']
+    t_clamp_b       = sites['STAGE2_TREASURE_CLAMP_B']
+    d_clamp_a       = sites['STAGE2_DESCRESET_CLAMP_A']
+    d_clamp_b       = sites['STAGE2_DESCRESET_CLAMP_B']
+    hole_hook1      = sites['STAGE2_HOLE_HOOK1']
+    hole_hook2      = sites['STAGE2_HOLE_HOOK2']
+    hole_hook3      = sites['STAGE2_HOLE_HOOK3']
+    ball_set_va     = sites['STAGE2_BALL_SET_WAYPOINT']
+    ball_get_va     = sites['STAGE2_BALL_GET_WAYPOINT']
+    overlay_draw_va = sites['STAGE2_OVERLAY_DRAW']
+    hole_bg_end_va  = sites['STAGE2_HOLE_BG_END']
+    hole_loop_va    = sites['STAGE2_HOLE_DRAW_LOOP']
+    static_board_va = sites['STAGE2_STATIC_BOARD_DRAW']
 
     hole_funcs = {hole_hook1: 0x08, hole_hook2: 0x08, hole_hook3: 0x10}
     hole_prologues = {
@@ -94,13 +102,15 @@ def patch_extrapath_stage2(src, dst):
     va_ptr_setsomething = pe.find_iat('zumaextrapath.dll', 'ZEP_SetHoleSomething')
     va_ptr_extracount = pe.find_iat('zumaextrapath.dll', 'ZEP_ExtraCount')
     va_ptr_getdesc = pe.find_iat('zumaextrapath.dll', 'ZEP_GetCurveDesc')
+    va_ptr_checkholeprio = pe.find_iat('zumaextrapath.dll', 'ZEP_CheckHolePriority')
 
     for name, ptr in [('ZEP_BindExtras', va_ptr_bind),
                       ('ZEP_AddHole', va_ptr_addhole),
                       ('ZEP_SetHolePercent', va_ptr_setpct),
                       ('ZEP_SetHoleSomething', va_ptr_setsomething),
                       ('ZEP_ExtraCount', va_ptr_extracount),
-                      ('ZEP_GetCurveDesc', va_ptr_getdesc)]:
+                      ('ZEP_GetCurveDesc', va_ptr_getdesc),
+                      ('ZEP_CheckHolePriority', va_ptr_checkholeprio)]:
         if not ptr:
             sys.exit(f"[ABORT] IAT slot {name} from zumaextrapath.dll not found. Run patch_imports.py first!")
 
@@ -118,7 +128,7 @@ def patch_extrapath_stage2(src, dst):
             sys.exit(f"[ABORT] Prologue byte verification failed for 0x{va:08X}! Expected SHA-256 {expected_hash}, got {calc_hash}.")
         return stolen, n
 
-    # 3. Validate sites against intermediate binary
+    # 3. Validate sites against intermediate binary and extract dynamic branch targets
     bad = []
     def check(va, expect, what):
         off = pe.va_to_offset(va)
@@ -139,9 +149,30 @@ def patch_extrapath_stage2(src, dst):
     check(t_clamp_b, CLAMP_EAX_EXPECT, "Treasure loop clamp site B (FUN_00413ba0)")
     check(d_clamp_a, CLAMP_EXPECT, "DescReset loop clamp site A (FUN_00421a10)")
     check(d_clamp_b, CLAMP_EAX_EXPECT, "DescReset loop clamp site B (FUN_00421a10)")
+    check(overlay_draw_va, OVERLAY_DRAW_EXPECT, "Overlay draw prologue (FUN_00405af0)")
+    check(hole_bg_end_va, HOLE_BG_END_EXPECT, "HoleMgr background end (FUN_00407250)")
+    check(hole_loop_va, HOLE_LOOP_PREFIX, "HoleMgr draw loop head (FUN_00407250)")
+    check(static_board_va, b"\xE9", "Static board draw jump (FUN_00407300)")
 
     if bad:
         sys.exit("[ABORT] Byte mismatch, nothing written:\n" + "\n".join(bad))
+
+    # Extract dynamic relative targets from FUN_00407250 and FUN_00407300
+    off_bg = pe.va_to_offset(hole_bg_end_va)
+    jle_epilogue_disp = struct.unpack('b', bytes(pe.data[off_bg + 8 : off_bg + 9]))[0]
+    epilogue_va = (hole_bg_end_va + 9) + jle_epilogue_disp
+
+    off_loop = pe.va_to_offset(hole_loop_va)
+    hole_loop_expect = bytes(pe.data[off_loop : off_loop + 9])
+    call_hole_disp = struct.unpack('<i', hole_loop_expect[5:9])[0]
+    draw_single_hole_va = (hole_loop_va + 9) + call_hole_disp
+    jle_skip_disp = struct.unpack('b', bytes(pe.data[off_loop + 16 : off_loop + 17]))[0]
+    skip_hole_va = (hole_loop_va + 17) + jle_skip_disp
+
+    off_static = pe.va_to_offset(static_board_va)
+    static_board_expect = bytes(pe.data[off_static : off_static + 5])
+    jmp_bg_disp = struct.unpack('<i', static_board_expect[1:5])[0]
+    draw_bg_va = (static_board_va + 5) + jmp_bg_disp
 
     hole_steal = {va: steal(va) for va in hole_funcs}
     print("[OK] All Stage 2 sites validated successfully.")
@@ -269,15 +300,44 @@ def patch_extrapath_stage2(src, dst):
     a.raw(b"\xC3")                          # ret
     emit(a)
 
-    # Cave G, H, I: HoleMgr dispatches
-    hole_dispatch = {
-        hole_hook3: (0x10, va_ptr_addhole),
-        hole_hook1: (0x08, va_ptr_setpct),
-        hole_hook2: (0x08, va_ptr_setsomething)
-    }
-
+    # Cave G: HoleMgr::AddHole dispatch (hole_hook3) - intercepts all curves 0..9 and packs last waypoint priority
     va_hole = {}
-    for va, (nargs, slot_ptr) in hole_dispatch.items():
+    stolen3, n3 = hole_steal[hole_hook3]
+    a = Asm(); va_hole[hole_hook3] = (a.start, n3)
+    # btr dword ptr [esp+4], 31 (test & clear recursion bit from ZEP_AddHole -> g_fn_addhole)
+    a.raw(b"\x0F\xBA\x74\x24\x04\x1F")
+    jc_orig3 = len(a.b); a.raw(b"\x72\x00") # jc original
+    # cmp dword ptr [va_ptr_addhole], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_addhole) + b"\x00")
+    je_orig3 = len(a.b); a.raw(b"\x74\x00") # je original
+    # Validate esi (Curve*) and [esi + 0x18] == ecx (HoleMgr*), then read last waypoint priority
+    a.raw(b"\x85\xF6")                      # test esi, esi
+    jz_disp3_1 = len(a.b); a.raw(b"\x74\x00")
+    a.raw(b"\x39\x4E\x18")                  # cmp dword ptr [esi + 0x18], ecx
+    jne_disp3_2 = len(a.b); a.raw(b"\x75\x00")
+    a.raw(b"\x8B\x46\x0C")                  # mov eax, dword ptr [esi + 0x0c] (WayPointMgr*)
+    a.raw(b"\x85\xC0")                      # test eax, eax
+    jz_disp3_3 = len(a.b); a.raw(b"\x74\x00")
+    a.raw(b"\x8B\x50\x0C")                  # mov edx, dword ptr [eax + 0x0c] (wpm->end)
+    a.raw(b"\x3B\x50\x08")                  # cmp edx, dword ptr [eax + 0x08] (wpm->begin)
+    jbe_disp3_4 = len(a.b); a.raw(b"\x76\x00")
+    a.raw(b"\x0F\xB6\x52\xFD")              # movzx edx, byte ptr [edx - 3] (last_waypoint.priority)
+    a.raw(b"\xC1\xE2\x08")                  # shl edx, 8
+    a.raw(b"\x09\x54\x24\x04")              # or dword ptr [esp + 4], edx
+    # dispatch:
+    for br_idx in (jz_disp3_1, jne_disp3_2, jz_disp3_3, jbe_disp3_4):
+        a.b[br_idx + 1] = len(a.b) - (br_idx + 2)
+    a.raw(b"\xFF\x25" + struct.pack("<I", va_ptr_addhole))
+    # original:
+    a.b[jc_orig3 + 1] = len(a.b) - (jc_orig3 + 2)
+    a.b[je_orig3 + 1] = len(a.b) - (je_orig3 + 2)
+    a.raw(stolen3)
+    a.jmp(hole_hook3 + n3)
+    emit(a)
+
+    # Cave H, I: HoleMgr SetHolePercent / SetHoleSomething dispatches (curves >= 3)
+    for va, (nargs, slot_ptr) in [(hole_hook1, (0x08, va_ptr_setpct)),
+                                  (hole_hook2, (0x08, va_ptr_setsomething))]:
         stolen, n = hole_steal[va]
         a = Asm(); va_hole[va] = (a.start, n)
         # cmp dword ptr [esp+4], 3
@@ -296,6 +356,68 @@ def patch_extrapath_stage2(src, dst):
         a.raw(stolen)
         a.jmp(va + n)
         emit(a)
+
+    # Cave J1: va_orig_5af0 (Trampoline for original FUN_00405af0 overlay drawing)
+    a = Asm(); va_orig_5af0 = a.start
+    a.raw(OVERLAY_DRAW_EXPECT)              # push ebp ; mov ebp, esp ; mov eax, [ebp + 0x0c]
+    a.jmp(overlay_draw_va + 6)
+    emit(a)
+
+    # Cave J2: va_run_hole_loop (Helper __thiscall(HoleMgr *this, Graphics *g) entering FUN_00407250 hole loop)
+    a = Asm(); va_run_hole_loop = a.start
+    a.raw(b"\x55\x8B\xEC\x83\xEC\x10\x53\x56\x8B\x75\x08\x57\x8B\xF9") # frame setup + edi=this, esi=g
+    a.raw(HOLE_BG_END_EXPECT)               # mov eax, [edi + 0x74] ; xor ebx, ebx
+    a.jmp(hole_bg_end_va + 5)               # jmp 0x00407281 (test eax, eax ; jle epilogue_va)
+    emit(a)
+
+    # Cave J3: va_draw_prio_layer (Hooked from STAGE2_OVERLAY_DRAW @ FUN_00405af0)
+    # Draws Overlays[priority] first, then draws Skulls[priority] (with mBrilliance glow) on top!
+    a = Asm(); va_draw_prio_layer = a.start
+    a.raw(b"\x55\x8B\xEC\x56\x8B\xF1")      # push ebp ; mov ebp, esp ; push esi ; mov esi, ecx
+    a.raw(b"\xFF\x75\x0C\xFF\x75\x08\x8B\xCE") # push [ebp+0x0c] ; push [ebp+0x08] ; mov ecx, esi
+    a.call(va_orig_5af0)                    # call original FUN_00405af0 (ret 8)
+    a.raw(b"\xFF\x75\x08\x8B\xCE")          # push [ebp+0x08] ; mov ecx, esi
+    a.call(va_run_hole_loop)                # call va_run_hole_loop (ret 4)
+    a.raw(b"\x5E\x5D\xC2\x08\x00")          # pop esi ; pop ebp ; ret 8
+    emit(a)
+
+    # Cave K: va_hole_loop_check (Hooked from STAGE2_HOLE_DRAW_LOOP @ 0x00407290)
+    # Filters each hole ebx in HoleMgr *edi against caller priority at [[ebp] + 0x0c]
+    a = Asm(); va_hole_loop_check = a.start
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_checkholeprio) + b"\x00")
+    je_draw_it = len(a.b); a.raw(b"\x74\x00") # je draw_it
+    a.raw(b"\x8B\x45\x00")                  # mov eax, dword ptr [ebp] (va_draw_prio_layer ebp)
+    a.raw(b"\xFF\x70\x0C")                  # push dword ptr [eax + 0x0c] (int prio)
+    a.raw(b"\x53\x57")                      # push ebx (hole_idx) ; push edi (HoleMgr*)
+    a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_checkholeprio))
+    a.raw(b"\x83\xC4\x0C")                  # add esp, 12
+    a.raw(b"\x85\xC0")                      # test eax, eax
+    jz_skip_it = len(a.b); a.raw(b"\x74\x00") # jz skip_it
+    # draw_it:
+    a.b[je_draw_it + 1] = len(a.b) - (je_draw_it + 2)
+    a.raw(b"\x53\x56\x8B\xCF")              # push ebx ; push esi ; mov ecx, edi
+    a.call(draw_single_hole_va)             # call DrawSingleHole (0x00404D50)
+    a.jmp(hole_loop_va + 9)                 # jmp 0x00407299 (mBrilliance > 0 glow check)
+    # skip_it:
+    a.b[jz_skip_it + 1] = len(a.b) - (jz_skip_it + 2)
+    a.jmp(skip_hole_va)                     # jmp 0x004072E6 (next hole iteration)
+    emit(a)
+
+    # Cave L: va_draw_static_board (Hooked from STAGE2_STATIC_BOARD_DRAW @ FUN_00407300)
+    # Draws background via FUN_00407250, then loops prio = 0..4 calling va_draw_prio_layer
+    a = Asm(); va_draw_static_board = a.start
+    a.raw(b"\x55\x8B\xEC\x56\x57\x8B\xF1")  # push ebp ; mov ebp, esp ; push esi ; push edi ; mov esi, ecx
+    a.raw(b"\xFF\x75\x08")                  # push dword ptr [ebp + 8] (Graphics *g)
+    a.call(draw_bg_va)                      # call FUN_00407250 (draws background only, ret 4)
+    a.raw(b"\x33\xFF")                      # xor edi, edi (prio = 0)
+    loop_prio_off = len(a.b)
+    a.raw(b"\x57\xFF\x75\x08\x8B\xCE")      # push edi ; push [ebp + 8] ; mov ecx, esi
+    a.call(va_draw_prio_layer)              # call va_draw_prio_layer (ret 8)
+    a.raw(b"\x47\x83\xFF\x05")              # inc edi ; cmp edi, 5
+    jl_disp = loop_prio_off - (len(a.b) + 2)
+    a.raw(b"\x7C" + struct.pack("b", jl_disp)) # jl loop_prio_off
+    a.raw(b"\x5F\x5E\x5D\xC2\x04\x00")      # pop edi ; pop esi ; pop ebp ; ret 4
+    emit(a)
 
     # 5. Add section .zep2 (0x60000020: CODE | EXECUTE | READ)
     new_sec = pe.add_section('.zep2', blob, ZEP2_CHARS)
@@ -368,8 +490,18 @@ def patch_extrapath_stage2(src, dst):
     write_site('STAGE2_BALL_SET_WAYPOINT', ball_set_va, BALL_SET_EXPECT, BALL_SET_PATCH)
     write_site('STAGE2_BALL_GET_WAYPOINT', ball_get_va, BALL_GET_EXPECT, BALL_GET_PATCH)
 
-    assert len(write_log) == 15, f"Expected 15 sites written in Stage 2, got {len(write_log)}"
-    print(f"[OK] All 15 Stage 2 sites written and logged cleanly.")
+    # Priority-Aware Skull (Hole) Rendering sites
+    write_site('STAGE2_OVERLAY_DRAW', overlay_draw_va, OVERLAY_DRAW_EXPECT,
+               b"\xE9" + struct.pack("<i", va_draw_prio_layer - (overlay_draw_va + 5)) + b"\x90")
+    write_site('STAGE2_HOLE_BG_END', hole_bg_end_va, HOLE_BG_END_EXPECT,
+               b"\xE9" + struct.pack("<i", epilogue_va - (hole_bg_end_va + 5)))
+    write_site('STAGE2_HOLE_DRAW_LOOP', hole_loop_va, hole_loop_expect,
+               b"\xE9" + struct.pack("<i", va_hole_loop_check - (hole_loop_va + 5)) + b"\x90\x90\x90\x90")
+    write_site('STAGE2_STATIC_BOARD_DRAW', static_board_va, static_board_expect,
+               b"\xE9" + struct.pack("<i", va_draw_static_board - (static_board_va + 5)))
+
+    assert len(write_log) == 19, f"Expected 19 sites written in Stage 2, got {len(write_log)}"
+    print(f"[OK] All 19 Stage 2 sites written and logged cleanly.")
 
     pe.save(dst)
     print(f"[DONE] Stage 2 applied cleanly -> {dst} (.zep2 @0x{new_sec.virtual_address + pe.image_base:08X})")

@@ -1,13 +1,13 @@
-# ZuCompleluxe (v0.3.0.2)
+# ZuCompleluxe (v0.3.0.3)
 
-> **Version:** 0.3.0.2  
+> **Version:** 0.3.0.3  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap / Regional PE Builds)  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), and lightweight sidecar DLLs.
 
-This framework represents the foundational engine layer (**v0.3.0.2**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.3.0.3**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 ---
 
@@ -78,7 +78,7 @@ During multi-curve stress testing under Windows *PageHeap* on complex 10-path la
 ```
 ZuCompleluxe/
 ├── .builder/                     # Byte-level PE patchers and code cave generators
-│   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver (59 sites)
+│   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver (63 sites)
 │   ├── patch_imports.py          # Static IAT & ZEP_EngineConfig v2 injector into .zdata
 │   ├── patch_extracolor.py       # 11-color mod (.zcol RX trampoline, sentinel, and palettes)
 │   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage)

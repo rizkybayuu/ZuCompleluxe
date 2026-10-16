@@ -23,8 +23,8 @@ import pefile
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".builder"))
 from site_resolver import resolve_all_sites, EXPECTED_BASE_SHA256
 
-EXPECTED_OUTPUT_SHA256     = "61FA6F84BFF81FFC570EBDA542EEB2E9C3B83DE430E16ACEF19748F331F4E06E"
-EXPECTED_EXTRAPATH_SHA256  = "3B3D9E011E7ECC8DA8337713C3D2078E37FA140DA77A5D2313D483384B63AEC9"
+EXPECTED_OUTPUT_SHA256     = "94FBB58A370648EA7DE0EA636E1DE940C8CC03B3CFCC675734ECD4191A4713AE"
+EXPECTED_EXTRAPATH_SHA256  = "099450957C2A3D2455055B5EFA6DAEDAA7935CE6013E6779493EFB314D8C42D4"
 EXPECTED_EXTRACOLOR_SHA256 = "5143896AC63646EBA343403B0ACE9AC375DCAADCB49F3FE8745530D9B6419604"
 EXPECTED_WEBP_SHA256       = "DB959D1003E35E8D605933AD70DA47D05F4701D536A6A2923DCBFF45ABDB6709"
 
@@ -39,6 +39,10 @@ NOMINAL_TABLE = {
     'COUNT_FN':          0x00404CF0,
     'STAGE1_SWAP_REGION':0x004055B0,
     'STAGE2_SWAP_COUNT': 0x004055FE,
+    'STAGE2_OVERLAY_DRAW':      0x00405AF0,
+    'STAGE2_HOLE_BG_END':       0x0040727C,
+    'STAGE2_HOLE_DRAW_LOOP':    0x00407290,
+    'STAGE2_STATIC_BOARD_DRAW': 0x00407304,
     'STAGE1_ACTIVE_01':  0x00408016,
     'STAGE1_ACTIVE_02':  0x0040918D,
     'STAGE1_ACTIVE_03':  0x004091C4,
@@ -100,6 +104,10 @@ SITE_WRITE_SPANS = {
     'STAGE2_HOLE_HOOK3': 6,
     'STAGE2_DESC_SITE3': 7,
     'STAGE2_SWAP_COUNT': 5,
+    'STAGE2_OVERLAY_DRAW':      6,
+    'STAGE2_HOLE_BG_END':       5,
+    'STAGE2_HOLE_DRAW_LOOP':    9,
+    'STAGE2_STATIC_BOARD_DRAW': 5,
     'STAGE2_DESC_SITE2': 7,
     'STAGE2_DESC_SITE1': 7,
     'STAGE2_BIND_VA':    5,
@@ -178,13 +186,13 @@ def main():
 
     print("=== GATE 2: RESOLVER EXECUTION & NOMINAL VA ASSERTIONS ===")
     resolved = resolve_all_sites(base_exe, enforce_hash=True)
-    assert len(resolved) == 59, f"Expected 59 resolved sites, got {len(resolved)}"
+    assert len(resolved) == 63, f"Expected 63 resolved sites, got {len(resolved)}"
     assert set(resolved.keys()) == set(NOMINAL_TABLE.keys()), "Site name mismatch"
 
     for name, expected_va in NOMINAL_TABLE.items():
         actual_va = resolved[name]
         assert actual_va == expected_va, f"{name}: resolved 0x{actual_va:08X} != nominal 0x{expected_va:08X}"
-    print(f"  [PASS] Gate 2: All 59 sites resolved dynamically and match nominal VAs 1:1.\n")
+    print(f"  [PASS] Gate 2: All 63 sites resolved dynamically and match nominal VAs 1:1.\n")
 
     print("=== GATE 3: NEGATIVE TESTS (TAMPER & PATCHED REJECTION) ===")
     # 3a. Tampered input must raise ValueError
@@ -218,9 +226,9 @@ def main():
         log_stage2 = patch_extrapath_stage2(temp_ep, temp_ep)
 
         assert len(log_stage1) == 38, f"Expected 38 sites in Stage 1 write log, got {len(log_stage1)}"
-        assert len(log_stage2) == 15, f"Expected 15 sites in Stage 2 write log, got {len(log_stage2)}"
+        assert len(log_stage2) == 19, f"Expected 19 sites in Stage 2 write log, got {len(log_stage2)}"
         total_write_log = log_stage1 + log_stage2
-        assert len(total_write_log) == 53, f"Expected 53 sites in total write log, got {len(total_write_log)}"
+        assert len(total_write_log) == 57, f"Expected 57 sites in total write log, got {len(total_write_log)}"
 
         pe_base = pefile.PE(base_exe)
         pe_ep   = pefile.PE(temp_ep)

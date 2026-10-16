@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.3.0.3] - 2026-10-16
+
+### Added
+- **Priority-Aware Skull (Hole) Rendering Subsystem**:
+  - Implemented dynamic priority tracking for all skulls (holes): each skull now inherits its rendering priority (`0..4`) from the terminal waypoint (`waypoint[count - 1].priority`) of the curve feeding into it (with multi-curve shared skulls adopting the maximum priority among feeding curves).
+  - Implemented strict intra-priority layer ordering: within the same priority level `P`, elements are drawn in the order `Overlay (Cutout/Sprite, prio P)` -> `Skull (prio P)` -> `Balls (prio P)`. Same-priority cutouts and sprites no longer occlude skulls.
+  - Seamless inter-priority occlusion: cutouts and sprites with higher priority (`prio > P`) naturally cover skulls with lower priority (`prio P`), while lower-priority elements (`prio < P`) render beneath them.
+  - Full screen support: Priority-aware layering operates across gameplay (`Board::Draw`), board rendering, level preview/intro, and level start/completion transitions (`FUN_00407300`).
+- **Dynamic Patcher Site Expansion**:
+  - Added 4 new Stage 2 hook and write sites to `site_resolver.py` (`STAGE2_OVERLAY_DRAW`, `STAGE2_HOLE_BG_END`, `STAGE2_HOLE_DRAW_LOOP`, `STAGE2_STATIC_BOARD_DRAW`), expanding total resolved sites from 59 to 63 (57 total write sites).
+  - All branch targets dynamically extracted via Capstone without hardcoded virtual addresses.
+- **Sidecar Hole Storage Expansion**:
+  - Expanded `ZepHoleData` in `zumaextrapath.dll` to support up to 32 hole priority entries across 16 round-robin instances to guarantee zero slot exhaustion across long gameplay sessions.
+  - Added `ZEP_CheckHolePriority` export to `zumaextrapath.dll` IAT imports.
+
+---
+
 ## [0.3.0.2] - 2026-10-16
 
 ### Added

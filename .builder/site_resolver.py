@@ -89,6 +89,10 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
         'STAGE2_HOLE_HOOK3': ('55 8B EC D9 45 14 56 8B 35 ?? ?? ?? ?? D8 15 ?? ?? ?? ?? 8B 46 04', 0),
         'STAGE2_BALL_SET_WAYPOINT': ('55 8B EC 8B 45 0C 8B 55 08 89 84 91 9C 00 00 00 5D C2 08 00 90 90 90 90 90 90 90 90 90 90 90 90', 0),
         'STAGE2_BALL_GET_WAYPOINT': ('55 8B EC 8B 45 08 8B 84 81 9C 00 00 00 5D C2 04 00 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90', 0),
+        'STAGE2_OVERLAY_DRAW':      ('55 8B EC 8B 45 0C 8D 04 40 8D 54 81 04 8B 45 08 52 50 E8', 0),
+        'STAGE2_HOLE_BG_END':       ('8B 47 74 33 DB 85 C0 7E 72 8D 8F 9C 00 00 00 89 4D 08 8B FF 53 56 8B CF E8', 0),
+        'STAGE2_HOLE_DRAW_LOOP':    ('8B 47 74 33 DB 85 C0 7E 72 8D 8F 9C 00 00 00 89 4D 08 8B FF 53 56 8B CF E8', 20),
+        'STAGE2_STATIC_BOARD_DRAW': ('5F 5E 5B 8B E5 5D C2 04 00 55 8B EC 5D E9 ?? ?? ?? ?? 90 90 90 90 90 90 90 55 8B EC 56 8B 75 08', 13),
         'COUNT_FN':          ('8B 91 C0 00 00 00 33 C0 85 D2 74 05 B8 01 00 00 00 8B 91 3C 01 00 00', 0),
 
         # Stage 1:
@@ -146,17 +150,26 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
     if not (ci_insns[0].mnemonic == 'push' and any(i.mnemonic == 'imul' and '0x7c' in i.op_str for i in ci_insns) and any(i.mnemonic == 'lea' and '0xac' in i.op_str for i in ci_insns)):
         raise RuntimeError(f"CURVE_INIT at 0x{ci_va:08X} failed Capstone semantic verification")
 
-    # Structural check: verify HoleMgr hooks align cleanly on 6-byte instruction boundaries
-    for hname in ('STAGE2_HOLE_HOOK1', 'STAGE2_HOLE_HOOK2', 'STAGE2_HOLE_HOOK3'):
+    # Structural check: verify HoleMgr and rendering hooks align cleanly on exact instruction boundaries
+    boundary_checks = [
+        ('STAGE2_HOLE_HOOK1', 6),
+        ('STAGE2_HOLE_HOOK2', 6),
+        ('STAGE2_HOLE_HOOK3', 6),
+        ('STAGE2_OVERLAY_DRAW', 6),
+        ('STAGE2_HOLE_BG_END', 5),
+        ('STAGE2_HOLE_DRAW_LOOP', 9),
+        ('STAGE2_STATIC_BOARD_DRAW', 5),
+    ]
+    for hname, exp_sz in boundary_checks:
         hva = resolved[hname]
         hraw = pe.rva_to_offset(hva - image_base) - text_sec.raw_offset
         cum = 0
         for insn in md.disasm(text_data[hraw : hraw + 16], hva):
             cum += insn.size
-            if cum >= 6:
+            if cum >= exp_sz:
                 break
-        if cum != 6:
-            raise RuntimeError(f"Hole hook {hname} at 0x{hva:08X} does not align cleanly to 6-byte instruction boundary (got {cum}b)")
+        if cum != exp_sz:
+            raise RuntimeError(f"Hook {hname} at 0x{hva:08X} does not align cleanly to {exp_sz}-byte instruction boundary (got {cum}b)")
 
     # 2. Linear basic-block decode from EXTRA3_BASE and EXTRA4_BASE (6 derived sites)
     # Replaces arbitrary +9/+20/+48 offsets with direct structural instruction parsing
@@ -353,15 +366,15 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
                 raise RuntimeError(f"Instruction after STAGE2_DESCRESET_CLAMP_B ({next_db.mnemonic}) does not overwrite flags")
             resolved['STAGE2_DESCRESET_CLAMP_B'] = insn_db.address
 
-    if len(resolved) != 59:
-        raise RuntimeError(f"Resolved {len(resolved)} sites (expected exactly 59)")
+    if len(resolved) != 63:
+        raise RuntimeError(f"Resolved {len(resolved)} sites (expected exactly 63)")
 
     return resolved
 
 
 if __name__ == '__main__':
     target = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
-    print(f"Resolving all 49 sites from: {target}")
+    print(f"Resolving all 63 sites from: {target}")
     res = resolve_all_sites(target, enforce_hash=False)
     print(f"[OK] Successfully resolved {len(res)} sites:\n")
     for k, v in sorted(res.items(), key=lambda x: x[1]):

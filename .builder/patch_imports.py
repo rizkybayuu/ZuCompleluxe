@@ -28,7 +28,8 @@ NEW_DLLS = [
         'ZEP_SetHolePercent',
         'ZEP_SetHoleSomething',
         'ZEP_ExtraCount',
-        'ZEP_GetCurveDesc'
+        'ZEP_GetCurveDesc',
+        'ZEP_CheckHolePriority'
     ]),
     ('zumawebp.dll', [
         'Anim_PreDraw',

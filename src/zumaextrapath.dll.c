@@ -524,74 +524,121 @@ static int init_engine_config_(void)
 #define H_PCT(hp)      ((float *)((hp) + 0x20))   /* [3] */
 #define H_VAL(hp)      ((int *)((hp) + 0x2C))     /* [3] */
 
-/* Sidecar storage for extra curve hole mappings.
+/* Sidecar storage for extra curve hole mappings and per-hole priority.
  * CRITICAL FIX: In vanilla Zuma, HoleMgr is only 0x12C bytes (3 holes).
- * Storing extra curve hole mappings inside sidecar memory prevents out-of-bounds heap writes! */
+ * Storing extra curve hole mappings and priority inside sidecar memory prevents out-of-bounds heap writes! */
+#define ZEP_HOLE_SLOTS 16
+#define ZEP_MAX_HOLES_CAP 32
+
 typedef struct {
     void *m;
     int   map[7];
     float pct[7];
     int   val[7];
+    int   hole_prio[ZEP_MAX_HOLES_CAP];
 } ZepHoleData;
 
-static ZepHoleData g_holes[4];
+static ZepHoleData g_holes[ZEP_HOLE_SLOTS];
+static int         g_holes_next_evict = 0;
+
+static void init_hole_slot_(ZepHoleData *hd, void *m)
+{
+    hd->m = m;
+    for (int k = 0; k < 7; k++) {
+        hd->map[k] = -1;
+        hd->pct[k] = 0.0f;
+        hd->val[k] = 0;
+    }
+    for (int h = 0; h < ZEP_MAX_HOLES_CAP; h++) {
+        hd->hole_prio[h] = -1;
+    }
+}
 
 static ZepHoleData *get_hole_data_(void *m)
 {
     if (!m) return NULL;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < ZEP_HOLE_SLOTS; i++) {
         if (g_holes[i].m == m) return &g_holes[i];
     }
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < ZEP_HOLE_SLOTS; i++) {
         if (g_holes[i].m == NULL) {
-            g_holes[i].m = m;
-            for (int k = 0; k < 7; k++) {
-                g_holes[i].map[k] = -1;
-                g_holes[i].pct[k] = 0.0f;
-                g_holes[i].val[k] = 0;
-            }
+            init_hole_slot_(&g_holes[i], m);
             return &g_holes[i];
         }
     }
-    return &g_holes[0];
+    int evict = g_holes_next_evict;
+    g_holes_next_evict = (g_holes_next_evict + 1) % ZEP_HOLE_SLOTS;
+    init_hole_slot_(&g_holes[evict], m);
+    return &g_holes[evict];
 }
 
 EXPORT void TC ZEP_HoleReset(void *m)
 {
     ZepHoleData *hd = get_hole_data_(m);
     if (!hd) return;
-    for (int i = 0; i < 7; i++) {
-        hd->map[i] = -1;
-        hd->pct[i] = 0.0f;
-        hd->val[i] = 0;
-    }
+    init_hole_slot_(hd, m);
 }
 
-EXPORT void TC ZEP_AddHole(void *m, int idx, uint32_t x, uint32_t y, uint32_t rot)
+EXPORT int __cdecl ZEP_CheckHolePriority(void *m, int hole_idx, int prio)
 {
-    if (!init_engine_config_() || !m || idx < 3 || idx > 9) return;
+    if (!m || hole_idx < 0 || hole_idx >= ZEP_MAX_HOLES_CAP) return (prio == 0) ? 1 : 0;
+    ZepHoleData *hd = get_hole_data_(m);
+    int hprio = 0;
+    if (hd && hd->hole_prio[hole_idx] >= 0 && hd->hole_prio[hole_idx] <= 4) {
+        hprio = hd->hole_prio[hole_idx];
+    }
+    return (hprio == prio) ? 1 : 0;
+}
+
+EXPORT void TC ZEP_AddHole(void *m, int idx_and_prio, uint32_t x, uint32_t y, uint32_t rot)
+{
+    int prio = (idx_and_prio >> 8) & 0xFF;
+    int idx  = idx_and_prio & 0xFF;
+    if (prio < 0) prio = 0;
+    if (prio > 4) prio = 4;
+
+    if (!init_engine_config_() || !m || idx < 0 || idx > 9) return;
     ZepHoleData *hd = get_hole_data_(m);
     if (!hd) return;
 
     int num_holes = HM_NUMHOLES(m);
-    int chosen_hole = 0;
-
-    /* Native HoleMgr struct capacity bounded by g_max_holes (buffer allocated for max_holes).
-     * If m already reached max capacity, clamp to hole 0 and log warning! */
-    if (num_holes < (int)g_max_holes) {
-        int saved = HM_MAP(m)[0];
-        g_fn_addhole(m, 0, x, y, rot);
-        chosen_hole = HM_MAP(m)[0];
-        HM_MAP(m)[0] = saved;
-    } else {
-        chosen_hole = 0;
-        logf_("[ZEP] hole capacity exceeded, curve %d (mNumHoles=%d >= max_holes=%u)", idx, num_holes, g_max_holes);
+    if (num_holes == 0) {
+        for (int h = 0; h < ZEP_MAX_HOLES_CAP; h++) {
+            hd->hole_prio[h] = -1;
+        }
     }
 
-    hd->map[idx - 3] = chosen_hole;
-    hd->pct[idx - 3] = 0.0f;
-    hd->val[idx - 3] = 0;
-    logf_("ZEP_AddHole: curve %d -> hole %d (mNumHoles=%d, safe-bounded max=%u)", idx, chosen_hole, HM_NUMHOLES(m), g_max_holes);
+    int chosen_hole = 0;
+    if (idx < 3) {
+        g_fn_addhole(m, (int)((uint32_t)idx | 0x80000000u), x, y, rot);
+        chosen_hole = HM_MAP(m)[idx];
+    } else {
+        /* Native HoleMgr struct capacity bounded by g_max_holes (buffer allocated for max_holes).
+         * If m already reached max capacity, clamp to hole 0 and log warning! */
+        if (num_holes < (int)g_max_holes) {
+            int saved = HM_MAP(m)[0];
+            g_fn_addhole(m, (int)0x80000000u, x, y, rot);
+            chosen_hole = HM_MAP(m)[0];
+            HM_MAP(m)[0] = saved;
+        } else {
+            chosen_hole = 0;
+            logf_("[ZEP] hole capacity exceeded, curve %d (mNumHoles=%d >= max_holes=%u)", idx, num_holes, g_max_holes);
+        }
+        hd->map[idx - 3] = chosen_hole;
+        hd->pct[idx - 3] = 0.0f;
+        hd->val[idx - 3] = 0;
+    }
+
+    if (chosen_hole >= 0 && chosen_hole < ZEP_MAX_HOLES_CAP) {
+        if (chosen_hole >= num_holes || hd->hole_prio[chosen_hole] < 0) {
+            hd->hole_prio[chosen_hole] = prio;
+        } else if (prio > hd->hole_prio[chosen_hole]) {
+            hd->hole_prio[chosen_hole] = prio;
+        }
+    }
+
+    logf_("ZEP_AddHole: curve %d -> hole %d (prio=%d, mNumHoles=%d, safe-bounded max=%u)",
+          idx, chosen_hole, prio, HM_NUMHOLES(m), g_max_holes);
 }
 
 EXPORT void TC ZEP_SetHolePercent(void *m, int idx, uint32_t bits)
