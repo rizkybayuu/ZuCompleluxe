@@ -9,7 +9,7 @@ WITHOUT altering gameplay behavior.
 Section .zep is PURE RX CODE (characteristics 0x60000020: CODE | EXECUTE | READ).
 No entry point stubs, no entry point hijacking.
 
-Resolves all 38 write sites dynamically from base/Zuma.exe via site_resolver.py.
+Resolves all 39 write sites dynamically from base/Zuma.exe via site_resolver.py.
 """
 
 import sys
@@ -158,6 +158,8 @@ def patch_extrapath(src, dst):
     # Apply HoleMgr patches
     write_site('STAGE1_HOLEMGR_ALLOC', sites['STAGE1_HOLEMGR_ALLOC'],
                bytes.fromhex("682C010000"), b"\x68" + struct.pack("<I", HOLEMGR_BUFFER_SIZE))
+    write_site('STAGE1_HOLEMGR_CREDITS_ALLOC', sites['STAGE1_HOLEMGR_CREDITS_ALLOC'],
+               bytes.fromhex("682C010000"), b"\x68" + struct.pack("<I", HOLEMGR_BUFFER_SIZE))
     write_site('STAGE1_HOLEMGR_EH_CTOR', sites['STAGE1_HOLEMGR_EH_CTOR'],
                bytes.fromhex("6A03"), bytes([0x6A, HOLEMGR_MAX_HOLES]))
     write_site('STAGE1_HOLEMGR_EH_DTOR', sites['STAGE1_HOLEMGR_EH_DTOR'],
@@ -194,8 +196,8 @@ def patch_extrapath(src, dst):
     ctor_jmp = b"\xE9" + struct.pack("<i", new_va - (ctor_hook_va + 5))
     write_site('STAGE1_CTOR_HOOK', ctor_hook_va, bytes.fromhex("682C010000"), ctor_jmp)
 
-    assert len(write_log) == 38, f"Expected 38 sites written in Stage 1, got {len(write_log)}"
-    print(f"[OK] All 38 Stage 1 sites written and logged cleanly.")
+    assert len(write_log) == 39, f"Expected 39 sites written in Stage 1, got {len(write_log)}"
+    print(f"[OK] All 39 Stage 1 sites written and logged cleanly.")
 
     pe.save(dst)
     print(f"[DONE] Stage 1 applied -> {dst} (ctor cave 0x{new_va:08X})")

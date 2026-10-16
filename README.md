@@ -78,7 +78,7 @@ During multi-curve stress testing under Windows *PageHeap* on complex 10-path la
 ```
 ZuCompleluxe/
 ├── .builder/                     # Byte-level PE patchers and code cave generators
-│   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver (63 sites)
+│   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver (64 sites)
 │   ├── patch_imports.py          # Static IAT & ZEP_EngineConfig v2 injector into .zdata
 │   ├── patch_extracolor.py       # 11-color mod (.zcol RX trampoline, sentinel, and palettes)
 │   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage)

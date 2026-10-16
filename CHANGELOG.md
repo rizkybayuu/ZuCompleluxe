@@ -20,7 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - All branch targets dynamically extracted via Capstone without hardcoded virtual addresses.
 - **Sidecar Hole Storage Expansion**:
   - Expanded `ZepHoleData` in `zumaextrapath.dll` to support up to 32 hole priority entries across 16 round-robin instances to guarantee zero slot exhaustion across long gameplay sessions.
-  - Added `ZEP_CheckHolePriority` export to `zumaextrapath.dll` IAT imports.
+### Fixed
+- **Credits Screen HoleMgr Buffer Overflow Crash**:
+  - Fixed an Access Violation crash (`0xc0000005` at `0x004017A8`) occurring upon entering the Credits screen (e.g. by clicking the Main Menu UFO easter egg or completing the game).
+  - Cause: In vanilla Zuma, `CreditsScreen` (`FUN_00430490`) allocated only `300` bytes (`0x12C`) for its internal `HoleMgr` instance used to render space starfield graphics (`images/nebula1`). With `HOLEMGR_MAX_HOLES` expanded to 10 in Stage 1, `HoleMgr`'s constructor initialized 10 hole objects (`0x2B4` bytes), overflowing the 300-byte allocation and writing into unmapped heap memory.
+  - Fix: Added `STAGE1_HOLEMGR_CREDITS_ALLOC` write site (`0x004304E8`), expanding `CreditsScreen`'s `HoleMgr` heap allocation to `HOLEMGR_BUFFER_SIZE` (`0x308` / 776 bytes).
+  - Expanded dynamic site resolver from 63 to 64 sites (58 total write sites).
 
 ---
 

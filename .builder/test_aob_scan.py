@@ -23,7 +23,7 @@ import pefile
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".builder"))
 from site_resolver import resolve_all_sites, EXPECTED_BASE_SHA256
 
-EXPECTED_OUTPUT_SHA256     = "94FBB58A370648EA7DE0EA636E1DE940C8CC03B3CFCC675734ECD4191A4713AE"
+EXPECTED_OUTPUT_SHA256     = "D95CA6B035DD2BDF39F498C4FB43A12FF10E738C5B01DDD7D1350722A9F2245F"
 EXPECTED_EXTRAPATH_SHA256  = "099450957C2A3D2455055B5EFA6DAEDAA7935CE6013E6779493EFB314D8C42D4"
 EXPECTED_EXTRACOLOR_SHA256 = "5143896AC63646EBA343403B0ACE9AC375DCAADCB49F3FE8745530D9B6419604"
 EXPECTED_WEBP_SHA256       = "DB959D1003E35E8D605933AD70DA47D05F4701D536A6A2923DCBFF45ABDB6709"
@@ -88,6 +88,7 @@ NOMINAL_TABLE = {
     'STAGE1_EXTRA4_SUB1':0x004294A0,
     'STAGE1_EXTRA4_SUB2':0x004294AC,
     'STAGE1_EXTRA4_SUB3':0x004294C5,
+    'STAGE1_HOLEMGR_CREDITS_ALLOC': 0x004304E8,
     'STAGE1_OPNEW':      0x004D1915,
     'CURVE_CTOR':        0x00414290,
     'CURVEDESC_CTOR':    0x00406B20,
@@ -120,6 +121,7 @@ SITE_WRITE_SPANS = {
     'STAGE1_SWAP_REGION':0x48,
     'STAGE1_DTOR_VA':    2,
     'STAGE1_HOLEMGR_ALLOC':   5,
+    'STAGE1_HOLEMGR_CREDITS_ALLOC': 5,
     'STAGE1_HOLEMGR_EH_CTOR': 2,
     'STAGE1_HOLEMGR_EH_DTOR': 2,
     'STAGE1_STAGING_1':  3,
@@ -186,13 +188,13 @@ def main():
 
     print("=== GATE 2: RESOLVER EXECUTION & NOMINAL VA ASSERTIONS ===")
     resolved = resolve_all_sites(base_exe, enforce_hash=True)
-    assert len(resolved) == 63, f"Expected 63 resolved sites, got {len(resolved)}"
+    assert len(resolved) == 64, f"Expected 64 resolved sites, got {len(resolved)}"
     assert set(resolved.keys()) == set(NOMINAL_TABLE.keys()), "Site name mismatch"
 
     for name, expected_va in NOMINAL_TABLE.items():
         actual_va = resolved[name]
         assert actual_va == expected_va, f"{name}: resolved 0x{actual_va:08X} != nominal 0x{expected_va:08X}"
-    print(f"  [PASS] Gate 2: All 63 sites resolved dynamically and match nominal VAs 1:1.\n")
+    print(f"  [PASS] Gate 2: All 64 sites resolved dynamically and match nominal VAs 1:1.\n")
 
     print("=== GATE 3: NEGATIVE TESTS (TAMPER & PATCHED REJECTION) ===")
     # 3a. Tampered input must raise ValueError
@@ -225,10 +227,10 @@ def main():
         log_stage1 = patch_extrapath(temp_ep, temp_ep)
         log_stage2 = patch_extrapath_stage2(temp_ep, temp_ep)
 
-        assert len(log_stage1) == 38, f"Expected 38 sites in Stage 1 write log, got {len(log_stage1)}"
+        assert len(log_stage1) == 39, f"Expected 39 sites in Stage 1 write log, got {len(log_stage1)}"
         assert len(log_stage2) == 19, f"Expected 19 sites in Stage 2 write log, got {len(log_stage2)}"
         total_write_log = log_stage1 + log_stage2
-        assert len(total_write_log) == 57, f"Expected 57 sites in total write log, got {len(total_write_log)}"
+        assert len(total_write_log) == 58, f"Expected 58 sites in total write log, got {len(total_write_log)}"
 
         pe_base = pefile.PE(base_exe)
         pe_ep   = pefile.PE(temp_ep)

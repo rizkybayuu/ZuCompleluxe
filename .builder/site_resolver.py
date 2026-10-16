@@ -101,6 +101,7 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
         'STAGE1_SWAP_REGION':     ('8B 56 68 8B 46 5C 89 56 5C 89 46 68', 0),
         'STAGE1_DTOR_VA':         ('8B 0F 3B CB 74 06 8B 11 6A 01 FF 12', 0),
         'STAGE1_HOLEMGR_ALLOC':   ('33 C0 68 2C 01 00 00 C6 45 FC 08 89 46 74 E8 ?? ?? ?? ?? 83 C4 04', 2),
+        'STAGE1_HOLEMGR_CREDITS_ALLOC': ('C7 47 08 00 00 00 00 68 2C 01 00 00 C6 45 FC 01', 7),
         'STAGE1_HOLEMGR_EH_CTOR': ('68 ?? ?? ?? ?? 6A 03 6A 38 8D 8E 84 00 00 00 51', 5),
         'STAGE1_HOLEMGR_EH_DTOR': ('68 ?? ?? ?? ?? 6A 03 6A 38 8D 87 84 00 00 00 50', 5),
         'STAGE1_EXTRA1':          ('8B 4D 08 8B 0C 01 68 ?? ?? ?? ?? E8', 0),
@@ -159,6 +160,7 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
         ('STAGE2_HOLE_BG_END', 5),
         ('STAGE2_HOLE_DRAW_LOOP', 9),
         ('STAGE2_STATIC_BOARD_DRAW', 5),
+        ('STAGE1_HOLEMGR_CREDITS_ALLOC', 5),
     ]
     for hname, exp_sz in boundary_checks:
         hva = resolved[hname]
@@ -366,15 +368,15 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
                 raise RuntimeError(f"Instruction after STAGE2_DESCRESET_CLAMP_B ({next_db.mnemonic}) does not overwrite flags")
             resolved['STAGE2_DESCRESET_CLAMP_B'] = insn_db.address
 
-    if len(resolved) != 63:
-        raise RuntimeError(f"Resolved {len(resolved)} sites (expected exactly 63)")
+    if len(resolved) != 64:
+        raise RuntimeError(f"Resolved {len(resolved)} sites (expected exactly 64)")
 
     return resolved
 
 
 if __name__ == '__main__':
     target = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
-    print(f"Resolving all 63 sites from: {target}")
+    print(f"Resolving all 64 sites from: {target}")
     res = resolve_all_sites(target, enforce_hash=False)
     print(f"[OK] Successfully resolved {len(res)} sites:\n")
     for k, v in sorted(res.items(), key=lambda x: x[1]):
