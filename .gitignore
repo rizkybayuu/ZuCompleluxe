@@ -55,3 +55,13 @@ tools/
 *.tmp
 err.txt
 
+# Build intermediate objects and debug symbols
+*.obj
+*.lib
+*.exp
+*.pdb
+src/*.obj
+src/*.lib
+src/*.exp
+src/*.pdb
+

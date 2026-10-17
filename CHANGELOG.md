@@ -44,6 +44,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Defaults Gauntlet mode for `DevTester` to **Random** map (`mSelectedStage = 0`) and **Practice** mode (`mIsSurvival = 0`).
   - Protects `DevTester` in `UserDialog`: clicking **Rename** or **Delete** triggers a centered native PopCap warning dialog (`"ACTION NOT ALLOWED"`, `"Built-in profile cannot be modified."` via `ZTK_CheckUserDialogAction`).
   - Visually locks `Rename` and `Delete` buttons when `DevTester` is highlighted (`ZTK_PreButtonDraw`, `ZTK_OnRegisterResources`), rendering custom grayscale stone button textures (`DialogButtonLocked.jpg` & `_Dialogbuttonlocked.gif`) with `#505050` text and continuous dirty redraws (`0x00433840` patch).
+  - **Secret Temple 5 (`advtemple5`) & Door 5 (`advdoor5`) in Adventure Map (Stage 13: "The Void")**:
+    - Introduced a secret 5th temple and interactive 5th door in `MapScreen` (Adventure Mode), strictly accessible only when the `DevTester` profile is active (`zumatest.log` mode).
+    - Multi-layer visual hierarchy: rendered strictly above layer `advtemple4` and below layers `advtemple1`, `advtemple2`, and `advtemple3`, with seamless 50% opacity fog blending applied via `IMAGE_ADVMIDDLE` overlay.
+    - Precise geometry & middle anchor alignment:
+      - Temple 5 (`advtemple5`): center anchor `(x=321, y=198)` -> top-left `(126, 148)`, size 391x100.
+      - Door 5 (`advdoor5`): center anchor `(x=323, y=201)` -> top-left `(291, 176)`, normalized to 192x50 (64x50 per cel, 3 columns).
+    - 3-State Interactive Doorway:
+      - Frame 0 (Open / Black): Default idle state.
+      - Frame 1 (Hover / Green): Mouse hover highlights door in green and activates `IDC_HAND` cursor (`ZTK_CheckDoor5Hit`).
+      - Frame 2 (Selected / Red): Click highlights door in red and displays custom Stage 13 banner (`ZTK_CheckDoor5Click`).
+    - **Isolated Virtual State in Sidecar**: Solved a fatal vanilla stack landmine where vanilla `MapScreen::Draw` allocated stack arrays `local_48` (4 temples) and `local_dc` (12 doors), causing instant Access Violation crashes if door index 12 was stored into `[MapScreen + 0x1B8]`. By maintaining `[MapScreen + 0x1B8] = -1` and managing selection state inside `zumatestingkit.dll`, vanilla loops are completely bypassed.
+    - Custom Stage 13 Banner Display:
+      - Centered gold title `"THE VOID"` rendered using `FONT_TITLE32` (`#FFEA01`).
+      - Centered cyan description `"THE PLACE OF NO ENDING"` rendered using `FONT_BROWSER` (`#00E5FF`).
+      - Stage badge (`IMAGE_ADVSTAGE`) with text `"13-1"` (`FONT_MAIN14`).
+    - Seamless Level Launching:
+      - Double-clicking Door 5 or clicking the vanilla `Play` button (`[MapScreen + 0x160] = 12`) immediately launches Stage 13-1 (`space`) via `StartAdventure(app, 12)`.
+    - Profile & Dependency Isolation:
+      - Completely invisible and inert for normal user profiles or when `zumatestingkit.dll` is absent, guaranteeing 100% vanilla game fidelity.
+    - Dynamic PE Hooks & Safe Resource Resolution:
+      - Injected Sites L (`0x00436432`), M (`0x00435638`), and N (`0x0043569C`) with Caves L, M, and N in section `.ztk`.
+      - Utilizes non-throwing `ResourceManager::FindImage` (`0x00485350`) and automatic fallback to `ZumaApp->mResourceManager` (`[app + 0x5D8]`).
 - **Standalone Developer Credits Sidecar (`zumacplxcredit.dll` & `.builder/patch_zccredit.py`)**:
   - Extracted developer credits logic from `zumaextrapath.dll` into its own dedicated sidecar `zumacplxcredit.dll` and pure RX section `.zcc`.
   - Appends custom developer credits at the bottom of the Zuma Credits roll (42 entries total):

@@ -60,6 +60,12 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Unlocks all 12 Adventure stages and all Gauntlet maps (vanilla and custom) straight to **Sun God** rank via an in-memory MSVC 7.1 Dinkumware Red-Black Tree (`std::map<std::string, short>`).
   - Defaults Gauntlet selection for `DevTester` to **Random** map and **Practice** mode.
   - Visually locks `Rename` and `Delete` buttons with custom grayscale stone textures when `DevTester` is selected and displays a centered native PopCap warning dialog (`"ACTION NOT ALLOWED"`) if clicked.
+  - **Secret Temple 5 (`advtemple5`) & Door 5 (`advdoor5`) (Stage 13: "The Void")**:
+    - Unveils a secret 5th temple and doorway in Adventure mode MapScreen exclusively for `DevTester` (`zumatest.log`).
+    - Layered strictly above `advtemple4` and beneath `advtemple1..3` with dynamic 50% opacity fog blending via `IMAGE_ADVMIDDLE`.
+    - Features a 3-state doorway (Open/Black, Hover/Green with hand cursor, Clicked/Red with custom Stage 13 banner `"THE VOID: THE PLACE OF NO ENDING"`).
+    - Selecting Door 5 safely maintains `[MapScreen + 0x1B8] = -1` in an isolated virtual state, completely avoiding vanilla out-of-bounds stack array crashes (`local_48`/`local_dc`).
+    - Double-clicking Door 5 or pressing Play immediately launches Stage 13-1 (`space`).
 - **Standalone Interactive Developer Credits (`zumacplxcredit.dll` & `.zcc`)**:
   - Appends custom developer credits at the bottom of the credits roll (`ZuCompleluxe Project` in scaled Native Alien font, `Developer`, `Rizky Bayuu "Lamp?x"`) with an interactive 3-state `GitHub` stone button (`DialogButton.jpg`) that opens the repository URL via `ShellExecuteA`.
 - **Multi-Curve Architecture (Up to 10 Paths)**:

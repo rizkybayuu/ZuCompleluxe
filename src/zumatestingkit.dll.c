@@ -377,43 +377,54 @@ __declspec(dllexport) int __cdecl ZTK_SaveDetails(void *userProfile)
     return 0;
 }
 
+static void *g_ResMgr = NULL;
 static void *g_ImageDialogButtonLocked = NULL;
+static void *g_ImageAdvTemple5 = NULL;
+static void *g_ImageAdvDoor5 = NULL;
+static int g_Door5Hover = 0;
+static int g_Door5Selected = 0;
 
-__declspec(dllexport) void __cdecl ZTK_OnRegisterResources(void *res_mgr, void *dialog_button_img)
+static void *ztk_get_res_image(void *res_mgr, const char *str_name)
 {
-    if (!ZTK_IsActive()) return;
-
-    ztk_log("OnRegisterResources: res_mgr=%p, dialog_button=%p", res_mgr, dialog_button_img);
-
-    /* Construct string "IMAGE_DIALOG_BUTTON_LOCKED" */
-    const char *str_name = "IMAGE_DIALOG_BUTTON_LOCKED";
-    size_t str_len = strlen(str_name);
-
-    /* Zuma std::string assign function at 0x00408FF0 */
+    if (!res_mgr) {
+        void ***app_ptr = (void***)0x0057EF00;
+        if (app_ptr && *app_ptr) {
+            res_mgr = (*app_ptr)[0x5D8 / 4];
+        }
+    }
+    if (!res_mgr || !str_name) return NULL;
     char str_obj[32];
     memset(str_obj, 0, sizeof(str_obj));
     *(int*)(str_obj + 0x14) = 0;   /* len = 0 */
-    *(int*)(str_obj + 0x18) = 15;  /* capacity = 15 (short string buffer in str_obj + 4) */
+    *(int*)(str_obj + 0x18) = 15;  /* capacity = 15 */
 
     typedef void (__thiscall *fn_StrAssign)(void *this_str, const char *s, size_t n);
     fn_StrAssign strAssign = (fn_StrAssign)0x00408FF0;
-    strAssign(str_obj, str_name, str_len);
+    strAssign(str_obj, str_name, strlen(str_name));
 
-    /* Call ResourceManager::GetImage at 0x0048ACC0 */
-    typedef void* (__thiscall *fn_GetImage)(void *res_mgr, void *str_id);
-    fn_GetImage getImage = (fn_GetImage)0x0048ACC0;
-    void *img = getImage(res_mgr, str_obj);
+    /* FUN_00485350: ResourceManager::FindImage (safe, returns NULL if not found, does not throw) */
+    typedef void* (__thiscall *fn_FindImage)(void *res_mgr, void *str_id);
+    fn_FindImage findImage = (fn_FindImage)0x00485350;
+    void *img = findImage(res_mgr, str_obj);
 
-    /* Free heap buffer if capacity was expanded */
     if (*(int*)(str_obj + 0x18) >= 16) {
         typedef void (__cdecl *fn_Free)(void *p);
         fn_Free free_fn = (fn_Free)0x004E11D0;
         free_fn(*(void**)(str_obj + 4));
     }
+    return img;
+}
 
-    if (img) {
-        g_ImageDialogButtonLocked = img;
-        ztk_log("Successfully resolved IMAGE_DIALOG_BUTTON_LOCKED at %p", img);
+__declspec(dllexport) void __cdecl ZTK_OnRegisterResources(void *res_mgr, void *dialog_button_img)
+{
+    if (!ZTK_IsActive()) return;
+
+    g_ResMgr = res_mgr;
+    ztk_log("OnRegisterResources: res_mgr=%p, dialog_button=%p", res_mgr, dialog_button_img);
+
+    g_ImageDialogButtonLocked = ztk_get_res_image(res_mgr, "IMAGE_DIALOG_BUTTON_LOCKED");
+    if (g_ImageDialogButtonLocked) {
+        ztk_log("Successfully resolved IMAGE_DIALOG_BUTTON_LOCKED at %p", g_ImageDialogButtonLocked);
     } else {
         ztk_log("Failed to resolve IMAGE_DIALOG_BUTTON_LOCKED from ResourceManager");
     }
@@ -530,6 +541,200 @@ __declspec(dllexport) int __cdecl ZTK_CheckUserDialogAction(const StdString *nam
     }
 
     return 1; /* Action ALLOWED for all real profiles */
+}
+
+static int is_current_user_dev_tester(void)
+{
+    if (!ZTK_IsActive()) return 0;
+    void ***app_ptr = (void***)0x0057EF00;
+    if (!app_ptr || !*app_ptr) return 0;
+    void *cur_user = (*app_ptr)[0x614 / 4];
+    return is_dev_tester(cur_user);
+}
+
+typedef void (__thiscall *fn_DrawImage)(void *g, void *img, int x, int y);
+typedef void (__thiscall *fn_DrawImageCel)(void *g, void *img, int x, int y, int cel);
+typedef void (__thiscall *fn_SetColorizeImages)(void *g, int colorize);
+typedef void (__thiscall *fn_SetColor)(void *g, const PopCapColor *color);
+typedef void (__thiscall *fn_SetFont)(void *g, void *font);
+typedef void (__thiscall *fn_DrawString)(void *g, void *str, int x, int y);
+typedef int (__thiscall *fn_StringWidth)(void *font, void *str);
+
+static void ztk_draw_text_centered(void *g, void *font, const char *text, int center_x, int y, const PopCapColor *color)
+{
+    if (!g || !font || !text) return;
+    fn_SetFont setFont = (fn_SetFont)0x00447840;
+    fn_SetColor setColor = (fn_SetColor)0x00447850;
+    fn_DrawString drawStr = (fn_DrawString)0x00447DF0;
+    void **font_vt = *(void***)font;
+    fn_StringWidth strWidth = (fn_StringWidth)font_vt[0x1C / 4];
+
+    char str_obj[32];
+    ztk_init_string(str_obj, text);
+
+    setFont(g, font);
+    setColor(g, color);
+    int w = strWidth(font, str_obj);
+    drawStr(g, str_obj, center_x - (w / 2), y);
+
+    ztk_free_string(str_obj);
+}
+
+__declspec(dllexport) int __cdecl ZTK_CheckDoor5Hit(void *mapScreen, int mouseX, int mouseY, int vanilla_hit)
+{
+    (void)mapScreen;
+    if (!is_current_user_dev_tester()) return vanilla_hit;
+
+    if (vanilla_hit != -1) {
+        g_Door5Hover = 0;
+        return vanilla_hit;
+    }
+
+    /* advdoor5: center(x=323, y=201), frame size=64x50 -> x=[291, 355), y=[176, 226) */
+    if (mouseX >= 291 && mouseX < 355 && mouseY >= 176 && mouseY < 226) {
+        g_Door5Hover = 1;
+        return 12; /* Hand cursor trigger in Zuma MapScreen */
+    }
+
+    g_Door5Hover = 0;
+    return -1;
+}
+
+__declspec(dllexport) int __cdecl ZTK_CheckDoor5Click(void *mapScreen, int mouseX, int mouseY)
+{
+    if (!is_current_user_dev_tester()) return 0;
+
+    /* advdoor5 bounding box: x in [291, 355), y in [176, 226) */
+    if (mouseX >= 291 && mouseX < 355 && mouseY >= 176 && mouseY < 226) {
+        if (!g_Door5Selected) {
+            /* First click: select Door 5 */
+            g_Door5Selected = 1;
+            /* Deselect vanilla doors so MapScreen::Draw does not read local_48[4] and crash */
+            *(int*)((char*)mapScreen + 0x1B8) = -1;
+            /* Update target stage to 12 (Stage 13) so vanilla Play button also works */
+            *(int*)((char*)mapScreen + 0x160) = 12;
+
+            /* MarkDirty */
+            void **vtable = *(void***)mapScreen;
+            typedef void (__thiscall *fn_MarkDirty)(void *this_ptr);
+            fn_MarkDirty markDirty = (fn_MarkDirty)vtable[0xAC / 4];
+            markDirty(mapScreen);
+            ztk_log("Door 5 selected by DevTester (Stage 13)");
+            return 1;
+        } else {
+            /* Second click: launch Stage 13-1 directly */
+            ztk_log("Door 5 double-clicked: Launching Stage 13-1!");
+            void ***app_ptr = (void***)0x0057EF00;
+            if (app_ptr && *app_ptr) {
+                void *app = *app_ptr;
+                typedef void (__thiscall *fn_StartAdventure)(void *app, int stage);
+                fn_StartAdventure startAdv = (fn_StartAdventure)0x00440990;
+                startAdv(app, 12);
+            }
+            return 1;
+        }
+    } else {
+        /* Clicked outside Door 5: reset Door 5 selection */
+        g_Door5Selected = 0;
+        return 0;
+    }
+}
+
+__declspec(dllexport) void __cdecl ZTK_DrawTemple5(void *mapScreen, void *graphics)
+{
+    if (!is_current_user_dev_tester()) {
+        g_Door5Selected = 0;
+        g_Door5Hover = 0;
+        return;
+    }
+
+    /* If player clicked a vanilla door, vanilla set [mapScreen + 0x1B8] >= 0, deselect Door 5 */
+    if (*(int*)((char*)mapScreen + 0x1B8) != -1) {
+        g_Door5Selected = 0;
+    }
+
+    /* Lazy resolve images if needed */
+    if (!g_ImageAdvTemple5) {
+        g_ImageAdvTemple5 = ztk_get_res_image(g_ResMgr, "IMAGE_ADVTEMPLE5");
+        if (g_ImageAdvTemple5) {
+            ztk_log("Resolved IMAGE_ADVTEMPLE5 at %p", g_ImageAdvTemple5);
+        }
+    }
+    if (!g_ImageAdvDoor5) {
+        g_ImageAdvDoor5 = ztk_get_res_image(g_ResMgr, "IMAGE_ADVDOOR5");
+        if (g_ImageAdvDoor5) {
+            ztk_log("Resolved IMAGE_ADVDOOR5 at %p", g_ImageAdvDoor5);
+        }
+    }
+
+    if (!g_ImageAdvTemple5 || !g_ImageAdvDoor5) return;
+
+    fn_DrawImage drawImage = (fn_DrawImage)0x0044D470;
+    fn_DrawImageCel drawImageCel = (fn_DrawImageCel)0x00450840;
+    fn_SetColorizeImages setColorize = (fn_SetColorizeImages)0x004478B0;
+    fn_SetColor setColor = (fn_SetColor)0x00447850;
+
+    /* 1. Render advtemple5 at center(321, 198), size(391, 100) -> top-left (126, 148) */
+    drawImage(graphics, g_ImageAdvTemple5, 126, 148);
+
+    /* 2. Render advdoor5 at center(323, 201), size(64, 50) -> top-left (291, 176) */
+    int door_cel = 0; /* Frame 0: Open (Hitam) */
+    if (g_Door5Selected) {
+        door_cel = 2; /* Frame 2: Click (Merah) */
+    } else if (g_Door5Hover) {
+        door_cel = 1; /* Frame 1: Hover (Hijau) */
+    }
+    drawImageCel(graphics, g_ImageAdvDoor5, 291, 176, door_cel);
+
+    /* 3. Re-apply 50% Fog (1/2 pengaruh kabut) via IMAGE_ADVMIDDLE overlay */
+    void *advmiddle = *(void**)0x00547EB4;
+    if (advmiddle) {
+        setColorize(graphics, 1);
+        PopCapColor fogColor = { 255, 255, 255, 128 }; /* 50% opacity */
+        setColor(graphics, &fogColor);
+        drawImage(graphics, advmiddle, 0, 72);
+        setColorize(graphics, 0);
+    }
+
+    /* 4. If Door 5 is selected, draw custom Stage 13 banner */
+    if (g_Door5Selected) {
+        void *stageBadge = *(void**)0x00548080; /* IMAGE_ADVSTAGE */
+        if (stageBadge) {
+            drawImage(graphics, stageBadge, 0x121, 0x17E); /* (289, 382) */
+        }
+
+        void *fontMain14 = *(void**)0x00547EF8;
+        void *fontTitle32 = *(void**)0x00547F50;
+        void *fontBrowser = *(void**)0x00547FE0;
+
+        PopCapColor colorWhite = { 255, 255, 255, 255 };
+        PopCapColor colorGold  = { 255, 234, 1, 255 };     /* 0xFFEA01 */
+        PopCapColor colorCyan  = { 0, 229, 255, 255 };     /* 0x00E5FF */
+
+        /* Stage number "13-1" beside STAGE badge */
+        if (fontMain14) {
+            fn_SetFont setFont = (fn_SetFont)0x00447840;
+            fn_SetColor setCol = (fn_SetColor)0x00447850;
+            fn_DrawString drawStr = (fn_DrawString)0x00447DF0;
+
+            char str_num[32];
+            ztk_init_string(str_num, "13-1");
+            setFont(graphics, fontMain14);
+            setCol(graphics, &colorWhite);
+            drawStr(graphics, str_num, 0x158, 0x18C); /* (344, 396) */
+            ztk_free_string(str_num);
+        }
+
+        /* Temple Title: "THE VOID" */
+        if (fontTitle32) {
+            ztk_draw_text_centered(graphics, fontTitle32, "THE VOID", 326, 422, &colorGold);
+        }
+
+        /* Door Description: "THE PLACE OF NO ENDING" */
+        if (fontBrowser) {
+            ztk_draw_text_centered(graphics, fontBrowser, "THE PLACE OF NO ENDING", 326, 456, &colorCyan);
+        }
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)

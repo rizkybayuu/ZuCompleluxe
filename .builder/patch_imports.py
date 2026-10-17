@@ -69,7 +69,10 @@ NEW_DLLS = [
         'ZTK_SaveDetails',
         'ZTK_PreButtonDraw',
         'ZTK_CheckUserDialogAction',
-        'ZTK_OnRegisterResources'
+        'ZTK_OnRegisterResources',
+        'ZTK_DrawTemple5',
+        'ZTK_CheckDoor5Hit',
+        'ZTK_CheckDoor5Click'
     ])
 ]
 

@@ -221,6 +221,23 @@ def patch_resources_file(zuma_dir):
             text = new_text
             changed = True
 
+    # 3. Register ADVTEMPLE5 and ADVDOOR5 under AdventureScreen
+    if 'ADVTEMPLE5' not in text:
+        def insert_temple5(m):
+            return m.group(0) + '\n<Image id="ADVTEMPLE5"\t\t\t\t\tpath="advtemple5" />'
+        new_text = re.sub(r'<Image\s+id="ADVTEMPLE4"[^>]*/>', insert_temple5, text)
+        if new_text != text:
+            text = new_text
+            changed = True
+
+    if 'ADVDOOR5' not in text:
+        def insert_door5(m):
+            return m.group(0) + '\n<Image id="ADVDOOR5"\t\t\t\t\tpath="advdoor5" cols="3" />'
+        new_text = re.sub(r'<Image\s+id="ADVDOOR4C"[^>]*/>', insert_door5, text)
+        if new_text != text:
+            text = new_text
+            changed = True
+
     if changed:
         if not os.path.exists(bak_res):
             with open(bak_res, 'w', encoding='utf-8') as f:
@@ -348,6 +365,40 @@ def patch_dialog_button(zuma_dir, tables):
         print(f"  [SKIP] _Dialogbuttonlocked.gif already exists.")
 
 
+def patch_temple5_media(zuma_dir):
+    src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
+    if not os.path.isdir(src_media):
+        return
+    img_dir = os.path.join(zuma_dir, 'images')
+    if not os.path.isdir(img_dir):
+        return
+
+    print(f"[ASSET] Patching Secret Temple 5 & Door 5 media into: {img_dir}")
+
+    # 1. advtemple5.jpg and _advtemple5.gif
+    t5_jpg = os.path.join(src_media, 'advtemple5.jpg')
+    t5_gif = os.path.join(src_media, '_advtemple5.gif')
+    if os.path.exists(t5_jpg):
+        shutil.copyfile(t5_jpg, os.path.join(img_dir, 'advtemple5.jpg'))
+        print("  [OK] Copied advtemple5.jpg to images/")
+    if os.path.exists(t5_gif):
+        shutil.copyfile(t5_gif, os.path.join(img_dir, '_advtemple5.gif'))
+        print("  [OK] Copied _advtemple5.gif to images/")
+
+    # 2. advdoor5.jpg (normalized to 192x50 with cols=3)
+    d5_jpg = os.path.join(src_media, 'advdoor5.jpg')
+    dst_d5 = os.path.join(img_dir, 'advdoor5.jpg')
+    if os.path.exists(d5_jpg):
+        im = Image.open(d5_jpg)
+        if im.width != 192 or im.height != 50:
+            im = im.crop((0, 0, 192, 50))
+            im.save(dst_d5, format='JPEG', quality=95)
+            print("  [OK] Normalized and saved advdoor5.jpg (192x50) to images/")
+        else:
+            shutil.copyfile(d5_jpg, dst_d5)
+            print("  [OK] Copied advdoor5.jpg to images/")
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         print("Usage: patch_assets.py <zuma_directory>")
@@ -363,5 +414,6 @@ if __name__ == '__main__':
     patch_levels_file(z_dir)
     patch_images(z_dir, tbls)
     patch_dialog_button(z_dir, tbls)
+    patch_temple5_media(z_dir)
     print("[DONE] Assets and XML patched successfully.")
 

@@ -43,6 +43,9 @@ AOB_SITE_H  = bytes.fromhex("8B4D1C740F8B470499F7F9894610")
 AOB_SITE_I  = bytes.fromhex("8A860C01000084C0")
 AOB_SITE_J  = bytes.fromhex("8B45E885C0C745FC0000000074")
 AOB_SITE_K  = bytes.fromhex("A32C805400837DEC10")
+AOB_SITE_L  = bytes.fromhex("8B87CC0100006A00508BCE")
+AOB_SITE_M  = bytes.fromhex("8BF83BBEBC010000")
+AOB_SITE_N  = bytes.fromhex("85C07C333B86B8010000")
 
 def resolve_ztk_sites(pe_raw):
     p = pefile.PE(data=pe_raw)
@@ -191,6 +194,29 @@ def resolve_ztk_sites(pe_raw):
     site_k = text_va + idx_k
     continue_target_k = site_k + 5
 
+    # 13. Resolve Site L: MapScreen::Draw Temple 5 Render Hook (0x00436432)
+    idx_l = text_data.find(AOB_SITE_L)
+    if idx_l == -1:
+        raise RuntimeError("Could not locate Site L (MapScreen::Draw) signature")
+    site_l = text_va + idx_l
+    continue_target_l = site_l + 6
+
+    # 14. Resolve Site M: MapScreen::MouseMove Door 5 Hit Hook (0x00435638)
+    idx_m = text_data.find(AOB_SITE_M)
+    if idx_m == -1:
+        raise RuntimeError("Could not locate Site M (MapScreen::MouseMove) signature")
+    site_m = text_va + idx_m
+    continue_target_m = site_m + 8
+
+    # 15. Resolve Site N: MapScreen::MouseDown Door 5 Click Hook (0x0043569C)
+    idx_n = text_data.find(AOB_SITE_N)
+    if idx_n == -1:
+        raise RuntimeError("Could not locate Site N (MapScreen::MouseDown) signature")
+    site_n = text_va + idx_n
+    disp_n = struct.unpack('<b', text_data[idx_n + 3 : idx_n + 4])[0]
+    skip_target_n = (site_n + 4) + disp_n
+    continue_target_n = site_n + 10
+
     return {
         'site_a': site_a,
         'site_a2': site_a2,
@@ -213,7 +239,14 @@ def resolve_ztk_sites(pe_raw):
         'cleanup_target_j': cleanup_target_j,
         'continue_target_j': continue_target_j,
         'site_k': site_k,
-        'continue_target_k': continue_target_k
+        'continue_target_k': continue_target_k,
+        'site_l': site_l,
+        'continue_target_l': continue_target_l,
+        'site_m': site_m,
+        'continue_target_m': continue_target_m,
+        'site_n': site_n,
+        'skip_target_n': skip_target_n,
+        'continue_target_n': continue_target_n
     }
 
 def find_ztk_iat_entries(pe_raw):
@@ -232,7 +265,10 @@ def find_ztk_iat_entries(pe_raw):
         'ZTK_SaveDetails',
         'ZTK_PreButtonDraw',
         'ZTK_CheckUserDialogAction',
-        'ZTK_OnRegisterResources'
+        'ZTK_OnRegisterResources',
+        'ZTK_DrawTemple5',
+        'ZTK_CheckDoor5Hit',
+        'ZTK_CheckDoor5Click'
     ]
     target_funcs = {fn: ztk_dict.get(fn) for fn in expected}
     missing = [k for k, v in target_funcs.items() if v is None]
@@ -282,6 +318,7 @@ def patch_testingkit(src_path, dst_path):
         def jz(s, t): s.b += b"\x0F\x84" + struct.pack("<i", t - (s.va() + 6))
         def jnz(s, t): s.b += b"\x0F\x85" + struct.pack("<i", t - (s.va() + 6))
         def jl(s, t): s.b += b"\x0F\x8C" + struct.pack("<i", t - (s.va() + 6))
+        def jns(s, t): s.b += b"\x0F\x89" + struct.pack("<i", t - (s.va() + 6))
 
     def emit(a):
         assert a.start == new_va + len(blob)
@@ -548,6 +585,98 @@ def patch_testingkit(src_path, dst_path):
     a.jmp(sites['continue_target_k'])                                    # jmp 0x0042EEB1
     emit(a)
 
+    # Cave L: va_cave_l (Hooked from Site L @ 0x00436432)
+    # At entry: edi = MapScreen*, esi = Graphics*
+    # Replaces: mov eax, dword ptr [edi + 0x1cc] (6 bytes)
+    a = Asm(); va_cave_l = a.start
+    call_l_block = bytearray()
+    call_l_block += b"\x51"                                             # push ecx
+    call_l_block += b"\x52"                                             # push edx
+    call_l_block += b"\x56"                                             # push esi (Graphics*)
+    call_l_block += b"\x57"                                             # push edi (MapScreen*)
+    call_l_block += b"\xFF\x15" + struct.pack("<I", iat['ZTK_DrawTemple5']) # call [ZTK_DrawTemple5]
+    call_l_block += b"\x83\xC4\x08"                                     # add esp, 8
+    call_l_block += b"\x5A"                                             # pop edx
+    call_l_block += b"\x59"                                             # pop ecx
+
+    # cmp dword ptr [iat['ZTK_DrawTemple5']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_DrawTemple5']) + b"\x00")
+    # jz fallback_l
+    a.raw(b"\x74" + bytes([len(call_l_block)]))
+    a.raw(call_l_block)
+    # fallback_l:
+    a.raw(b"\x8B\x87\xCC\x01\x00\x00")                                  # mov eax, dword ptr [edi + 0x1cc]
+    a.jmp(sites['continue_target_l'])                                   # jmp 0x00436438
+    emit(a)
+
+    # Cave M: va_cave_m (Hooked from Site M @ 0x00435638)
+    # At entry: eax = vanilla hit result (-1 if no vanilla door hit)
+    # esi = MapScreen*, ebx = mouseX, [ebp + 0xc] = mouseY
+    # Replaces: mov edi, eax (2) + cmp edi, [esi + 0x1bc] (6) = 8 bytes
+    a = Asm(); va_cave_m = a.start
+    call_m_block = bytearray()
+    call_m_block += b"\x51"                                             # push ecx
+    call_m_block += b"\x52"                                             # push edx
+    call_m_block += b"\x50"                                             # push eax (vanilla_hit)
+    call_m_block += b"\xFF\x75\x0C"                                     # push dword ptr [ebp + 0xc] (mouseY)
+    call_m_block += b"\x53"                                             # push ebx (mouseX)
+    call_m_block += b"\x56"                                             # push esi (MapScreen*)
+    call_m_block += b"\xFF\x15" + struct.pack("<I", iat['ZTK_CheckDoor5Hit']) # call [ZTK_CheckDoor5Hit]
+    call_m_block += b"\x83\xC4\x10"                                     # add esp, 16
+    call_m_block += b"\x5A"                                             # pop edx
+    call_m_block += b"\x59"                                             # pop ecx
+
+    # cmp dword ptr [iat['ZTK_CheckDoor5Hit']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_CheckDoor5Hit']) + b"\x00")
+    # jz vanilla_hit_m
+    a.raw(b"\x74" + bytes([len(call_m_block)]))
+    a.raw(call_m_block)
+    # vanilla_hit_m:
+    a.raw(b"\x8B\xF8")                                                  # mov edi, eax
+    a.raw(b"\x3B\xBE\xBC\x01\x00\x00")                                  # cmp edi, dword ptr [esi + 0x1bc]
+    a.jmp(sites['continue_target_m'])                                   # jmp 0x00435640
+    emit(a)
+
+    # Cave N: va_cave_n (Hooked from Site N @ 0x0043569C)
+    # At entry: eax = vanilla hit result
+    # esi = MapScreen*, ebx = mouseX, edi = mouseY
+    # Replaces: test eax, eax (2) + jl 0x4356d3 (2) + cmp eax, [esi + 0x1b8] (6) = 10 bytes
+    a = Asm(); va_cave_n = a.start
+    a.raw(b"\x85\xC0")                                                  # test eax, eax
+    pos_jns = len(a.b)
+    a.raw(b"\x0F\x89\x00\x00\x00\x00")                                  # jns vanilla_click_n placeholder
+
+    # cmp dword ptr [iat['ZTK_CheckDoor5Click']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_CheckDoor5Click']) + b"\x00")
+    pos_jz = len(a.b)
+    a.raw(b"\x0F\x84\x00\x00\x00\x00")                                  # jz no_click_n placeholder
+
+    a.raw(b"\x51")                                                      # push ecx
+    a.raw(b"\x52")                                                      # push edx
+    a.raw(b"\x57")                                                      # push edi (mouseY)
+    a.raw(b"\x53")                                                      # push ebx (mouseX)
+    a.raw(b"\x56")                                                      # push esi (MapScreen*)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_CheckDoor5Click'])) # call [ZTK_CheckDoor5Click]
+    a.raw(b"\x83\xC4\x0C")                                              # add esp, 12
+    a.raw(b"\x5A")                                                      # pop edx
+    a.raw(b"\x59")                                                      # pop ecx
+    a.raw(b"\x85\xC0")                                                  # test eax, eax
+    a.jnz(sites['skip_target_n'])                                       # if handled != 0, jnz 0x004356D3
+
+    # no_click_n:
+    lbl_no_click_va = a.va()
+    disp_jz = lbl_no_click_va - (a.start + pos_jz + 6)
+    a.b[pos_jz + 2 : pos_jz + 6] = struct.pack("<i", disp_jz)
+    a.jmp(sites['skip_target_n'])                                       # jmp 0x004356D3
+
+    # vanilla_click_n:
+    lbl_vanilla_va = a.va()
+    disp_jns = lbl_vanilla_va - (a.start + pos_jns + 6)
+    a.b[pos_jns + 2 : pos_jns + 6] = struct.pack("<i", disp_jns)
+    a.raw(b"\x3B\x86\xB8\x01\x00\x00")                                  # cmp eax, dword ptr [esi + 0x1b8]
+    a.jmp(sites['continue_target_n'])                                   # jmp 0x004356A6
+    emit(a)
+
     print(f"[OK] Section .ztk built ({len(blob)} bytes at RVA 0x{new_rva:08X}, VA 0x{new_va:08X})")
 
     # 5. Add section .ztk to PE
@@ -641,6 +770,30 @@ def patch_testingkit(src_path, dst_path):
     assert len(patch_k) == 5
     pe.data[off_k : off_k + 5] = patch_k
     print(f"[PATCH] Site K  @ 0x{sites['site_k']:08X} -> jmp 0x{va_cave_k:08X}")
+
+    # Patch Site L: jmp va_cave_l + 1 NOP (6 bytes)
+    off_l = pe.rva_to_offset(sites['site_l'] - pe.image_base)
+    rel_l = va_cave_l - (sites['site_l'] + 5)
+    patch_l = b"\xE9" + struct.pack("<i", rel_l) + b"\x90"
+    assert len(patch_l) == 6
+    pe.data[off_l : off_l + 6] = patch_l
+    print(f"[PATCH] Site L  @ 0x{sites['site_l']:08X} -> jmp 0x{va_cave_l:08X} + 1 nop")
+
+    # Patch Site M: jmp va_cave_m + 3 NOPs (8 bytes)
+    off_m = pe.rva_to_offset(sites['site_m'] - pe.image_base)
+    rel_m = va_cave_m - (sites['site_m'] + 5)
+    patch_m = b"\xE9" + struct.pack("<i", rel_m) + b"\x90\x90\x90"
+    assert len(patch_m) == 8
+    pe.data[off_m : off_m + 8] = patch_m
+    print(f"[PATCH] Site M  @ 0x{sites['site_m']:08X} -> jmp 0x{va_cave_m:08X} + 3 nops")
+
+    # Patch Site N: jmp va_cave_n + 5 NOPs (10 bytes)
+    off_n = pe.rva_to_offset(sites['site_n'] - pe.image_base)
+    rel_n = va_cave_n - (sites['site_n'] + 5)
+    patch_n = b"\xE9" + struct.pack("<i", rel_n) + b"\x90\x90\x90\x90\x90"
+    assert len(patch_n) == 10
+    pe.data[off_n : off_n + 10] = patch_n
+    print(f"[PATCH] Site N  @ 0x{sites['site_n']:08X} -> jmp 0x{va_cave_n:08X} + 5 nops")
 
     # Patch DialogButton::Update @ 0x00433840 (NOP 2 bytes: je 0x43384d -> nop nop)
     # Ensures DialogButton always calls MarkDirty() every tick so selection changes update immediately
