@@ -611,8 +611,6 @@ __declspec(dllexport) int __cdecl ZTK_CheckDoor5Click(void *mapScreen, int mouse
             g_Door5Selected = 1;
             /* Deselect vanilla doors so MapScreen::Draw does not read local_48[4] and crash */
             *(int*)((char*)mapScreen + 0x1B8) = -1;
-            /* Update target stage to 12 (Stage 13) so vanilla Play button also works */
-            *(int*)((char*)mapScreen + 0x160) = 12;
 
             /* MarkDirty */
             void **vtable = *(void***)mapScreen;
@@ -624,6 +622,7 @@ __declspec(dllexport) int __cdecl ZTK_CheckDoor5Click(void *mapScreen, int mouse
         } else {
             /* Second click: launch Stage 13-1 directly */
             ztk_log("Door 5 double-clicked: Launching Stage 13-1!");
+            g_Door5Selected = 0;
             void ***app_ptr = (void***)0x0057EF00;
             if (app_ptr && *app_ptr) {
                 void *app = *app_ptr;
@@ -649,13 +648,12 @@ __declspec(dllexport) void __cdecl ZTK_DrawTemple5(void *mapScreen, void *graphi
     }
 
     /* If entering Adventure mode with mMaxStage >= 12, vanilla set [mapScreen + 0x1B8] >= 12.
-     * Auto-select Door 5, keep [0x1B8] = -1 to avoid vanilla stack buffer overrun, and target stage = 12.
+     * Auto-select Door 5 and keep [0x1B8] = -1 to avoid vanilla stack buffer overrun.
      */
     int cur_sel = *(int*)((char*)mapScreen + 0x1B8);
     if (cur_sel >= 12) {
         g_Door5Selected = 1;
         *(int*)((char*)mapScreen + 0x1B8) = -1;
-        *(int*)((char*)mapScreen + 0x160) = 12;
         ztk_log("DevTester entered MapScreen: Auto-selected Door 5 (Stage 13)");
     } else if (cur_sel != -1) {
         /* Player explicitly clicked a vanilla door 0..11 */
@@ -748,6 +746,17 @@ __declspec(dllexport) void __cdecl ZTK_DrawStage13Banner(void *mapScreen, void *
     if (fontBrowser) {
         ztk_draw_text_centered(graphics, fontBrowser, "THE PLACE OF NO ENDING", 326, 456, &colorGold);
     }
+}
+
+__declspec(dllexport) int __cdecl ZTK_GetSelectedStage(void *mapScreen)
+{
+    if (ZTK_IsActive() && is_current_user_dev_tester() && g_Door5Selected) {
+        ztk_log("Play button clicked with Door 5 selected: Launching Stage 13-1!");
+        g_Door5Selected = 0;
+        return 12; /* Stage 13-1 (space) */
+    }
+    if (!mapScreen) return -1;
+    return *(int*)((char*)mapScreen + 0x1B8);
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)

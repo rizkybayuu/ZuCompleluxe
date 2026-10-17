@@ -96,6 +96,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - In vanilla Zuma's `MapScreen::Draw`, foreground Temple 1 and lower scenery are rendered after Temple 4 (`0x00436499`), and the banner text is drawn at `0x00436540`..`0x00436780` only when `[MapScreen + 0x1B8] >= 0`. Drawing the Stage 13 banner at Site L (`0x00436432`) caused Temple 1 to paint over the banner, while setting `[MapScreen + 0x1B8] = -1` caused vanilla to skip banner drawing (`jl 0x00436781`).
   - Added Site O (`0x0043653A`) with Cave O (`va_cave_o`) replacing `jl 0x00436781` (6 bytes). When `[MapScreen + 0x1B8] < 0` and Door 5 is selected, Cave O invokes `ZTK_DrawStage13Banner` on top of Temple 1 to render the authentic `STAGE 13` stone badge (`IMAGE_ADVSTAGE` + `"13"` in `FONT_MAIN14`), `"THE VOID"` in `FONT_TITLE32` (`#FFFFFF`), and `"THE PLACE OF NO ENDING"` in `FONT_BROWSER` (`#FFEA01`).
   - Automatically initializes selection to Door 5 upon entering Adventure mode as `DevTester` (`[MapScreen + 0x1B8] >= 12`), matching vanilla's behavior of selecting the highest unlocked stage.
+- **Play Button Launch Dispatch for Stage 13 / Door 5 (`0x004334C0` Hook Site P)**:
+  - In vanilla `MapScreen::ButtonDepress(int btn_id)` (`0x004334A0`), clicking the PLAY button (`btn_id == 1`) reads `[edx + 0x160]` (where `edx = ButtonListener* = MapScreen + 0x58`, resolving to `[MapScreen + 0x1B8]`). When Door 5 was selected, `[MapScreen + 0x1B8]` was isolated to `-1` to prevent vanilla stack buffer overflows, causing vanilla's `jl 0x004334D9` check to abort and skip launching the level.
+  - Added Site P (`0x004334C0`) and Cave P (`va_cave_p`) in section `.ztk` (replacing 10 bytes: `mov eax, [edx + 0x160]` + `test eax, eax` + `jl 0x4334d9`).
+  - Cave P calls the new export `ZTK_GetSelectedStage(MapScreen*)`. When `DevTester` has Door 5 selected, it returns stage `12` (Stage 13-1), reloads `ecx = g_App` (`0x0057EF00`), and jumps directly to `0x004334CA` (`push eax; call StartAdventure`).
+  - Cleared legacy arbitrary writes to `mapScreen + 0x160` (which previously overlapped Door 8 bounding data) in `ZTK_CheckDoor5Click` and `ZTK_DrawTemple5`.
+  - When `zumatestingkit.dll` is absent, Cave P executes verbatim vanilla fallback logic (`mov eax, [edx + 0x160]; test eax, eax; jl 0x4334d9; jmp 0x4334ca`), maintaining 100% graceful degradation.
 
 ---
 

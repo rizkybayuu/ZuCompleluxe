@@ -47,6 +47,7 @@ AOB_SITE_L  = bytes.fromhex("8B87CC0100006A00508BCE")
 AOB_SITE_M  = bytes.fromhex("8BF83BBEBC010000")
 AOB_SITE_N  = bytes.fromhex("85C07C333B86B8010000")
 AOB_SITE_O  = bytes.fromhex("C78554FFFFFF381A50000F8C")
+AOB_SITE_P  = bytes.fromhex("8B826001000085C07C")
 
 def resolve_ztk_sites(pe_raw):
     p = pefile.PE(data=pe_raw)
@@ -227,6 +228,15 @@ def resolve_ztk_sites(pe_raw):
     continue_target_skip_o = (site_o + 6) + disp_o
     continue_target_vanilla_o = site_o + 6
 
+    # 17. Resolve Site P: MapScreen::ButtonDepress Play Button Hook (0x004334C0)
+    idx_p = text_data.find(AOB_SITE_P)
+    if idx_p == -1:
+        raise RuntimeError("Could not locate Site P (MapScreen::ButtonDepress Play Button) signature")
+    site_p = text_va + idx_p
+    continue_target_p = site_p + 10  # 0x004334CA (push eax; call StartAdventure)
+    disp_p = struct.unpack('<b', text_data[idx_p + 9 : idx_p + 10])[0]
+    skip_target_p = (site_p + 10) + disp_p  # 0x004334D9 (pop ebp; ret 4)
+
     return {
         'site_a': site_a,
         'site_a2': site_a2,
@@ -259,7 +269,10 @@ def resolve_ztk_sites(pe_raw):
         'continue_target_n': continue_target_n,
         'site_o': site_o,
         'continue_target_skip_o': continue_target_skip_o,
-        'continue_target_vanilla_o': continue_target_vanilla_o
+        'continue_target_vanilla_o': continue_target_vanilla_o,
+        'site_p': site_p,
+        'continue_target_p': continue_target_p,
+        'skip_target_p': skip_target_p
     }
 
 def find_ztk_iat_entries(pe_raw):
@@ -282,7 +295,8 @@ def find_ztk_iat_entries(pe_raw):
         'ZTK_DrawTemple5',
         'ZTK_CheckDoor5Hit',
         'ZTK_CheckDoor5Click',
-        'ZTK_DrawStage13Banner'
+        'ZTK_DrawStage13Banner',
+        'ZTK_GetSelectedStage'
     ]
     target_funcs = {fn: ztk_dict.get(fn) for fn in expected}
     missing = [k for k, v in target_funcs.items() if v is None]
@@ -728,6 +742,37 @@ def patch_testingkit(src_path, dst_path):
     a.jmp(sites['continue_target_vanilla_o'])                           # jmp 0x00436540
     emit(a)
 
+    # Cave P: va_cave_p (Hooked from Site P @ 0x004334C0)
+    # At entry: edx = ButtonListener* (MapScreen + 0x58)
+    # Replaces: mov eax, [edx + 0x160] (6) + test eax, eax (2) + jl 0x4334d9 (2) = 10 bytes
+    a = Asm(); va_cave_p = a.start
+
+    # cmp dword ptr [iat['ZTK_GetSelectedStage']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_GetSelectedStage']) + b"\x00")
+    pos_jz = len(a.b)
+    a.raw(b"\x0F\x84\x00\x00\x00\x00")                                  # jz fallback_p placeholder
+
+    # Call ZTK_GetSelectedStage(mapScreen = edx - 0x58):
+    a.raw(b"\x8D\x42\xA8")                                              # lea eax, [edx - 0x58]
+    a.raw(b"\x50")                                                      # push eax (mapScreen)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_GetSelectedStage'])) # call [ZTK_GetSelectedStage]
+    a.raw(b"\x83\xC4\x04")                                              # add esp, 4
+    a.raw(b"\x85\xC0")                                                  # test eax, eax
+    a.jl(sites['skip_target_p'])                                        # if eax < 0 -> jl 0x004334D9
+    a.raw(b"\x8B\x0D\x00\xEF\x57\x00")                                  # mov ecx, dword ptr [0x0057EF00] (reload ecx = g_App)
+    a.jmp(sites['continue_target_p'])                                   # jmp 0x004334CA (push eax; call 0x00440990)
+
+    # fallback_p:
+    lbl_fallback_va = a.va()
+    disp_jz = lbl_fallback_va - (a.start + pos_jz + 6)
+    a.b[pos_jz + 2 : pos_jz + 6] = struct.pack("<i", disp_jz)
+    a.raw(b"\x8B\x82\x60\x01\x00\x00")                                  # mov eax, dword ptr [edx + 0x160]
+    a.raw(b"\x85\xC0")                                                  # test eax, eax
+    a.jl(sites['skip_target_p'])                                        # jl 0x004334D9
+    a.raw(b"\x8B\x0D\x00\xEF\x57\x00")                                  # mov ecx, dword ptr [0x0057EF00] (reload ecx = g_App)
+    a.jmp(sites['continue_target_p'])                                   # jmp 0x004334CA
+    emit(a)
+
     print(f"[OK] Section .ztk built ({len(blob)} bytes at RVA 0x{new_rva:08X}, VA 0x{new_va:08X})")
 
     # 5. Add section .ztk to PE
@@ -853,6 +898,14 @@ def patch_testingkit(src_path, dst_path):
     assert len(patch_o) == 6
     pe.data[off_o : off_o + 6] = patch_o
     print(f"[PATCH] Site O  @ 0x{sites['site_o']:08X} -> jmp 0x{va_cave_o:08X} + 1 nop")
+
+    # Patch Site P: jmp va_cave_p + 5 NOPs (10 bytes: MapScreen::ButtonDepress Play Button @ 0x004334C0)
+    off_p = pe.rva_to_offset(sites['site_p'] - pe.image_base)
+    rel_p = va_cave_p - (sites['site_p'] + 5)
+    patch_p = b"\xE9" + struct.pack("<i", rel_p) + b"\x90\x90\x90\x90\x90"
+    assert len(patch_p) == 10
+    pe.data[off_p : off_p + 10] = patch_p
+    print(f"[PATCH] Site P  @ 0x{sites['site_p']:08X} -> jmp 0x{va_cave_p:08X} + 5 nops")
 
     # Patch DialogButton::Update @ 0x00433840 (NOP 2 bytes: je 0x43384d -> nop nop)
     # Ensures DialogButton always calls MarkDirty() every tick so selection changes update immediately
