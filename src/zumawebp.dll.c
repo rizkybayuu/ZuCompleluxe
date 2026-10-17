@@ -38,7 +38,10 @@ typedef struct {
     uint32_t   *bits;          /* last written bits */
     WebpPlayer *player;        /* NULL = no animation for this slot */
     char        path[160];
+    char        level_id[64];  /* LevelDesc mId associated with this slot */
     DWORD       resolved_at;
+    uint32_t    last_blit_crc; /* checksum of bits right after our last blit */
+    uint32_t    checked_crc;   /* checksum of bits when last resolved */
     int         used, dirty, is_sprite;
     unsigned    ticks;         /* frame change counter (for logging) */
 } Slot;
@@ -267,6 +270,91 @@ static void dump_level(const uint8_t *lv)
         fputc('\n', f);
     }
     fclose(f);
+}
+
+#define VA_G_APP 0x0057EF00u
+
+static uint32_t calc_bits_crc(const uint32_t *bits, int w, int h)
+{
+    if (!bits || w <= 0 || h <= 0) return 0;
+    size_t n = (size_t)w * (size_t)h;
+    uint32_t hval = 2166136261u;
+    size_t step = n / 64;
+    if (step < 1) step = 1;
+    for (size_t i = 0; i < n; i += step) {
+        hval ^= bits[i];
+        hval *= 16777619u;
+    }
+    return hval ? hval : 1;
+}
+
+static int read_msvc_string(const uint8_t *str_obj, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = 0;
+    if (!str_obj || IsBadReadPtr(str_obj, 0x1C)) return 0;
+    uint32_t size = *(const uint32_t *)(str_obj + 0x14);
+    uint32_t res  = *(const uint32_t *)(str_obj + 0x18);
+    if (size == 0 || size >= cap || size > 255 || size > res) return 0;
+    const char *s = (res < 0x10) ? (const char *)(str_obj + 4) : *(const char **)(str_obj + 4);
+    if (!s || IsBadReadPtr(s, size)) return 0;
+    memcpy(out, s, size);
+    out[size] = 0;
+    return (int)size;
+}
+
+static const uint8_t *get_level_desc_for_holemgr(const void *hole_mgr)
+{
+    if (!hole_mgr) return NULL;
+    void **app_ptr = (void **)(uintptr_t)VA_G_APP;
+    if (IsBadReadPtr(app_ptr, sizeof(void *)) || !*app_ptr) return NULL;
+    uint8_t *app = (uint8_t *)*app_ptr;
+    if (IsBadReadPtr(app + 0x5E4, sizeof(void *))) return NULL;
+    uint8_t *board = *(uint8_t **)(app + 0x5E4);
+    if (!board || IsBadReadPtr(board, 0x100)) return NULL;
+
+    const void *active_hm  = *(const void **)(board + 0x74);
+    const void *staging_hm = *(const void **)(board + 0x78);
+    const uint8_t *desc = NULL;
+    if (hole_mgr == active_hm) {
+        desc = *(const uint8_t **)(board + 0xF8);
+    } else if (hole_mgr == staging_hm) {
+        desc = *(const uint8_t **)(board + 0xFC);
+    }
+    if (!desc || IsBadReadPtr(desc, 0x90)) return NULL;
+    return desc;
+}
+
+static void reset_slot_player(Slot *s)
+{
+    if (!s) return;
+    if (s->player) {
+        wp_close(s->player);
+        s->player = NULL;
+    }
+    s->bits = NULL;
+    s->path[0] = 0;
+    s->resolved_at = 0;
+    s->last_blit_crc = 0;
+    s->checked_crc = 0;
+    s->dirty = 0;
+    s->ticks = 0;
+}
+
+static void invalidate_holemgr_slots_if_changed(void *level_ptr, const char *cur_level_id)
+{
+    if (!level_ptr || !cur_level_id || !cur_level_id[0]) return;
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        if (g_slots[i].used && g_slots[i].level == level_ptr) {
+            if (g_slots[i].level_id[0] != 0 && strcmp(g_slots[i].level_id, cur_level_id) != 0) {
+                logf_("LEVEL-CHANGE on holeMgr=%p: '%s' -> '%s' (closing slot %d path=%s)",
+                      level_ptr, g_slots[i].level_id, cur_level_id, i, g_slots[i].path);
+                reset_slot_player(&g_slots[i]);
+            }
+            _snprintf(g_slots[i].level_id, sizeof(g_slots[i].level_id), "%s", cur_level_id);
+            g_slots[i].level_id[sizeof(g_slots[i].level_id) - 1] = 0;
+        }
+    }
 }
 
 static Slot *get_slot(void *level, void *img)
@@ -516,7 +604,7 @@ __declspec(dllexport) void * __cdecl Anim_LoadImage(const uint8_t *str, char alp
 }
 
 /* Animate SINGLE image (DDImage/MemoryImage). is_sprite=0: level background; is_sprite=1: sprite layer. */
-static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
+static void animate_image(void *level_ptr, void *dd_image, int is_sprite, const uint8_t *level_desc, const char *cur_level_id)
 {
     if (!dd_image) return;
     g_stage = is_sprite ? "animate_image(sprite)" : "animate_image(bg)";
@@ -546,10 +634,72 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
     DWORD now = GetTickCount();
     Slot *s = get_slot(level_ptr, dd_image);
     s->is_sprite = is_sprite;
-    if (s->player && s->bits && s->bits != bits) {            /* pixel buffer address changed = different image (heap reused) */
-        wp_close(s->player); s->player = NULL; s->bits = NULL; s->path[0] = 0; s->resolved_at = 0;
+    if (cur_level_id && cur_level_id[0]) {
+        _snprintf(s->level_id, sizeof(s->level_id), "%s", cur_level_id);
+        s->level_id[sizeof(s->level_id) - 1] = 0;
     }
-    if (!s->resolved_at || (now - s->resolved_at) >= RESOLVE_INTERVAL_MS) resolve_slot(s, now, bits, w, h);
+
+    /* Layer 2A: Pixel buffer pointer changed */
+    if (s->player && s->bits && s->bits != bits) {
+        reset_slot_player(s);
+    }
+
+    /* Layer 2B: Underlying pixels in 'bits' were overwritten externally by Zuma (e.g. HoleMgr::Load) */
+    uint32_t cur_crc = calc_bits_crc(bits, w, h);
+    if (s->player && s->bits == bits && s->last_blit_crc != 0 && cur_crc != s->last_blit_crc) {
+        logf_("RESET-SLOT external pixel overwrite on %s (%s) level=%p img=%p",
+              is_sprite ? "sprite" : "bg", s->path, level_ptr, dd_image);
+        reset_slot_player(s);
+    }
+
+    /* Layer 1: Direct LevelDesc validation for level background (!is_sprite) */
+    if (!is_sprite && level_desc && !file_exists(FORCE_FILE)) {
+        char bg_img_str[260];
+        char expected_webp[300];
+        int has_bg_str = read_msvc_string(level_desc + 0x3C, bg_img_str, sizeof(bg_img_str));
+        int has_bg_webp = has_bg_str && resolve_webp_path(bg_img_str, expected_webp, sizeof(expected_webp));
+
+        if (!has_bg_webp) {
+            /* Current stage in LevelDesc does NOT use a WebP background! */
+            if (s->player) {
+                logf_("CLOSE-BG stage '%s' (image='%s') has no WebP, closing stuck %s",
+                      cur_level_id ? cur_level_id : "?", bg_img_str, s->path);
+                reset_slot_player(s);
+            }
+            s->resolved_at = now ? now : 1;
+            s->checked_crc = cur_crc;
+            return;
+        } else {
+            /* Current stage in LevelDesc explicitly maps to expected_webp */
+            if (s->player && _stricmp(s->path, expected_webp) != 0) {
+                logf_("SWITCH-BG stage '%s': '%s' -> '%s'",
+                      cur_level_id ? cur_level_id : "?", s->path, expected_webp);
+                reset_slot_player(s);
+            }
+            if (!s->player) {
+                WebpPlayer *np = wp_open(expected_webp);
+                if (np) {
+                    s->player = np;
+                    _snprintf(s->path, sizeof(s->path), "%s", expected_webp);
+                    s->path[sizeof(s->path) - 1] = 0;
+                    s->dirty = 1;
+                    s->resolved_at = now ? now : 1;
+                    s->checked_crc = cur_crc;
+                    logf_("OPEN %s %dx%d frames=%u level=%p img=%p via=LevelDesc(%s)",
+                          expected_webp, wp_width(np), wp_height(np), wp_frame_count(np),
+                          s->level, s->img, cur_level_id ? cur_level_id : "?");
+                }
+            }
+        }
+    }
+
+    /* Layer 3: Fallback / Sprite resolution — resolve immediately if bits CRC changed or never resolved */
+    if (!s->player) {
+        if (!s->resolved_at || s->checked_crc != cur_crc || (now - s->resolved_at) >= RESOLVE_INTERVAL_MS) {
+            s->checked_crc = cur_crc;
+            resolve_slot(s, now, bits, w, h);
+        }
+    }
     if (!s->player) return;
 
     g_stage = "wp_update";
@@ -562,6 +712,7 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
     blit(bits, w, h, src, wp_width(s->player), wp_height(s->player), is_sprite);
     s->bits = bits;
     s->dirty = 0;
+    s->last_blit_crc = calc_bits_crc(bits, w, h);
     g_stage = "BitsChanged";
     notify(dd_image);
     if (s->ticks++ < 3) logf_("ANIM-TICK %s %s #%u img=%p %dx%d (BitsChanged called)", is_sprite ? "sprite" : "bg", s->path, s->ticks, dd_image, w, h);
@@ -569,7 +720,7 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite)
 
 /* Sprites with pri 0..4 are stored in std::list at Level+8+k*12 (head/sentinel), node: next@+0, x@+0xC, y@+0x10, image@+0x1C.
  * (Level::Load 0x00415B10 populates, Level::DrawSprites 0x00405AF0 renders). Negative pri sprites are pre-baked to bg. */
-static void animate_sprites(void *level_ptr)
+static void animate_sprites(void *level_ptr, const uint8_t *level_desc, const char *cur_level_id)
 {
     g_stage = "animate_sprites";
     const uint8_t *lv = (const uint8_t *)level_ptr;
@@ -591,7 +742,7 @@ static void animate_sprites(void *level_ptr)
                           (unsigned)*(uintptr_t *)simg, *(int *)((uint8_t *)simg + 4), *(int *)((uint8_t *)simg + 8),
                           (void *)*(uint32_t **)((uint8_t *)simg + 0x14));
                 }
-                animate_image(level_ptr, simg, 1);
+                animate_image(level_ptr, simg, 1, level_desc, cur_level_id);
             }
             node = *(const uint8_t * const *)node;                        /* node->next */
         }
@@ -606,8 +757,18 @@ __declspec(dllexport) void __cdecl Anim_PreDraw(void *level_ptr, void *dd_image)
 {
     g_stage = "Anim_PreDraw";
     { static int pl = 0; if (pl++ < 3) logf_("PREDRAW hook active level=%p bg=%p", level_ptr, dd_image); }
-    animate_image(level_ptr, dd_image, 0);     /* background (original behavior preserved) */
-    animate_sprites(level_ptr);                /* sprite layer 0..4 */
+
+    const uint8_t *level_desc = get_level_desc_for_holemgr(level_ptr);
+    char cur_level_id[64] = {0};
+    if (level_desc) {
+        read_msvc_string(level_desc + 0x04, cur_level_id, sizeof(cur_level_id));
+        if (cur_level_id[0]) {
+            invalidate_holemgr_slots_if_changed(level_ptr, cur_level_id);
+        }
+    }
+
+    animate_image(level_ptr, dd_image, 0, level_desc, cur_level_id);     /* background */
+    animate_sprites(level_ptr, level_desc, cur_level_id);                /* sprite layer 0..4 */
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
