@@ -759,12 +759,271 @@ __declspec(dllexport) int __cdecl ZTK_GetSelectedStage(void *mapScreen)
     return *(int*)((char*)mapScreen + 0x1B8);
 }
 
+/* =========================================================================
+ * DevVIP Cheat: Instant Score Full, Floating Text, and Instant DestroyAll
+ * Trigger: Middle Mouse Button (VK_MBUTTON) during active gameplay
+ * Zero hardcoded addresses: Dynamic AOB scanning on base module
+ * ========================================================================= */
+static void *g_fn_IncScore = NULL;
+static void *g_fn_WinLevel = NULL;
+static void *g_fn_FT_Ctor = NULL;
+static void *g_fn_FT_Add = NULL;
+static void *g_fn_FT_Dtor = NULL;
+static void *g_fn_free = NULL;
+static void **g_pSoundBarFull = NULL;
+static int g_cheat_resolved = 0;
+
+static void *ztk_memmem(const void *haystack, size_t haystacklen, const void *needle, size_t needlelen)
+{
+    if (!haystack || !needle || needlelen == 0 || haystacklen < needlelen) return NULL;
+    const unsigned char *h = (const unsigned char*)haystack;
+    const unsigned char *n = (const unsigned char*)needle;
+    for (size_t i = 0; i <= haystacklen - needlelen; i++) {
+        if (h[i] == n[0] && memcmp(&h[i], n, needlelen) == 0) {
+            return (void*)&h[i];
+        }
+    }
+    return NULL;
+}
+
+static void ztk_resolve_cheat_signatures(void)
+{
+    if (g_cheat_resolved) return;
+    g_cheat_resolved = 1;
+
+    unsigned char *base = (unsigned char*)GetModuleHandleA(NULL);
+    if (!base) return;
+
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER*)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return;
+
+    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    unsigned char *text_ptr = NULL;
+    size_t text_size = 0;
+    unsigned char *rdata_ptr = NULL;
+    size_t rdata_size = 0;
+
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
+        if (memcmp(sec[i].Name, ".text\0\0\0", 8) == 0 || memcmp(sec[i].Name, ".text", 5) == 0) {
+            text_ptr = base + sec[i].VirtualAddress;
+            text_size = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        } else if (memcmp(sec[i].Name, ".rdata\0\0", 8) == 0 || memcmp(sec[i].Name, ".rdata", 6) == 0) {
+            rdata_ptr = base + sec[i].VirtualAddress;
+            rdata_size = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        }
+    }
+
+    if (!text_ptr || text_size == 0) return;
+
+    /* 1. IncScore: 55 8b ec 8b 45 08 85 c0 56 8b f1 0f 8e be 00 00 00 8b 8e b8 */
+    static const unsigned char pat_inc[] = {
+        0x55, 0x8b, 0xec, 0x8b, 0x45, 0x08, 0x85, 0xc0,
+        0x56, 0x8b, 0xf1, 0x0f, 0x8e, 0xbe, 0x00, 0x00, 0x00, 0x8b, 0x8e, 0xb8
+    };
+    g_fn_IncScore = ztk_memmem(text_ptr, text_size, pat_inc, sizeof(pat_inc));
+
+    /* 2. WinLevel: 8b f1 8b 86 b4 00 00 00 c6 80 50 06 00 00 01 (entry = match - 29) */
+    static const unsigned char pat_win[] = {
+        0x8b, 0xf1, 0x8b, 0x86, 0xb4, 0x00, 0x00, 0x00, 0xc6, 0x80, 0x50, 0x06, 0x00, 0x00, 0x01
+    };
+    unsigned char *hit_win = (unsigned char*)ztk_memmem(text_ptr, text_size, pat_win, sizeof(pat_win));
+    if (hit_win) {
+        g_fn_WinLevel = (void*)(hit_win - 29);
+    }
+
+    /* 3. FT_Ctor: 83 ec 2c 53 56 57 33 db bf 0f 00 00 00 8b f1 89 7d e0 89 5d dc (entry = match - 24) */
+    static const unsigned char pat_ft_ctor[] = {
+        0x83, 0xec, 0x2c, 0x53, 0x56, 0x57, 0x33, 0xdb, 0xbf, 0x0f, 0x00, 0x00, 0x00,
+        0x8b, 0xf1, 0x89, 0x7d, 0xe0, 0x89, 0x5d, 0xdc
+    };
+    unsigned char *hit_ft_ctor = (unsigned char*)ztk_memmem(text_ptr, text_size, pat_ft_ctor, sizeof(pat_ft_ctor));
+    if (hit_ft_ctor) {
+        g_fn_FT_Ctor = (void*)(hit_ft_ctor - 24);
+    }
+
+    /* 4. FT_Add: 55 8b ec 83 ec 08 57 8b 79 04 85 ff 89 4d f8 0f 84 24 01 00 00 */
+    static const unsigned char pat_ft_add[] = {
+        0x55, 0x8b, 0xec, 0x83, 0xec, 0x08, 0x57, 0x8b, 0x79, 0x04,
+        0x85, 0xff, 0x89, 0x4d, 0xf8, 0x0f, 0x84, 0x24, 0x01, 0x00, 0x00
+    };
+    g_fn_FT_Add = ztk_memmem(text_ptr, text_size, pat_ft_add, sizeof(pat_ft_add));
+
+    /* 5. FT_Dtor: 55 8b ec 56 8b f1 e8 85 b3 07 00 f6 45 08 01 74 09 */
+    static const unsigned char pat_ft_dtor[] = {
+        0x55, 0x8b, 0xec, 0x56, 0x8b, 0xf1, 0xe8, 0x85, 0xb3, 0x07, 0x00, 0xf6, 0x45, 0x08, 0x01, 0x74, 0x09
+    };
+    unsigned char *hit_ft_dtor = (unsigned char*)ztk_memmem(text_ptr, text_size, pat_ft_dtor, sizeof(pat_ft_dtor));
+    if (hit_ft_dtor) {
+        g_fn_FT_Dtor = (void*)hit_ft_dtor;
+        /* Resolve CRT delete/free function called by FT_Dtor: look for \x56\xE8 in next 35 bytes */
+        for (int j = 0; j < 35; j++) {
+            if (hit_ft_dtor[j] == 0x56 && hit_ft_dtor[j+1] == 0xE8) {
+                int rel32 = *(int*)&hit_ft_dtor[j+2];
+                g_fn_free = (void*)((hit_ft_dtor + j + 1) + 5 + rel32);
+                break;
+            }
+        }
+    }
+
+    /* 6. SOUND_BAR_FULL */
+    if (rdata_ptr && rdata_size > 0) {
+        unsigned char *hit_str = (unsigned char*)ztk_memmem(rdata_ptr, rdata_size, "SOUND_BAR_FULL", 15);
+        if (hit_str) {
+            unsigned char push_bytes[5];
+            push_bytes[0] = 0x68;
+            *(unsigned int*)&push_bytes[1] = (unsigned int)(uintptr_t)hit_str;
+            unsigned char *hit_push = (unsigned char*)ztk_memmem(text_ptr, text_size, push_bytes, 5);
+            if (hit_push) {
+                /* Search next 40 bytes for opcode 0xA3 (mov [ptr], eax) */
+                for (int j = 0; j < 40; j++) {
+                    if (hit_push[j] == 0xA3) {
+                        g_pSoundBarFull = *(void***)&hit_push[j+1];
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    ztk_log("Cheat Signatures Resolved (zero hardcoded addresses):");
+    ztk_log("  IncScore   = 0x%p", g_fn_IncScore);
+    ztk_log("  WinLevel   = 0x%p", g_fn_WinLevel);
+    ztk_log("  FT_Ctor    = 0x%p", g_fn_FT_Ctor);
+    ztk_log("  FT_Add     = 0x%p", g_fn_FT_Add);
+    ztk_log("  FT_Dtor    = 0x%p", g_fn_FT_Dtor);
+    ztk_log("  CRT_Free   = 0x%p", g_fn_free);
+    ztk_log("  BarFullPtr = 0x%p", g_pSoundBarFull);
+}
+
+__declspec(dllexport) void __cdecl ZTK_UpdateDevCheat(void *board)
+{
+    if (!ZTK_IsActive() || !is_current_user_dev_tester() || !board) return;
+
+    /* Do not trigger if died (2) or already won (3) */
+    int game_state = *(int*)((char*)board + 0xC8);
+    if (game_state == 2 || game_state == 3) return;
+
+    /* Rising-edge debounce for VK_MBUTTON */
+    static int s_mbutton_down = 0;
+    int is_down = (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
+    if (is_down && !s_mbutton_down) {
+        s_mbutton_down = 1;
+    } else if (!is_down) {
+        s_mbutton_down = 0;
+        return;
+    } else {
+        return; /* Still held down */
+    }
+
+    if (!g_fn_IncScore) {
+        ztk_resolve_cheat_signatures();
+    }
+
+    int cur_score = *(int*)((char*)board + 0xB8);
+    int target_score = *(int*)((char*)board + 0x134);
+    int diff = target_score - cur_score;
+    if (diff < 0) diff = 0;
+
+    /* 1. Add score difference so Zuma progress bar immediately reaches 100% full */
+    if (diff > 0 && g_fn_IncScore) {
+        typedef void (__thiscall *fn_IncScore)(void *b, int amt, char p2);
+        ((fn_IncScore)g_fn_IncScore)(board, diff, 1);
+    }
+
+    /* 2. Get client mouse coordinates */
+    POINT pt;
+    GetCursorPos(&pt);
+    void *app = *(void**)((char*)board + 0xB4);
+    HWND hwnd = NULL;
+    if (app) {
+        hwnd = *(HWND*)((char*)app + 0x2FC);
+    }
+    if (!hwnd) {
+        hwnd = GetActiveWindow();
+    }
+    if (hwnd) {
+        ScreenToClient(hwnd, &pt);
+    }
+
+    /* 3. Spawn FloatingText "+<diff>" at mouse pointer */
+    if (g_fn_FT_Ctor && g_fn_FT_Add && g_fn_FT_Dtor) {
+        char text_buf[32];
+        if (diff > 0) {
+            sprintf(text_buf, "+%d", diff);
+        } else {
+            sprintf(text_buf, "CLEAR!");
+        }
+
+        char str_obj[28];
+        ztk_init_string(str_obj, text_buf);
+
+        /* 16-byte std::vector for FloatingText */
+        char vec_buf[16];
+        memset(vec_buf, 0, sizeof(vec_buf));
+
+        /* Font 0x0B (Combo Font), Neon Cyan-Blue DevTester (0x00E5FF) */
+        typedef void (__thiscall *fn_FT_Ctor)(void *vec, void *s, int font_id, int color);
+        ((fn_FT_Ctor)g_fn_FT_Ctor)(vec_buf, str_obj, 0x0B, 0x00E5FF);
+
+        void *fx_mgr = *(void**)((char*)board + 0x7C);
+        if (fx_mgr) {
+            typedef void (__thiscall *fn_FT_Add)(void *vec, void *fx, int x, int y, int delay, int extra);
+            ((fn_FT_Add)g_fn_FT_Add)(vec_buf, fx_mgr, pt.x, pt.y, 0, 0);
+        }
+
+        /* Destruct and free the temporary vector elements */
+        void *first = *(void**)((char*)vec_buf + 4);
+        void *last  = *(void**)((char*)vec_buf + 8);
+        if (first) {
+            for (char *p = (char*)first; p != (char*)last; p += 0x2C) {
+                typedef void (__thiscall *fn_FT_Dtor)(void *ft, int flags);
+                ((fn_FT_Dtor)g_fn_FT_Dtor)(p, 0);
+            }
+            if (g_fn_free) {
+                typedef void (__cdecl *fn_CRT_Free)(void *ptr);
+                ((fn_CRT_Free)g_fn_free)(first);
+            } else {
+                free(first);
+            }
+        }
+
+        ztk_free_string(str_obj);
+    }
+
+    /* 4. Play SOUND_BAR_FULL effect */
+    if (g_pSoundBarFull && *g_pSoundBarFull && app) {
+        void **vtable = *(void***)app;
+        typedef void (__thiscall *fn_PlaySample)(void *this_app, void *sound);
+        fn_PlaySample playSample = (fn_PlaySample)vtable[0x9C / 4];
+        playSample(app, *g_pSoundBarFull);
+    }
+
+    /* 5. Set Zuma bar timers & activate DestroyAll */
+    *(int*)((char*)board + 0x148) = 0xE0;
+    *(int*)((char*)board + 0xDC)  = 0x32;
+    *(char*)((char*)board + 0x155) = 1;
+    *(char*)((char*)board + 0x15B) = 1; /* mDestroyAll = 1 */
+
+    /* 6. WinLevel: instantly triggers full destroyall chain reaction on all curves and clears level */
+    if (g_fn_WinLevel) {
+        typedef void (__thiscall *fn_WinLevel)(void *b, int p1, char p2);
+        ((fn_WinLevel)g_fn_WinLevel)(board, 1, 0);
+    }
+
+    ztk_log("DevVIP Cheat triggered: added %d points (score: %d/%d), mouse at (%ld,%ld)",
+            diff, cur_score + diff, target_score, pt.x, pt.y);
+}
+
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
     (void)h; (void)r;
     if (reason == DLL_PROCESS_ATTACH) {
         ztk_check_active();
         ztk_init_dev_profile();
+        ztk_resolve_cheat_signatures();
         ztk_log("zumatestingkit.dll loaded (Active: %d)", g_active);
     }
     return TRUE;

@@ -60,7 +60,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       - Centered cyan description `"THE PLACE OF NO ENDING"` rendered using `FONT_BROWSER` (`#00E5FF`).
       - Stage badge (`IMAGE_ADVSTAGE`) with text `"13-1"` (`FONT_MAIN14`).
     - Seamless Level Launching:
-      - Double-clicking Door 5 or clicking the vanilla `Play` button (`[MapScreen + 0x160] = 12`) immediately launches Stage 13-1 (`space`) via `StartAdventure(app, 12)`.
+      - Double-clicking Door 5 or clicking the vanilla `Play` button immediately launches Stage 13-1 (`space`) via `StartAdventure(app, 12)` using Hook Site P (`0x004334C0`) and export `ZTK_GetSelectedStage`.
+    - **DevVIP Testing Cheat (Middle Mouse Click / `VK_MBUTTON`)**:
+      - Available strictly for the `DevTester` profile during active stage gameplay (`Board`).
+      - **Dynamic Score Differential**: Computes `diff = targetScore - currentScore` and invokes `Board::IncScore(board, diff, 1)` to instantly fill the Zuma progress bar to 100%.
+      - **Floating Score Text**: Spawns PopCap `FloatingText` displaying `+<diff>` (e.g. `+8000`) floating upward directly from the mouse cursor coordinates (`ScreenToClient`), rendered in signature DevTester neon cyan-blue (`0x00E5FF`) with combo font.
+      - **Instant `destroyall` & Level Clear**: Forces `mDestroyAll = 1` (`[board + 0x15B] = 1`), plays `SOUND_BAR_FULL`, triggers Zuma bar flash timers (`0xE0` and `0x32`), and executes `Board::WinLevel(board, 1, 0)` to instantly explode all balls on every curve and clear the stage immediately.
+      - **Zero Hardcoded Addresses**: Injects Hook Site Q at `Board::Update` (`0x0040D330`) with Cave Q in section `.ztk`, dynamically resolving all internal engine routines (`IncScore`, `WinLevel`, `FloatingText::Ctor`, `FloatingText::Add`, `FloatingText::Dtor`, `CRT_Free`, and `SOUND_BAR_FULL`) via runtime PE AOB signature scanning on `GetModuleHandleA(NULL)`.
     - Profile & Dependency Isolation:
       - Completely invisible and inert for normal user profiles or when `zumatestingkit.dll` is absent, guaranteeing 100% vanilla game fidelity.
     - Dynamic PE Hooks & Safe Resource Resolution:

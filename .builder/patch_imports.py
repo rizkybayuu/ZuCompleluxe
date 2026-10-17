@@ -74,7 +74,8 @@ NEW_DLLS = [
         'ZTK_CheckDoor5Hit',
         'ZTK_CheckDoor5Click',
         'ZTK_DrawStage13Banner',
-        'ZTK_GetSelectedStage'
+        'ZTK_GetSelectedStage',
+        'ZTK_UpdateDevCheat'
     ])
 ]
 

@@ -48,6 +48,7 @@ AOB_SITE_M  = bytes.fromhex("8BF83BBEBC010000")
 AOB_SITE_N  = bytes.fromhex("85C07C333B86B8010000")
 AOB_SITE_O  = bytes.fromhex("C78554FFFFFF381A50000F8C")
 AOB_SITE_P  = bytes.fromhex("8B826001000085C07C")
+AOB_SITE_Q  = bytes.fromhex("558BEC568BF18B86B40000008B8804060000")
 
 def resolve_ztk_sites(pe_raw):
     p = pefile.PE(data=pe_raw)
@@ -237,6 +238,13 @@ def resolve_ztk_sites(pe_raw):
     disp_p = struct.unpack('<b', text_data[idx_p + 9 : idx_p + 10])[0]
     skip_target_p = (site_p + 10) + disp_p  # 0x004334D9 (pop ebp; ret 4)
 
+    # 18. Resolve Site Q: Board::Update Entry Hook (0x0040D330)
+    idx_q = text_data.find(AOB_SITE_Q)
+    if idx_q == -1:
+        raise RuntimeError("Could not locate Site Q (Board::Update Entry Hook) signature")
+    site_q = text_va + idx_q
+    continue_target_q = site_q + 6  # 0x0040D336
+
     return {
         'site_a': site_a,
         'site_a2': site_a2,
@@ -272,7 +280,9 @@ def resolve_ztk_sites(pe_raw):
         'continue_target_vanilla_o': continue_target_vanilla_o,
         'site_p': site_p,
         'continue_target_p': continue_target_p,
-        'skip_target_p': skip_target_p
+        'skip_target_p': skip_target_p,
+        'site_q': site_q,
+        'continue_target_q': continue_target_q
     }
 
 def find_ztk_iat_entries(pe_raw):
@@ -296,7 +306,8 @@ def find_ztk_iat_entries(pe_raw):
         'ZTK_CheckDoor5Hit',
         'ZTK_CheckDoor5Click',
         'ZTK_DrawStage13Banner',
-        'ZTK_GetSelectedStage'
+        'ZTK_GetSelectedStage',
+        'ZTK_UpdateDevCheat'
     ]
     target_funcs = {fn: ztk_dict.get(fn) for fn in expected}
     missing = [k for k, v in target_funcs.items() if v is None]
@@ -773,6 +784,44 @@ def patch_testingkit(src_path, dst_path):
     a.jmp(sites['continue_target_p'])                                   # jmp 0x004334CA
     emit(a)
 
+    # Cave Q: va_cave_q (Hooked from Site Q @ 0x0040D330)
+    # At entry: ecx = Board*
+    # Replaces: push ebp (1) + mov ebp, esp (2) + push esi (1) + mov esi, ecx (2) = 6 bytes
+    a = Asm(); va_cave_q = a.start
+
+    # cmp dword ptr [iat['ZTK_UpdateDevCheat']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_UpdateDevCheat']) + b"\x00")
+    pos_jz = len(a.b)
+    a.raw(b"\x0F\x84\x00\x00\x00\x00")                                  # jz skip_cheat_q placeholder
+
+    # Preserve caller-saved registers
+    a.raw(b"\x50")                                                      # push eax
+    a.raw(b"\x51")                                                      # push ecx
+    a.raw(b"\x52")                                                      # push edx
+
+    # Call ZTK_UpdateDevCheat(board = ecx):
+    a.raw(b"\x51")                                                      # push ecx (board)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_UpdateDevCheat']))  # call [ZTK_UpdateDevCheat]
+    a.raw(b"\x83\xC4\x04")                                              # add esp, 4
+
+    # Restore caller-saved registers
+    a.raw(b"\x5A")                                                      # pop edx
+    a.raw(b"\x59")                                                      # pop ecx
+    a.raw(b"\x58")                                                      # pop eax
+
+    # skip_cheat_q:
+    lbl_skip_q_va = a.va()
+    disp_jz = lbl_skip_q_va - (a.start + pos_jz + 6)
+    a.b[pos_jz + 2 : pos_jz + 6] = struct.pack("<i", disp_jz)
+
+    # Execute replaced 6 bytes:
+    a.raw(b"\x55")                                                      # push ebp
+    a.raw(b"\x8B\xEC")                                                  # mov ebp, esp
+    a.raw(b"\x56")                                                      # push esi
+    a.raw(b"\x8B\xF1")                                                  # mov esi, ecx
+    a.jmp(sites['continue_target_q'])                                   # jmp 0x0040D336
+    emit(a)
+
     print(f"[OK] Section .ztk built ({len(blob)} bytes at RVA 0x{new_rva:08X}, VA 0x{new_va:08X})")
 
     # 5. Add section .ztk to PE
@@ -906,6 +955,14 @@ def patch_testingkit(src_path, dst_path):
     assert len(patch_p) == 10
     pe.data[off_p : off_p + 10] = patch_p
     print(f"[PATCH] Site P  @ 0x{sites['site_p']:08X} -> jmp 0x{va_cave_p:08X} + 5 nops")
+
+    # Patch Site Q: jmp va_cave_q + 1 NOP (6 bytes: Board::Update @ 0x0040D330)
+    off_q = pe.rva_to_offset(sites['site_q'] - pe.image_base)
+    rel_q = va_cave_q - (sites['site_q'] + 5)
+    patch_q = b"\xE9" + struct.pack("<i", rel_q) + b"\x90"
+    assert len(patch_q) == 6
+    pe.data[off_q : off_q + 6] = patch_q
+    print(f"[PATCH] Site Q  @ 0x{sites['site_q']:08X} -> jmp 0x{va_cave_q:08X} + 1 nop")
 
     # Patch DialogButton::Update @ 0x00433840 (NOP 2 bytes: je 0x43384d -> nop nop)
     # Ensures DialogButton always calls MarkDirty() every tick so selection changes update immediately
