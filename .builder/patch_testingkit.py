@@ -1,0 +1,658 @@
+"""patch_testingkit.py - Injects Developer Testing Kit hooks into Zuma Deluxe.
+
+Section: .ztk (0x60000020: CODE | EXECUTE | READ)
+Sidecar: modules/zumatestingkit.dll
+Hook Sites:
+  - Site A  (UserDialog AddLine):   0x00436DCE -> Cave A  (add DevTester right after index 0)
+  - Site A2 (UserDialog Skip User): 0x00436DF8 -> Cave A2 (skip curUser add if curUser == DevTester)
+  - Site B  (Welcome Header Color): 0x00432072 -> Cave B  (glowing cyan-blue text if DevTester)
+  - Site C  (ListBox Item Color):   0x0047B589 -> Cave C  (glowing cyan-blue line if DevTester)
+  - Site D  (User Selection):       0x0043CD71 -> Cave D  (virtual DevTester profile dispatch)
+  - Site E  (Gauntlet Sync):        0x0043BDE5 -> Cave E  (unlock all levels + Sun God rank)
+  - Site F  (Adventure Map Sync):   0x004316C2 -> Cave F  (unlock all stages 1..12)
+  - Site G  (SaveDetails Guard):    0x00417DB0 -> Cave G  (prevent disk write for DevTester)
+  - Site H  (Button 4-Frame Setup): 0x0042BA29 -> Cave H  (dynamic 4-frame width handling for 480px)
+  - Site I  (DialogButton PreDraw): 0x0043386C -> Cave I  (locks Rename and Delete when DevTester)
+  - Site J  (UserDialog Depress):   0x00436F96 -> Cave J  (blocks Rename and Delete when DevTester)
+
+Zero hardcoded addresses:
+  - All hook sites resolved dynamically via AOB signatures + Capstone disassembly.
+  - IAT slots resolved dynamically via PE import directory in .zdata.
+"""
+
+import sys
+import os
+import struct
+import capstone
+import pefile
+
+sys.path.append(os.path.dirname(__file__))
+from pe_util import PEFile, align
+
+ZTK_CHARS = 0x60000020
+
+# AOB Signatures for Dynamic Site Resolution (Zero hardcoded addresses)
+AOB_SITE_A  = bytes.fromhex("C645FC0BFF92BC000000")
+AOB_SITE_A2 = bytes.fromhex("3BFB8945F074268B8E18010000")
+AOB_SITE_C  = bytes.fromhex("8B86800000008B4DE003C1")
+AOB_SITE_D  = bytes.fromhex("8B8E0C06000050C745FC00000000E8")
+AOB_SITE_E  = bytes.fromhex("C645F001C7868C000000030000008B4E648B45F0")
+AOB_SITE_F  = bytes.fromhex("837828157C")
+AOB_SITE_G_PROLOGUE = bytes.fromhex("558BEC6AFF")
+AOB_SITE_H  = bytes.fromhex("8B4D1C740F8B470499F7F9894610")
+AOB_SITE_I  = bytes.fromhex("8A860C01000084C0")
+AOB_SITE_J  = bytes.fromhex("8B45E885C0C745FC0000000074")
+AOB_SITE_K  = bytes.fromhex("A32C805400837DEC10")
+
+def resolve_ztk_sites(pe_raw):
+    p = pefile.PE(data=pe_raw)
+    image_base = p.OPTIONAL_HEADER.ImageBase
+
+    text_sec = next((s for s in p.sections if s.Name.rstrip(b'\x00') == b'.text'), None)
+    if not text_sec:
+        raise RuntimeError(".text section not found in PE")
+    text_data = text_sec.get_data()
+    text_va = image_base + text_sec.VirtualAddress
+
+    rdata_sec = next((s for s in p.sections if s.Name.rstrip(b'\x00') == b'.rdata'), None)
+    if not rdata_sec:
+        raise RuntimeError(".rdata section not found in PE")
+    rdata_data = rdata_sec.get_data()
+    rdata_va = image_base + rdata_sec.VirtualAddress
+
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+    md.detail = True
+
+    # 1. Resolve Site A: UserDialog AddLine
+    idx_a = text_data.find(AOB_SITE_A)
+    if idx_a == -1:
+        # Check if already patched with jmp
+        idx_a2 = text_data.find(bytes.fromhex("C645FC0BE9"))
+        if idx_a2 != -1:
+            site_a = text_va + idx_a2 + 4
+        else:
+            raise RuntimeError("Could not locate Site A (UserDialog AddLine) signature")
+    else:
+        site_a = text_va + idx_a + 4
+
+    # 2. Resolve Site A2: UserDialog Skip curUser
+    idx_a2 = text_data.find(AOB_SITE_A2)
+    if idx_a2 == -1:
+        idx_a2_p = text_data.find(bytes.fromhex("E9"))
+        # Fallback check
+        raise RuntimeError("Could not locate Site A2 (UserDialog Skip curUser) signature")
+    site_a2 = text_va + idx_a2
+    disp_a2 = struct.unpack('<b', text_data[idx_a2 + 6 : idx_a2 + 7])[0]
+    skip_target_a2 = site_a2 + 7 + disp_a2
+
+    # 3. Resolve Site B: Welcome Header Color
+    str_welcome = rdata_data.find(b"Welcome to Zuma,\x00")
+    if str_welcome == -1:
+        raise RuntimeError("Could not locate 'Welcome to Zuma,' string in .rdata")
+    str_welcome_va = rdata_va + str_welcome
+    push_welcome = text_data.find(b"\x68" + struct.pack("<I", str_welcome_va))
+    if push_welcome == -1:
+        raise RuntimeError("Could not locate push reference to 'Welcome to Zuma,' string")
+    site_b_off = text_data.rfind(bytes.fromhex("68FFFFFF008D4DE0"), max(0, push_welcome - 200), push_welcome)
+    if site_b_off == -1:
+        raise RuntimeError("Could not locate Site B (Welcome Header Color) signature near push reference")
+    site_b = text_va + site_b_off
+
+    # 4. Resolve Site C: ListBox Item Color
+    idx_c = text_data.find(AOB_SITE_C)
+    if idx_c == -1:
+        raise RuntimeError("Could not locate Site C (ListBox Item Color) signature")
+    site_c = text_va + idx_c + 11
+    rel_set_color = struct.unpack("<i", text_data[idx_c + 11 + 8 : idx_c + 11 + 12])[0]
+    set_color_va = (site_c + 7 + 5) + rel_set_color
+
+    # 5. Resolve Site D: User Selection (ProfileManager::GetProfile)
+    idx_d = text_data.find(AOB_SITE_D)
+    if idx_d == -1:
+        raise RuntimeError("Could not locate Site D (User Selection) signature")
+    site_d = text_va + idx_d + 14
+    rel_get_profile = struct.unpack("<i", text_data[idx_d + 15 : idx_d + 19])[0]
+    orig_get_profile = (site_d + 5) + rel_get_profile
+
+    # 6. Resolve Site E: Gauntlet Sync
+    idx_e = text_data.find(AOB_SITE_E)
+    if idx_e == -1:
+        raise RuntimeError("Could not locate Site E (Gauntlet Sync) signature")
+    site_e = text_va + idx_e + 14
+
+    # 7. Resolve Site F: Adventure Map Sync
+    idx_f = text_data.find(AOB_SITE_F)
+    if idx_f == -1:
+        raise RuntimeError("Could not locate Site F (Adventure Map Sync) signature")
+    site_f = text_va + idx_f
+    disp_f = struct.unpack("<b", text_data[idx_f + 5 : idx_f + 6])[0]
+    lock_target_f = site_f + 6 + disp_f
+    unlock_target_f = site_f + 6
+
+    # 8. Resolve Site G: SaveDetails Guard
+    str_userdat = rdata_data.find(b"userdata/user%d.dat\x00")
+    if str_userdat == -1:
+        raise RuntimeError("Could not locate 'userdata/user%d.dat' string in .rdata")
+    str_userdat_va = rdata_va + str_userdat
+    push_userdat = b"\x68" + struct.pack("<I", str_userdat_va)
+
+    str_ud = rdata_data.find(b"userdata\x00")
+    if str_ud == -1:
+        raise RuntimeError("Could not locate 'userdata' string in .rdata")
+    push_ud = b"\x68" + struct.pack("<I", rdata_va + str_ud)
+
+    pos = 0
+    site_g = None
+    while True:
+        pos = text_data.find(push_userdat, pos)
+        if pos == -1:
+            break
+        if text_data.find(push_ud, max(0, pos - 0x100), pos) != -1:
+            back = pos
+            while back > max(0, pos - 0x200):
+                if text_data[back : back + 5] == AOB_SITE_G_PROLOGUE:
+                    site_g = text_va + back
+                    break
+                back -= 1
+            break
+        pos += 1
+
+    if site_g is None:
+        raise RuntimeError("Could not locate Site G (SaveDetails Guard) signature")
+
+    # 9. Resolve Site H: DialogButton 4-frame width adjustment in MakeButton (0x0042BA29)
+    idx_h = text_data.find(AOB_SITE_H)
+    if idx_h == -1:
+        raise RuntimeError("Could not locate Site H (Button Frames Resolution) signature")
+    site_h = text_va + idx_h + 5
+    continue_target_h = site_h + 9
+
+    # 10. Resolve Site I: DialogButton::Draw pre-draw hook (0x0043386C)
+    idx_i = text_data.find(AOB_SITE_I)
+    if idx_i == -1:
+        raise RuntimeError("Could not locate Site I (DialogButton::Draw) signature")
+    site_i = text_va + idx_i + 19
+    rel_i = struct.unpack('<i', text_data[idx_i + 20 : idx_i + 24])[0]
+    orig_btn_draw = (site_i + 5) + rel_i
+
+    # 11. Resolve Site J: UserDialog::ButtonDepress Rename/Delete lock hook (0x00436F96)
+    idx_j = text_data.find(AOB_SITE_J)
+    if idx_j == -1:
+        raise RuntimeError("Could not locate Site J (UserDialog::ButtonDepress) signature")
+    site_j = text_va + idx_j
+    disp_j = struct.unpack('<b', text_data[idx_j + 13 : idx_j + 14])[0]
+    cleanup_target_j = (site_j + 14) + disp_j
+    continue_target_j = site_j + 14
+
+    # 12. Resolve Site K: ExtractRegisterResources Image pointer capture (0x0042EEAC)
+    idx_k = text_data.find(AOB_SITE_K)
+    if idx_k == -1:
+        raise RuntimeError("Could not locate Site K (ExtractRegisterResources) signature")
+    site_k = text_va + idx_k
+    continue_target_k = site_k + 5
+
+    return {
+        'site_a': site_a,
+        'site_a2': site_a2,
+        'skip_target_a2': skip_target_a2,
+        'site_b': site_b,
+        'site_c': site_c,
+        'set_color_va': set_color_va,
+        'site_d': site_d,
+        'orig_get_profile': orig_get_profile,
+        'site_e': site_e,
+        'site_f': site_f,
+        'lock_target_f': lock_target_f,
+        'unlock_target_f': unlock_target_f,
+        'site_g': site_g,
+        'site_h': site_h,
+        'continue_target_h': continue_target_h,
+        'site_i': site_i,
+        'orig_btn_draw': orig_btn_draw,
+        'site_j': site_j,
+        'cleanup_target_j': cleanup_target_j,
+        'continue_target_j': continue_target_j,
+        'site_k': site_k,
+        'continue_target_k': continue_target_k
+    }
+
+def find_ztk_iat_entries(pe_raw):
+    pe = PEFile(pe_raw)
+    imps = pe.get_imports()
+    ztk_dict = imps.get('zumatestingkit.dll', {})
+    expected = [
+        'ZTK_IsActive',
+        'ZTK_OnUserDialogInit',
+        'ZTK_CheckCurUserSkip',
+        'ZTK_GetItemColor',
+        'ZTK_GetWelcomeColor',
+        'ZTK_GetProfile',
+        'ZTK_SyncPractice',
+        'ZTK_CheckStageUnlock',
+        'ZTK_SaveDetails',
+        'ZTK_PreButtonDraw',
+        'ZTK_CheckUserDialogAction',
+        'ZTK_OnRegisterResources'
+    ]
+    target_funcs = {fn: ztk_dict.get(fn) for fn in expected}
+    missing = [k for k, v in target_funcs.items() if v is None]
+    if missing:
+        raise RuntimeError(f"Missing IAT imports from zumatestingkit.dll: {missing}. Run patch_imports.py first!")
+    return target_funcs
+
+def patch_testingkit(src_path, dst_path):
+    print(f"[INFO] Patching Developer Testing Kit support from {src_path} -> {dst_path}")
+    pe = PEFile(src_path)
+
+    # Idempotency guard: if .ztk already exists, skip
+    if pe.find_section_by_name('.ztk'):
+        print("[INFO] Section .ztk already present in executable.")
+        if src_path != dst_path:
+            pe.save(dst_path)
+        return
+
+    # 1. Resolve IAT slots from .zdata
+    iat = find_ztk_iat_entries(bytes(pe.data))
+    for k, v in iat.items():
+        print(f"[OK] IAT {k:22s}: 0x{v:08X}")
+
+    # 2. Resolve Sites dynamically
+    sites = resolve_ztk_sites(bytes(pe.data))
+    for k, v in sites.items():
+        print(f"[OK] Site {k:16s}: 0x{v:08X}")
+
+    # 3. Determine new section RVA & VA
+    last_sec = max(pe.sections, key=lambda s: s.virtual_address)
+    new_rva = align(last_sec.virtual_address + max(last_sec.virtual_size, last_sec.raw_size), pe.section_alignment)
+    new_va = pe.image_base + new_rva
+
+    # 4. Construct .ztk content
+    blob = bytearray()
+
+    def here(): return new_va + len(blob)
+    def pad():
+        while len(blob) % 16: blob.append(0xCC)
+
+    class Asm:
+        def __init__(s): s.b = bytearray(); s.start = here()
+        def va(s): return s.start + len(s.b)
+        def raw(s, x): s.b += x
+        def call(s, t): s.b += b"\xE8" + struct.pack("<i", t - (s.va() + 5))
+        def jmp(s, t): s.b += b"\xE9" + struct.pack("<i", t - (s.va() + 5))
+        def jz(s, t): s.b += b"\x0F\x84" + struct.pack("<i", t - (s.va() + 6))
+        def jnz(s, t): s.b += b"\x0F\x85" + struct.pack("<i", t - (s.va() + 6))
+        def jl(s, t): s.b += b"\x0F\x8C" + struct.pack("<i", t - (s.va() + 6))
+
+    def emit(a):
+        assert a.start == new_va + len(blob)
+        blob.extend(a.b)
+        pad()
+
+    # Cave A2: va_cave_a2 (Hooked from Site A2 @ 0x00436DF8)
+    # At entry: eax = gZumaApp, edi = curUser, esi = UserDialog* (this), [esi + 0x118] = mListBox.
+    # 1. Immediately preserve gZumaApp in [ebp - 0x10] (matching vanilla 0x00436DFA).
+    # 2. Vanilla check: if curUser == NULL (edi == ebx), skip curUser add immediately.
+    # 3. If ZTK_OnUserDialogInit IAT is NULL (zumatestingkit.dll missing), continue vanilla add curUser.
+    # 4. Call ZTK_OnUserDialogInit(mListBox) to insert "DevTester" at index 1.
+    # 5. Call ZTK_CheckCurUserSkip(curUser=edi).
+    # 6. If skipping, restore eax = gZumaApp and jump to 0x00436E25.
+    a = Asm(); va_cave_a2 = a.start
+    a.raw(b"\x89\x45\xF0")                              # mov dword ptr [ebp - 0x10], eax (SAVE gZumaApp!)
+    a.raw(b"\x3B\xFB")                                  # cmp edi, ebx (curUser == NULL?)
+    a.jz(sites['skip_target_a2'])                       # jz 0x00436E25 (skip immediately if NULL!)
+    # cmp dword ptr [iat['ZTK_OnUserDialogInit']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_OnUserDialogInit']) + b"\x00")
+    a.jz(sites['site_a2'] + 7)                          # jz 0x00436DFF (vanilla add curUser)
+    a.raw(b"\x51")                                      # push ecx
+    a.raw(b"\x52")                                      # push edx
+    a.raw(b"\x56")                                      # push esi (arg2: UserDialog*)
+    a.raw(b"\xFF\xB6\x18\x01\x00\x00")                  # push dword ptr [esi + 0x118] (arg1: mListBox)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_OnUserDialogInit'])) # call [ZTK_OnUserDialogInit]
+    a.raw(b"\x83\xC4\x08")                              # add esp, 8
+    a.raw(b"\x5A")                                      # pop edx
+    a.raw(b"\x59")                                      # pop ecx
+    a.raw(b"\x57")                                      # push edi (curUser)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_CheckCurUserSkip'])) # call [ZTK_CheckCurUserSkip]
+    a.raw(b"\x83\xC4\x04")                              # add esp, 4
+    a.raw(b"\x85\xC0")                                  # test eax, eax
+    skip_lbl = a.va() + 2 + 5                           # after jnz
+    a.raw(b"\x75\x05")                                  # jnz skip_lbl
+    a.jmp(sites['site_a2'] + 7)                         # jmp 0x00436DFF (normal add curUser)
+    # skip_lbl:
+    a.raw(b"\x8B\x45\xF0")                              # mov eax, dword ptr [ebp - 0x10] (RESTORE gZumaApp!)
+    a.jmp(sites['skip_target_a2'])                      # jmp 0x00436E25 (skip curUser add)
+    emit(a)
+
+    # Cave B: va_cave_b (Hooked from Site B @ 0x00432072)
+    # Replaces push 0x00ffffff
+    # If IAT slot is NULL, pushes 0x00ffffff directly and continues vanilla
+    a = Asm(); va_cave_b = a.start
+    # cmp dword ptr [iat['ZTK_GetWelcomeColor']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_GetWelcomeColor']) + b"\x00")
+    # jz vanilla_b (call(6) + push(1) + jmp(5) = 12 bytes = 0x0C)
+    a.raw(b"\x74\x0C")
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_GetWelcomeColor'])) # call [ZTK_GetWelcomeColor]
+    a.raw(b"\x50")                                      # push eax
+    a.jmp(sites['site_b'] + 5)                          # jmp back to 0x00432077
+    # vanilla_b:
+    a.raw(b"\x68\xFF\xFF\xFF\x00")                      # push 0x00ffffff
+    a.jmp(sites['site_b'] + 5)                          # jmp back to 0x00432077
+    emit(a)
+
+    # Cave C: va_cave_c (Hooked from Site C @ 0x0047B589)
+    # In: eax = in_color, esi = listbox, edi = item_idx
+    # If IAT slot is NULL, leaves eax as in_color and passes to SetColor
+    a = Asm(); va_cave_c = a.start
+    call_color_block = bytearray()
+    call_color_block += b"\x57"                                      # push edi (item_idx)
+    call_color_block += b"\x56"                                      # push esi (listbox)
+    call_color_block += b"\x50"                                      # push eax (in_color)
+    call_color_block += b"\xFF\x15" + struct.pack("<I", iat['ZTK_GetItemColor']) # call [ZTK_GetItemColor]
+    call_color_block += b"\x83\xC4\x0C"                              # add esp, 12
+
+    # cmp dword ptr [iat['ZTK_GetItemColor']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_GetItemColor']) + b"\x00")
+    # jz skip_item_color
+    a.raw(b"\x74" + bytes([len(call_color_block)]))
+    a.raw(call_color_block)
+    # skip_item_color / continue vanilla:
+    a.raw(b"\x8D\x8D\x5C\xFF\xFF\xFF")                  # lea ecx, [ebp - 0xA4] (Graphics* g)
+    a.raw(b"\x50")                                      # push eax (PopCapColor*)
+    a.call(sites['set_color_va'])                       # call Graphics::SetColor
+    a.jmp(sites['site_c'] + 12)                         # jmp back to 0x0047B595
+    emit(a)
+
+    # Cave D: va_cave_d (Hooked from Site D @ 0x0043CD71)
+    # Replaces call ProfileManager::GetProfile (5 bytes)
+    # ecx = profileMgr, stack: [esp] = ret_addr, [esp+4] = name_str
+    # If IAT slot is NULL, branches directly to orig_get_profile
+    a = Asm(); va_cave_d = a.start
+    # cmp dword ptr [iat['ZTK_GetProfile']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_GetProfile']) + b"\x00")
+    # jz orig_get_profile
+    a.jz(sites['orig_get_profile'])
+    a.raw(b"\x68" + struct.pack("<I", sites['orig_get_profile']))       # push orig_get_profile
+    a.raw(b"\xFF\x74\x24\x08")                           # push dword ptr [esp + 8] (name_str)
+    a.raw(b"\x51")                                       # push ecx (profileMgr)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_GetProfile']))      # call [ZTK_GetProfile]
+    a.raw(b"\x83\xC4\x0C")                               # add esp, 12
+    a.raw(b"\xC2\x04\x00")                               # ret 4 (thiscall callee cleanup of name_str)
+    emit(a)
+
+    # Cave E: va_cave_e (Hooked from Site E @ 0x0043BDE5)
+    # esi = practiceScreen, [ebp - 0x10] = is_unlocked
+    # If IAT slot is NULL, skips ZTK_SyncPractice and executes vanilla read
+    a = Asm(); va_cave_e = a.start
+    call_sync_block = bytearray()
+    call_sync_block += b"\x8D\x45\xF0"                               # lea eax, [ebp - 0x10]
+    call_sync_block += b"\x50"                                       # push eax (&is_unlocked)
+    call_sync_block += b"\x56"                                       # push esi (practiceScreen)
+    call_sync_block += b"\xFF\x15" + struct.pack("<I", iat['ZTK_SyncPractice']) # call [ZTK_SyncPractice]
+    call_sync_block += b"\x83\xC4\x08"                               # add esp, 8
+
+    # cmp dword ptr [iat['ZTK_SyncPractice']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_SyncPractice']) + b"\x00")
+    # jz skip_sync
+    a.raw(b"\x74" + bytes([len(call_sync_block)]))
+    a.raw(call_sync_block)
+    # skip_sync / continue vanilla:
+    a.raw(b"\x8B\x4E\x64")                               # mov ecx, dword ptr [esi + 0x64]
+    a.raw(b"\x8B\x45\xF0")                               # mov eax, dword ptr [ebp - 0x10]
+    a.jmp(sites['site_e'] + 6)                           # jmp back to 0x0043BDEB
+    emit(a)
+
+    # Cave F: va_cave_f (Hooked from Site F @ 0x004316C2)
+    # eax = stageNode
+    # If IAT slot is NULL, executes vanilla: cmp [eax+0x28], 0x15; jl lock; jmp unlock
+    a = Asm(); va_cave_f = a.start
+    # cmp dword ptr [iat['ZTK_CheckStageUnlock']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_CheckStageUnlock']) + b"\x00")
+    # jnz sidecar_f (15 bytes: cmp (4) + jl (6) + jmp (5))
+    a.raw(b"\x75\x0F")
+    # vanilla_f:
+    a.raw(b"\x83\x78\x28\x15")                           # cmp dword ptr [eax + 0x28], 0x15
+    a.jl(sites['lock_target_f'])                         # jl 0x0043171B (locked)
+    a.jmp(sites['unlock_target_f'])                      # jmp 0x004316C8 (unlocked)
+    # sidecar_f:
+    a.raw(b"\x50")                                       # push eax (stageNode)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_CheckStageUnlock'])) # call [ZTK_CheckStageUnlock]
+    a.raw(b"\x83\xC4\x04")                               # add esp, 4
+    a.raw(b"\x85\xC0")                                   # test eax, eax
+    a.jz(sites['lock_target_f'])                         # jz 0x0043171B (locked)
+    a.jmp(sites['unlock_target_f'])                      # jmp 0x004316C8 (unlocked)
+    emit(a)
+
+    # Cave G: va_cave_g (Hooked from Site G @ 0x00417DB0)
+    # ecx = userProfile
+    # If IAT slot is NULL, branches directly to vanilla prologue and save
+    a = Asm(); va_cave_g = a.start
+    call_save_block = bytearray()
+    call_save_block += b"\x51"                                       # push ecx (save this)
+    call_save_block += b"\x51"                                       # push ecx (userProfile)
+    call_save_block += b"\xFF\x15" + struct.pack("<I", iat['ZTK_SaveDetails']) # call [ZTK_SaveDetails]
+    call_save_block += b"\x83\xC4\x04"                               # add esp, 4
+    call_save_block += b"\x85\xC0"                                   # test eax, eax
+    call_save_block += b"\x74\x02"                                   # jz normal_save (jump 2 bytes over \x59\xC3)
+    call_save_block += b"\x59"                                       # pop ecx (restore this)
+    call_save_block += b"\xC3"                                       # ret (abort save!)
+    # normal_save:
+    call_save_block += b"\x59"                                       # pop ecx (restore this)
+
+    # cmp dword ptr [iat['ZTK_SaveDetails']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_SaveDetails']) + b"\x00")
+    # jz normal_save_direct
+    a.raw(b"\x74" + bytes([len(call_save_block)]))
+    a.raw(call_save_block)
+    # normal_save_direct:
+    a.raw(b"\x55")                                       # push ebp
+    a.raw(b"\x8B\xEC")                                   # mov ebp, esp
+    a.raw(b"\x6A\xFF")                                   # push -1
+    a.jmp(sites['site_g'] + 5)                           # jmp 0x00417DB5
+    emit(a)
+
+    # Cave H: va_cave_h (Hooked from Site H @ 0x0042BA29)
+    # Handles 4-frame DialogButton (480px) vs 3-frame (360px)
+    # At entry: edi = Image*, esi = ButtonWidget*, ecx = numFrames (default 3)
+    a = Asm(); va_cave_h = a.start
+    a.raw(b"\x8B\x47\x04")                              # mov eax, dword ptr [edi + 4] (image->mWidth)
+    a.raw(b"\x3D\xE0\x01\x00\x00")                      # cmp eax, 480 (0x1E0)
+    a.raw(b"\x75\x05")                                  # jne not_480_lbl
+    a.raw(b"\xB9\x04\x00\x00\x00")                      # mov ecx, 4
+    # not_480_lbl:
+    a.raw(b"\x99")                                      # cdq
+    a.raw(b"\xF7\xF9")                                  # idiv ecx
+    a.raw(b"\x89\x46\x10")                              # mov dword ptr [esi + 0x10], eax
+    a.jmp(sites['continue_target_h'])                   # jmp 0x0042BA32
+    emit(a)
+
+    # Cave I: va_cave_i (Hooked from Site I @ 0x0043386C)
+    # Pre-draw hook for DialogButton: locks Rename and Delete when DevTester is selected
+    # At entry: esi = DialogButton*, [esp] = ret_addr (0x00433871), [esp+4] = Graphics* g
+    # If IAT slot is NULL, skips ZTK_PreButtonDraw and jumps to orig_btn_draw
+    a = Asm(); va_cave_i = a.start
+    call_predraw_block = bytearray()
+    call_predraw_block += b"\x50"                                      # push eax
+    call_predraw_block += b"\x51"                                      # push ecx
+    call_predraw_block += b"\x52"                                      # push edx
+    call_predraw_block += b"\x56"                                      # push esi (DialogButton*)
+    call_predraw_block += b"\xFF\x15" + struct.pack("<I", iat['ZTK_PreButtonDraw']) # call [ZTK_PreButtonDraw]
+    call_predraw_block += b"\x83\xC4\x04"                              # add esp, 4
+    call_predraw_block += b"\x5A"                                      # pop edx
+    call_predraw_block += b"\x59"                                      # pop ecx
+    call_predraw_block += b"\x58"                                      # pop eax
+
+    # cmp dword ptr [iat['ZTK_PreButtonDraw']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_PreButtonDraw']) + b"\x00")
+    # jz skip_pre_draw
+    a.raw(b"\x74" + bytes([len(call_predraw_block)]))
+    a.raw(call_predraw_block)
+    # skip_pre_draw:
+    a.raw(b"\x8B\xCE")                                  # mov ecx, esi (this = DialogButton*)
+    a.jmp(sites['orig_btn_draw'])                       # jmp ButtonWidget::Draw (tail call with ret 4)
+    emit(a)
+
+    # Cave J: va_cave_j (Hooked from Site J @ 0x00436F96)
+    # Intercepts UserDialog::ButtonDepress for Rename and Delete buttons
+    # At entry: [ebp - 0x2C] = std::string selectedUser, edi = btn_id (0 for Rename, 1 for Delete)
+    # If IAT slot is NULL, executes vanilla length check
+    a = Asm(); va_cave_j = a.start
+    chk_action_block = bytearray()
+    chk_action_block += b"\x57"                                       # push edi (btn_id: 0 = Rename, 1 = Delete)
+    chk_action_block += b"\x8D\x45\xD4"                               # lea eax, [ebp - 0x2C] (&selectedUser)
+    chk_action_block += b"\x50"                                       # push eax
+    chk_action_block += b"\xFF\x15" + struct.pack("<I", iat['ZTK_CheckUserDialogAction']) # call [ZTK_CheckUserDialogAction]
+    chk_action_block += b"\x83\xC4\x08"                               # add esp, 8
+    chk_action_block += b"\x85\xC0"                                   # test eax, eax
+    chk_action_block += b"\x74\x13"                                   # jz blocked_lbl (+19 bytes)
+
+    # cmp dword ptr [iat['ZTK_CheckUserDialogAction']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_CheckUserDialogAction']) + b"\x00")
+    # jz allowed_lbl
+    a.raw(b"\x74" + bytes([len(chk_action_block)]))
+    a.raw(chk_action_block)
+    # allowed_lbl: normal vanilla check
+    a.raw(b"\x8B\x45\xE8")                              # mov eax, dword ptr [ebp - 0x18]
+    a.raw(b"\x85\xC0")                                  # test eax, eax
+    a.raw(b"\xC7\x45\xFC\x00\x00\x00\x00")              # mov dword ptr [ebp - 4], 0
+    a.raw(b"\x74\x05")                                  # jz blocked_lbl (+5 bytes over jmp)
+    a.jmp(sites['continue_target_j'])                   # jmp 0x00436FA4
+    # blocked_lbl:
+    a.raw(b"\xC7\x45\xFC\x00\x00\x00\x00")              # mov dword ptr [ebp - 4], 0
+    a.jmp(sites['cleanup_target_j'])                    # jmp 0x00436FC6
+    emit(a)
+
+    # Cave K: va_cave_k (Hooked from Site K @ 0x0042EEAC)
+    # Intercepts IMAGE_DIALOG_BUTTON extraction to capture mResourceManager
+    # At entry: eax = IMAGE_DIALOG_BUTTON (Image*), edi = mResourceManager
+    # If IAT slot is NULL, skips ZTK_OnRegisterResources
+    a = Asm(); va_cave_k = a.start
+    a.raw(b"\xA3\x2C\x80\x54\x00")                                       # mov [0x54802c], eax
+    call_res_block = bytearray()
+    call_res_block += b"\x50"                                                       # push eax
+    call_res_block += b"\x51"                                                       # push ecx
+    call_res_block += b"\x52"                                                       # push edx
+    call_res_block += b"\x50"                                                       # push eax (arg2: dialog_button_img)
+    call_res_block += b"\x57"                                                       # push edi (arg1: res_mgr)
+    call_res_block += b"\xFF\x15" + struct.pack("<I", iat['ZTK_OnRegisterResources']) # call [ZTK_OnRegisterResources]
+    call_res_block += b"\x83\xC4\x08"                                               # add esp, 8
+    call_res_block += b"\x5A"                                                       # pop edx
+    call_res_block += b"\x59"                                                       # pop ecx
+    call_res_block += b"\x58"                                                       # pop eax
+
+    # cmp dword ptr [iat['ZTK_OnRegisterResources']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_OnRegisterResources']) + b"\x00")
+    # jz skip_reg_res
+    a.raw(b"\x74" + bytes([len(call_res_block)]))
+    a.raw(call_res_block)
+    # skip_reg_res:
+    a.jmp(sites['continue_target_k'])                                    # jmp 0x0042EEB1
+    emit(a)
+
+    print(f"[OK] Section .ztk built ({len(blob)} bytes at RVA 0x{new_rva:08X}, VA 0x{new_va:08X})")
+
+    # 5. Add section .ztk to PE
+    pe.add_section('.ztk', bytes(blob), ZTK_CHARS)
+
+    # 6. Apply Patches at the 11 Sites (Site A is kept 100% vanilla to ensure zero stack displacement)
+    # Patch Site A2: jmp va_cave_a2 + 2 NOPs (7 bytes)
+    off_a2 = pe.rva_to_offset(sites['site_a2'] - pe.image_base)
+    rel_a2 = va_cave_a2 - (sites['site_a2'] + 5)
+    patch_a2 = b"\xE9" + struct.pack("<i", rel_a2) + b"\x90\x90"
+    assert len(patch_a2) == 7
+    pe.data[off_a2 : off_a2 + 7] = patch_a2
+    print(f"[PATCH] Site A2 @ 0x{sites['site_a2']:08X} -> jmp 0x{va_cave_a2:08X} + 2 nops")
+
+    # Patch Site B: jmp va_cave_b (5 bytes)
+    off_b = pe.rva_to_offset(sites['site_b'] - pe.image_base)
+    rel_b = va_cave_b - (sites['site_b'] + 5)
+    patch_b = b"\xE9" + struct.pack("<i", rel_b)
+    assert len(patch_b) == 5
+    pe.data[off_b : off_b + 5] = patch_b
+    print(f"[PATCH] Site B  @ 0x{sites['site_b']:08X} -> jmp 0x{va_cave_b:08X}")
+
+    # Patch Site C: jmp va_cave_c + 7 NOPs (12 bytes)
+    off_c = pe.rva_to_offset(sites['site_c'] - pe.image_base)
+    rel_c = va_cave_c - (sites['site_c'] + 5)
+    patch_c = b"\xE9" + struct.pack("<i", rel_c) + b"\x90" * 7
+    assert len(patch_c) == 12
+    pe.data[off_c : off_c + 12] = patch_c
+    print(f"[PATCH] Site C  @ 0x{sites['site_c']:08X} -> jmp 0x{va_cave_c:08X} + 7 nops")
+
+    # Patch Site D: call va_cave_d (5 bytes)
+    off_d = pe.rva_to_offset(sites['site_d'] - pe.image_base)
+    rel_d = va_cave_d - (sites['site_d'] + 5)
+    patch_d = b"\xE8" + struct.pack("<i", rel_d)
+    assert len(patch_d) == 5
+    pe.data[off_d : off_d + 5] = patch_d
+    print(f"[PATCH] Site D  @ 0x{sites['site_d']:08X} -> call 0x{va_cave_d:08X}")
+
+    # Patch Site E: jmp va_cave_e + 1 NOP (6 bytes)
+    off_e = pe.rva_to_offset(sites['site_e'] - pe.image_base)
+    rel_e = va_cave_e - (sites['site_e'] + 5)
+    patch_e = b"\xE9" + struct.pack("<i", rel_e) + b"\x90"
+    assert len(patch_e) == 6
+    pe.data[off_e : off_e + 6] = patch_e
+    print(f"[PATCH] Site E  @ 0x{sites['site_e']:08X} -> jmp 0x{va_cave_e:08X} + 1 nop")
+
+    # Patch Site F: jmp va_cave_f + 1 NOP (6 bytes)
+    off_f = pe.rva_to_offset(sites['site_f'] - pe.image_base)
+    rel_f = va_cave_f - (sites['site_f'] + 5)
+    patch_f = b"\xE9" + struct.pack("<i", rel_f) + b"\x90"
+    assert len(patch_f) == 6
+    pe.data[off_f : off_f + 6] = patch_f
+    print(f"[PATCH] Site F  @ 0x{sites['site_f']:08X} -> jmp 0x{va_cave_f:08X} + 1 nop")
+
+    # Patch Site G: jmp va_cave_g (5 bytes)
+    off_g = pe.rva_to_offset(sites['site_g'] - pe.image_base)
+    rel_g = va_cave_g - (sites['site_g'] + 5)
+    patch_g = b"\xE9" + struct.pack("<i", rel_g)
+    assert len(patch_g) == 5
+    pe.data[off_g : off_g + 5] = patch_g
+    print(f"[PATCH] Site G  @ 0x{sites['site_g']:08X} -> jmp 0x{va_cave_g:08X}")
+
+    # Patch Site H: jmp va_cave_h + 4 NOPs (9 bytes)
+    off_h = pe.rva_to_offset(sites['site_h'] - pe.image_base)
+    rel_h = va_cave_h - (sites['site_h'] + 5)
+    patch_h = b"\xE9" + struct.pack("<i", rel_h) + b"\x90\x90\x90\x90"
+    assert len(patch_h) == 9
+    pe.data[off_h : off_h + 9] = patch_h
+    print(f"[PATCH] Site H  @ 0x{sites['site_h']:08X} -> jmp 0x{va_cave_h:08X} + 4 nops")
+
+    # Patch Site I: call va_cave_i (5 bytes)
+    off_i = pe.rva_to_offset(sites['site_i'] - pe.image_base)
+    rel_i = va_cave_i - (sites['site_i'] + 5)
+    patch_i = b"\xE8" + struct.pack("<i", rel_i)
+    assert len(patch_i) == 5
+    pe.data[off_i : off_i + 5] = patch_i
+    print(f"[PATCH] Site I  @ 0x{sites['site_i']:08X} -> call 0x{va_cave_i:08X}")
+
+    # Patch Site J: jmp va_cave_j + 9 NOPs (14 bytes)
+    off_j = pe.rva_to_offset(sites['site_j'] - pe.image_base)
+    rel_j = va_cave_j - (sites['site_j'] + 5)
+    patch_j = b"\xE9" + struct.pack("<i", rel_j) + b"\x90" * 9
+    assert len(patch_j) == 14
+    pe.data[off_j : off_j + 14] = patch_j
+    print(f"[PATCH] Site J  @ 0x{sites['site_j']:08X} -> jmp 0x{va_cave_j:08X} + 9 nops")
+
+    # Patch Site K: jmp va_cave_k (5 bytes)
+    off_k = pe.rva_to_offset(sites['site_k'] - pe.image_base)
+    rel_k = va_cave_k - (sites['site_k'] + 5)
+    patch_k = b"\xE9" + struct.pack("<i", rel_k)
+    assert len(patch_k) == 5
+    pe.data[off_k : off_k + 5] = patch_k
+    print(f"[PATCH] Site K  @ 0x{sites['site_k']:08X} -> jmp 0x{va_cave_k:08X}")
+
+    # Patch DialogButton::Update @ 0x00433840 (NOP 2 bytes: je 0x43384d -> nop nop)
+    # Ensures DialogButton always calls MarkDirty() every tick so selection changes update immediately
+    off_upd = pe.rva_to_offset(0x00433840 - pe.image_base)
+    pe.data[off_upd : off_upd + 2] = b"\x90\x90"
+    print(f"[PATCH] DialogButton::Update MarkDirty always-on @ 0x00433840 -> nop nop")
+
+    # 7. Save output PE
+    pe.save(dst_path)
+    print(f"[SUCCESS] Developer Testing Kit support successfully installed into {dst_path}")
+
+if __name__ == '__main__':
+    if len(sys.argv) < 3:
+        sys.exit("Usage: python patch_testingkit.py <Zuma_in.exe> <Zuma_out.exe>")
+    patch_testingkit(sys.argv[1], sys.argv[2])

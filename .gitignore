@@ -5,6 +5,9 @@ build_*.log
 # Temporary and backup directories
 .backup/
 .testing/
+.build/
+.test/
+build_tmp/
 
 # Raw intermediate decompiler dumps and local tools
 .functions/

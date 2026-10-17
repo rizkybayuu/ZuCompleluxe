@@ -46,6 +46,8 @@ OVERLAY_DRAW_EXPECT = bytes.fromhex("558BEC8B450C")
 HOLE_BG_END_EXPECT  = bytes.fromhex("8B477433DB")
 HOLE_LOOP_PREFIX    = bytes.fromhex("53568BCFE8")
 
+
+
 HOLE_MIN_CURVE = 3
 
 ZEP2_CHARS = 0x60000020  # IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ
@@ -87,7 +89,6 @@ def patch_extrapath_stage2(src, dst):
     hole_bg_end_va  = sites['STAGE2_HOLE_BG_END']
     hole_loop_va    = sites['STAGE2_HOLE_DRAW_LOOP']
     static_board_va = sites['STAGE2_STATIC_BOARD_DRAW']
-
     hole_funcs = {hole_hook1: 0x08, hole_hook2: 0x08, hole_hook3: 0x10}
     hole_prologues = {
         hole_hook1: (6, "752d295d4b35e84bb368c9514d4c5fc8dd12e5ea23bbc5bf50c4d518aca7d346"),
@@ -204,9 +205,14 @@ def patch_extrapath_stage2(src, dst):
     a = Asm(); va_swap = a.start
     a.raw(b"\x51")                          # push ecx
     a.call(count_fn)                        # call count_fn -> eax = vanilla curve count
-    a.raw(b"\x59\x50")                      # pop ecx ; push eax
+    a.raw(b"\x59")                          # pop ecx
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_extracount) + b"\x00") # cmp dword ptr [va_ptr_extracount], 0
+    jz_extra = len(a.b); a.raw(b"\x74\x00") # jz skip_extra
+    a.raw(b"\x50")                          # push eax
     a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_extracount))  # call dword ptr [va_ptr_extracount] -> eax = extra count
-    a.raw(b"\x5A\x01\xD0\xC3")              # pop edx ; add eax, edx ; ret
+    a.raw(b"\x5A\x01\xD0")                  # pop edx ; add eax, edx
+    a.b[jz_extra+1] = len(a.b) - (jz_extra+2) # skip_extra:
+    a.raw(b"\xC3")                          # ret
     emit(a)
 
     # Cave B: va_bind (ZEP_BindExtras in FUN_00418c40)
@@ -231,6 +237,8 @@ def patch_extrapath_stage2(src, dst):
     a = Asm(); va_desc1 = a.start
     a.raw(b"\x83\xFF\x03")                  # cmp edi, 3
     jl_desc1 = len(a.b); a.raw(b"\x7C\x00") # jl vanilla
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_getdesc) + b"\x00") # cmp dword ptr [va_ptr_getdesc], 0
+    je_desc1_null = len(a.b); a.raw(b"\x74\x00") # je vanilla
     a.raw(b"\x52")                          # push edx (PRESERVE HoleMgr*)
     a.raw(b"\x57\x50")                      # push edi ; push eax
     a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call [ZEP_GetCurveDesc]
@@ -238,6 +246,7 @@ def patch_extrapath_stage2(src, dst):
     a.raw(b"\x5A")                          # pop edx (RESTORE HoleMgr*)
     a.raw(b"\xC3")                          # ret
     a.b[jl_desc1+1] = len(a.b) - (jl_desc1+2) # vanilla:
+    a.b[je_desc1_null+1] = len(a.b) - (je_desc1_null+2)
     a.raw(b"\x8D\x84\x01\xAC\x00\x00\x00")  # lea eax, [ecx + eax + 0xac]
     a.raw(b"\xC3")                          # ret
     emit(a)
@@ -248,6 +257,8 @@ def patch_extrapath_stage2(src, dst):
     a = Asm(); va_desc2 = a.start
     a.raw(b"\x83\x7E\x1C\x03")              # cmp dword ptr [esi + 0x1c], 3
     jl_desc2 = len(a.b); a.raw(b"\x7C\x00") # jl vanilla
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_getdesc) + b"\x00") # cmp dword ptr [va_ptr_getdesc], 0
+    je_desc2_null = len(a.b); a.raw(b"\x74\x00") # je vanilla
     a.raw(b"\x51\x50")                      # push ecx ; push eax (PRESERVE)
     a.raw(b"\xFF\x76\x1C\x50")              # push dword ptr [esi + 0x1c] ; push eax
     a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call [ZEP_GetCurveDesc]
@@ -256,6 +267,7 @@ def patch_extrapath_stage2(src, dst):
     a.raw(b"\x58\x59")                      # pop eax ; pop ecx (RESTORE)
     a.raw(b"\xC3")                          # ret
     a.b[jl_desc2+1] = len(a.b) - (jl_desc2+2) # vanilla:
+    a.b[je_desc2_null+1] = len(a.b) - (je_desc2_null+2)
     a.raw(b"\x8D\x94\x01\xAC\x00\x00\x00")  # lea edx, [ecx + eax + 0xac]
     a.raw(b"\xC3")                          # ret
     emit(a)
@@ -266,6 +278,8 @@ def patch_extrapath_stage2(src, dst):
     a = Asm(); va_desc3 = a.start
     a.raw(b"\x83\x79\x1C\x03")              # cmp dword ptr [ecx + 0x1c], 3
     jl_desc3 = len(a.b); a.raw(b"\x7C\x00") # jl vanilla
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_getdesc) + b"\x00") # cmp dword ptr [va_ptr_getdesc], 0
+    je_desc3_null = len(a.b); a.raw(b"\x74\x00") # je vanilla
     a.raw(b"\x51\x52\x50")                  # push ecx ; push edx ; push eax (PRESERVE)
     a.raw(b"\xFF\x71\x1C\x50")              # push dword ptr [ecx + 0x1c] ; push eax
     a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call [ZEP_GetCurveDesc]
@@ -274,6 +288,7 @@ def patch_extrapath_stage2(src, dst):
     a.raw(b"\x58\x5A\x59")                  # pop eax ; pop edx ; pop ecx (RESTORE)
     a.raw(b"\xC3")                          # ret
     a.b[jl_desc3+1] = len(a.b) - (jl_desc3+2) # vanilla:
+    a.b[je_desc3_null+1] = len(a.b) - (je_desc3_null+2)
     a.raw(b"\x8D\x9C\x02\xAC\x00\x00\x00")  # lea ebx, [edx + eax + 0xac]
     a.raw(b"\xC3")                          # ret
     emit(a)
@@ -372,12 +387,17 @@ def patch_extrapath_stage2(src, dst):
 
     # Cave J3: va_draw_prio_layer (Hooked from STAGE2_OVERLAY_DRAW @ FUN_00405af0)
     # Draws Overlays[priority] first, then draws Skulls[priority] (with mBrilliance glow) on top!
+    # If zumaextrapath.dll is missing (va_ptr_checkholeprio is 0), skips hole loop to keep vanilla overlays
     a = Asm(); va_draw_prio_layer = a.start
     a.raw(b"\x55\x8B\xEC\x56\x8B\xF1")      # push ebp ; mov ebp, esp ; push esi ; mov esi, ecx
     a.raw(b"\xFF\x75\x0C\xFF\x75\x08\x8B\xCE") # push [ebp+0x0c] ; push [ebp+0x08] ; mov ecx, esi
     a.call(va_orig_5af0)                    # call original FUN_00405af0 (ret 8)
+    # Check if zumaextrapath.dll is active
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_checkholeprio) + b"\x00")
+    jz_skip_hole_layer = len(a.b); a.raw(b"\x74\x00")
     a.raw(b"\xFF\x75\x08\x8B\xCE")          # push [ebp+0x08] ; mov ecx, esi
     a.call(va_run_hole_loop)                # call va_run_hole_loop (ret 4)
+    a.b[jz_skip_hole_layer + 1] = len(a.b) - (jz_skip_hole_layer + 2) # skip_hole_layer:
     a.raw(b"\x5E\x5D\xC2\x08\x00")          # pop esi ; pop ebp ; ret 8
     emit(a)
 
@@ -404,10 +424,21 @@ def patch_extrapath_stage2(src, dst):
     emit(a)
 
     # Cave L: va_draw_static_board (Hooked from STAGE2_STATIC_BOARD_DRAW @ FUN_00407300)
-    # Draws background via FUN_00407250, then loops prio = 0..4 calling va_draw_prio_layer
+    # If zumaextrapath.dll is absent: calls FUN_00407250 directly (draws background and all skulls once)
+    # If present: calls FUN_00407250 (draws background only), then loops prio = 0..4 calling va_draw_prio_layer
     a = Asm(); va_draw_static_board = a.start
     a.raw(b"\x55\x8B\xEC\x56\x57\x8B\xF1")  # push ebp ; mov ebp, esp ; push esi ; push edi ; mov esi, ecx
-    a.raw(b"\xFF\x75\x08")                  # push dword ptr [ebp + 8] (Graphics *g)
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_checkholeprio) + b"\x00") # cmp dword ptr [va_ptr_checkholeprio], 0
+    jnz_prio = len(a.b); a.raw(b"\x75\x00")
+
+    # Vanilla fallback: draw background & skulls via FUN_00407250
+    a.raw(b"\xFF\x75\x08\x8B\xCE")          # push dword ptr [ebp + 8] ; mov ecx, esi
+    a.call(draw_bg_va)                      # call FUN_00407250 (ret 4)
+    a.raw(b"\x5F\x5E\x5D\xC2\x04\x00")      # pop edi ; pop esi ; pop ebp ; ret 4
+
+    # Custom prio loop (zumaextrapath.dll active):
+    a.b[jnz_prio + 1] = len(a.b) - (jnz_prio + 2)
+    a.raw(b"\xFF\x75\x08\x8B\xCE")          # push dword ptr [ebp + 8] ; mov ecx, esi
     a.call(draw_bg_va)                      # call FUN_00407250 (draws background only, ret 4)
     a.raw(b"\x33\xFF")                      # xor edi, edi (prio = 0)
     loop_prio_off = len(a.b)
@@ -418,6 +449,25 @@ def patch_extrapath_stage2(src, dst):
     a.raw(b"\x7C" + struct.pack("b", jl_disp)) # jl loop_prio_off
     a.raw(b"\x5F\x5E\x5D\xC2\x04\x00")      # pop edi ; pop esi ; pop ebp ; ret 4
     emit(a)
+
+    # Cave M: va_cave_hole_bg_end (Hooked from STAGE2_HOLE_BG_END @ 0x0040727C)
+    # If zumaextrapath.dll is absent (va_ptr_checkholeprio == 0):
+    #   Executes stolen instructions (mov eax, [edi+0x74]; xor ebx, ebx) and jumps back to 0x00407281
+    #   to let the vanilla hole drawing loop in FUN_00407250 render all skulls normally!
+    # If zumaextrapath.dll is present:
+    #   Jumps to epilogue_va to skip the loop, allowing Cave J3 to render skulls per-priority layer.
+    a = Asm(); va_cave_hole_bg_end = a.start
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_checkholeprio) + b"\x00") # cmp dword ptr [va_ptr_checkholeprio], 0
+    jnz_skip_holes = len(a.b); a.raw(b"\x75\x00")                         # jnz .skip_holes
+    # Vanilla fallback path:
+    a.raw(HOLE_BG_END_EXPECT)                                              # mov eax, [edi + 0x74] ; xor ebx, ebx
+    a.jmp(hole_bg_end_va + 5)                                              # jmp 0x00407281 (test eax, eax ; jle epilogue_va)
+    # .skip_holes (Mod active):
+    a.b[jnz_skip_holes + 1] = len(a.b) - (jnz_skip_holes + 2)
+    a.jmp(epilogue_va)                                                     # jmp 0x004072F7 (epilogue ret 4)
+    emit(a)
+
+
 
     # 5. Add section .zep2 (0x60000020: CODE | EXECUTE | READ)
     new_sec = pe.add_section('.zep2', blob, ZEP2_CHARS)
@@ -494,7 +544,7 @@ def patch_extrapath_stage2(src, dst):
     write_site('STAGE2_OVERLAY_DRAW', overlay_draw_va, OVERLAY_DRAW_EXPECT,
                b"\xE9" + struct.pack("<i", va_draw_prio_layer - (overlay_draw_va + 5)) + b"\x90")
     write_site('STAGE2_HOLE_BG_END', hole_bg_end_va, HOLE_BG_END_EXPECT,
-               b"\xE9" + struct.pack("<i", epilogue_va - (hole_bg_end_va + 5)))
+               b"\xE9" + struct.pack("<i", va_cave_hole_bg_end - (hole_bg_end_va + 5)))
     write_site('STAGE2_HOLE_DRAW_LOOP', hole_loop_va, hole_loop_expect,
                b"\xE9" + struct.pack("<i", va_hole_loop_check - (hole_loop_va + 5)) + b"\x90\x90\x90\x90")
     write_site('STAGE2_STATIC_BOARD_DRAW', static_board_va, static_board_expect,

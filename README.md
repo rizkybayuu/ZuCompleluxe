@@ -1,92 +1,117 @@
-# ZuCompleluxe (v0.3.0.3)
+# ZuCompleluxe (v0.4.0)
 
-> **Version:** 0.3.0.3  
+> **Version:** 0.4.0  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap / Regional PE Builds)  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
-**ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), and lightweight sidecar DLLs.
+**ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), automated asset synthesis, and 6 modular, fully optional sidecar DLLs.
 
-This framework represents the foundational engine layer (**v0.3.0.3**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.4.0**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 ---
 
 ## Core Architecture & Engineering Philosophy
 
-The framework adheres to two primary reverse-engineering principles:
+The framework is built upon three core reverse-engineering pillars:
 
-### 1. Zuma.exe-Exclusive Binary Patching (Untouched Vanilla Ecosystem)
-Modifications are isolated strictly within `Zuma.exe`:
-- **Exclusive Executable Modifications**: All engine modifications, hook stubs, and feature extensions are concentrated 100% within `Zuma.exe` through native PE section injection (`.zdata`, `.zcol`, `.anim`, `.zep`, `.zep2`) and modular sidecar DLL calls.
-- **Untouched Commercial Dependencies**: Third-party commercial retail dependencies—specifically `zumares.dll` (GameHouse DRM handshake and CRT startup decoder) and `bass.dll` (Un4seen audio engine)—remain 100% untouched vanilla. They are neither wrapped, patched, nor redistributed.
+### 1. `Zuma.exe`-Exclusive Binary Patching & `modules\` Isolation
+Modifications are isolated cleanly from vanilla game files:
+- **Exclusive Executable Modifications**: All engine modifications, hook stubs, and feature extensions are concentrated 100% within `Zuma.exe` through native PE section injection (`.zdata`, `.zldr`, `.zcol`, `.anim`, `.zep`, `.zep2`, `.zcm`, `.zcc`, `.ztk`).
+- **Dedicated `modules\` Subdirectory**: All 6 custom sidecar DLLs (`zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`) are housed inside `modules\` to keep the root game directory clean, while original vanilla files are backed up automatically to `modules\bak\`.
+- **Untouched Commercial Dependencies**: Third-party commercial retail dependencies—specifically `zumares.dll` (GameHouse DRM handshake and CRT startup decoder) and `bass.dll` (Un4seen audio engine)—remain 100% untouched vanilla.
 
-### 2. Semantic Unique Attributes over Rigid Hardcoded Addresses (AOB Signature Scanning)
-Legacy patches rely on brittle hardcoded virtual addresses (`0x00418B15`, `0x00406B20`, etc.) that break across binary re-alignments and distributor releases. ZuCompleluxe replaces static address patching with **Dynamic AOB (Array of Bytes) & Capstone Structural Scanning**:
+### 2. 100% Independent & Optional Sidecar Architecture (Zero-Dependency Graceful Degradation)
+Every sidecar DLL in ZuCompleluxe is completely optional and independent:
+- **Dynamic Runtime Sidecar Loader (`.zldr` @ `0x0058C000`)**: `DataDirectory[1]` (Import Directory) is terminated immediately after the vanilla DLL descriptors so the Windows PE loader never aborts startup or displays "DLL Not Found" dialogs if sidecars are missing. At startup, `.zldr` dynamically loads present DLLs from `modules\` (with root fallback) via `LoadLibraryA` and populates `.zdata` IAT slots via `GetProcAddress` before jumping to the original PopCap entry point (`0x00589000`).
+- **Airtight Per-Hook IAT Fallbacks**: Every code cave across `.zcol`, `.anim`, `.zep2`, `.zcm`, `.zcc`, and `.ztk` performs a null-check on its `.zdata` IAT pointer before calling into any sidecar:
+  - **Missing `zumaextracolor.dll`**: In-engine fallback copies all 36 vanilla ball/powerup `Image*` globals into `.zdata` lookup arrays and clamps Adventure/Gauntlet curves to `<= 6` colors.
+  - **Missing `zumaextrapath.dll`**: Curves 4..10 are safely ignored (`<= 3` curves), and `STAGE2_HOLE_BG_END` (Cave M) + `STAGE2_STATIC_BOARD_DRAW` (Cave L) automatically restore the vanilla `FUN_00407250` hole drawing loop so skulls and glowing eye animations render normally.
+  - **Missing `zumacustommap.dll`**: Gauntlet mode falls back to the 12 vanilla stages and standard level pickers.
+  - **Missing `zumacplxcredit.dll`**: Credits roll falls back to the vanilla credit table (`0x00503A08` / `0x0054948C`) and standard fonts.
+  - **Missing `zumatestingkit.dll`**: User profile dialog, stage unlocking, Gauntlet defaults, and button rendering run as pure vanilla.
+  - **Missing `zumawebp.dll`**: Image loader falls back directly to PopCap's built-in ImageLib (`.jpg`, `.png`, `.gif`).
+
+### 3. Semantic Unique Attributes over Rigid Hardcoded Addresses (AOB Signature Scanning)
+Legacy patches rely on brittle hardcoded virtual addresses that break across binary re-alignments and distributor releases. ZuCompleluxe replaces static address patching with **Dynamic AOB (Array of Bytes) & Capstone Structural Scanning**:
 - **Semantic Instruction Fingerprinting**: The patcher scans raw `.text` opcodes using semantic instruction fingerprints (allocation calls with `push 0x12C`, register swap sequences, unique struct displacements such as `[esi + 0x5C]`, and opcode color divisors) rather than static addresses.
-- **In-Place Unique Attribute Modification**: Once matched structurally, the patcher modifies targeted attribute constants in-place:
-  - Allocation capacity: `push 0x12C` (300 B) → `push 0x308` (776 B)
-  - Vector constructor bounds: `push 3` (`6A 03`) → `push 10` (`6A 0A`)
-  - Frog ball color divisor: `6` → `11`
+- **In-Place Unique Attribute Modification**:
+  - Allocation capacity: `push 0x12C` (300 B) -> `push 0x308` (776 B)
+  - Vector constructor bounds: `push 3` (`6A 03`) -> `push 10` (`6A 0A`)
+  - Frog ball color divisor: `6` -> `11`
   - Sentinel descriptor status: default `mNumColors` set to `0` to discriminate explicit XML overrides from unassigned slots.
   - Loop redirection: Active and staging curve pointer arrays repointed to dynamic heap arrays.
-- **Dynamic Runtime Config Injection (`.zdata`)**: Engine function RVAs (`Curve::Curve`, `CurveDesc`, `std::string::assign`, `Curve::Init`, `op_new`, etc.) and buffer limits (`max_holes`) are resolved at build time and injected into `ZEP_EngineConfig` v2 in section `.zdata` (+0x400). Sidecar C code consumes this table dynamically with zero hardcoded machine addresses.
-
----
-
-## Resolved Critical Bugs (from v0.2.0 to v0.3.0)
-
-During multi-curve stress testing under Windows *PageHeap* on complex 10-path layouts (`spiral`), several latent architectural limits in PopCap's 2003 engine were diagnosed and resolved in **v0.3.0**:
-
-### 1. `Ball::mNearestWaypoint` UAF / Out-of-Bounds Crash (Access Violation @ `0x00401D46`)
-- **Root Cause (v0.2.0)**: In the vanilla binary, each `Ball` struct allocates an array for only 3 curve waypoints (`mNearestWaypoint[3]` at offsets `+0x9C..+0xA4`, chunk size `0xA8`). When processing curve index $\ge 4$ (`EAX >= 3`), the waypoint setter (`0x00401D20`) and getter (`0x00401D40`) read and wrote past the end of the chunk (`+0xA8`), triggering wild writes into neighbor heap chunks (`Gun::Draw`, `RtlFreeHeap`) and causing an immediate PageHeap fault.
-- **Resolution (v0.3.0)**: Repointed all waypoint setter and getter call sites to safe, dynamically managed sidecar implementations.
-
-### 2. Latent `TreasurePoint` Coin Distance Loop Crash (`FUN_00413BA0` @ `0x00413D0B` / `0x00413D48`)
-- **Root Cause (v0.2.0)**: XML `TreasurePoint` nodes are allocated as 28-byte list nodes (`push 0x1C`), storing distances for only 3 curves (`dist[3]` at `node+0x10..+0x1B`). The coin processing loop in `FUN_00413BA0` iterated up to `mNumCurves` (10 curves). On iteration 5 (`EDI=4`), reading `node+0x20` struck the PageHeap guard page (`0x2BA2B000`), crashing with an Access Violation.
-- **Resolution (v0.3.0)**: Installed semantic clamp caves (`min(mNumCurves, 3)`) in `.zep2` (`STAGE2_TREASURE_CLAMP_A` & `CLAMP_B`), safely bounding distance reads.
-
-### 3. Latent `DescReset` Heap Overwrite Loop (`FUN_00421A10` @ `0x00421BF7` / `0x00421C61`)
-- **Root Cause (v0.2.0)**: The curve descriptor reset loop wrote `LevelDesc + i * 0x7C` up to `mNumCurves` times. Vanilla `LevelDesc` is allocated as `0x220` bytes (holding only 3 records @ 0x7C bytes). For curves $\ge 4$, iterations wrote beyond chunk bounds.
-- **Resolution (v0.3.0)**: Installed semantic clamp caves (`min(mNumCurves, 3)`) on registers `ECX` and `EAX` in `.zep2` (`STAGE2_DESCRESET_CLAMP_A` & `CLAMP_B`).
-
-### 4. Missing Skulls on Path 9 & 10 (`spiral`) and Chaotic Skull Distribution
-- **Root Cause (v0.2.0)**: A hardcoded guard `if (num_holes < 3)` inside sidecar DLL blocked hole creation once 3 holes were instantiated, forcing curves 4..10 onto `hole 0`. On 10-curve levels like `spiral` where path endpoints are > 89 px apart and require distinct physical holes, skulls for Path 9 and Path 10 were never instantiated, leaving them invisible and scrambling skull distribution. Furthermore, `h >= 3` in `ZEP_SetHolePercent` blocked mouth opening animations for holes $\ge 3$.
-- **Resolution (v0.3.0)**: Expanded physical hole capacity via dynamic `max_holes=10` in `ZEP_EngineConfig` v2. Unlocked `ZEP_AddHole`, `ZEP_SetHolePercent`, and `ZEP_SetHoleSomething` to support up to 10 distinct physical skull endpoints with full mouth animations.
-
-### 5. Elimination of Hardcoded Engine Addresses in Sidecars
-- **Root Cause (v0.2.0)**: The sidecar DLL previously contained static address literals (e.g., `0x00414290`, `0x00406B20`).
-- **Resolution (v0.3.0)**: Migrated to dynamic runtime symbol discovery via section `.zdata` (+0x400) populated during the build pipeline.
+- **Dynamic Runtime Config Injection (`.zdata` @ `+0x400`)**: Engine function RVAs (`Curve::Curve`, `CurveDesc`, `std::string::assign`, `Curve::Init`, `op_new`, `Graphics::DrawImage`, `Graphics::SetFont`, `Graphics::SetColor`, font pointers, `IMAGE_DIALOG_BUTTON`, `ZumaApp`, etc.) and buffer limits (`max_holes=10`) are resolved at build time and injected into `ZEP_EngineConfig` v3 in section `.zdata`.
 
 ---
 
 ## Key Features
 
-- **Multi-Curve Architecture (Up to 10 Paths)**: Bypasses the native 3-curve limitation (`curve`, `curve2`, `curve3`), providing scalable runtime support for up to 10 concurrent active ball curves (`curve4` through `curve10`) per level.
-- **Dynamic Multi-Skull Subsystem (10 Holes)**: Native physical hole allocation for up to 10 skulls with automatic multi-curve mouth-opening interpolation (`max` percentage across feeding curves).
-- **Dynamic AOB & Capstone Structural Resolver (`site_resolver.py`)**: Resolves all 59 engine sites dynamically from baseline retail PE data without brittle hardcoded offsets.
-- **5-Gate Strict Acceptance Test Suite (`test_aob_scan.py`)**: Automated cryptographic validation, nominal VA assertions, negative tampering rejection, and bidirectional byte-diff audit proving **exactly 263 modified bytes in `.text` with 0 unowned diffs**.
-- **Pure RX `.zcol` Trampoline & Clean PE Compliance**: Zero code caves in `.text` padding, zero writable-executable (W+X) sections, `.rdata` strictly read-only (`0x40000040`), and authentic PopCap DRM entry point `0x00589000`.
-- **Dedicated 11-Color Sidecar (`zumaextracolor.dll`)**: Dynamic ball color progression across Adventure and Gauntlet modes, sentinel descriptor patching, and PopCap resource manager tree walker.
-- **Animated WebP Backgrounds & Sprites (`zumawebp.dll`)**: Integrated WebP demuxing and decoding enabling animated backgrounds (`bg.webp`) and multi-layer sprites without modifying original PAK archives.
-- **Clean 4-File Mod Distribution**: Generates strictly the modified and custom files needed (`Zuma.exe`, `zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`). Untouched commercial files (`zumares.dll` and `bass.dll`) remain in your existing game folder.
-- **Adaptive Universal Staging (`build.bat`)**: Ingests direct file or folder paths seamlessly (with/without quotes), bypassing rigid byte-size gates to dynamically patch arbitrary Zuma PE builds (PopCap retail, GameHouse, unpacked DRM-free binaries, widescreen 800x600 mods, and regional releases) using pure semantic AOB validation.
+- **1-Click Direct Installation Folder Patcher (`build.bat`)**:
+  - Opens a modern Windows Explorer folder selection dialog (`.builder/select_folder.ps1`) featuring a custom **"Patch Folder"** button (or accepts a target directory via CLI `build.bat /y "<path>"`).
+  - Automatically backs up vanilla files (`Zuma.exe`, `resources.xml`, `levels.xml`, `baDotz.gif`) into `modules\bak\`.
+  - Automatically synthesizes all 30 extra ball/powerup GIF assets, extends `baDotz.gif` to 11 dots, generates locked button textures (`DialogButtonLocked.jpg` & `_Dialogbuttonlocked.gif`), and patches `resources.xml` and `levels.xml` via `.builder/patch_assets.py`.
+- **Gauntlet Custom Map Subsystem (`zumacustommap.dll` & `.zcm`)**:
+  - Automatically discovers custom maps defined in `levels/levels.xml` outside of Adventure `StageProgression` (up to 256 custom maps) and adds them to the Gauntlet carousel.
+  - Supports custom `<Gauntlet>` XML tags and preserves natural 4-tier rank progression (7 stages -> Eagle, 14 -> Jaguar, 21 -> Sun God).
+- **Developer Testing Kit (`zumatestingkit.dll` & `.ztk`)**:
+  - Activated exclusively when `zumatest.log` exists in the game folder; completely inert during normal play.
+  - Injects a zero-disk-pollution virtual user profile **`DevTester`** directly beneath `(CREATE A NEW USER)` in `UserDialog`, rendered in glowing neon cyan-blue (`0x00E5FF`) alongside `"Welcome to Zuma, DevTester!"` on the Main Menu.
+  - Unlocks all 12 Adventure stages and all Gauntlet maps (vanilla and custom) straight to **Sun God** rank via an in-memory MSVC 7.1 Dinkumware Red-Black Tree (`std::map<std::string, short>`).
+  - Defaults Gauntlet selection for `DevTester` to **Random** map and **Practice** mode.
+  - Visually locks `Rename` and `Delete` buttons with custom grayscale stone textures when `DevTester` is selected and displays a centered native PopCap warning dialog (`"ACTION NOT ALLOWED"`) if clicked.
+- **Standalone Interactive Developer Credits (`zumacplxcredit.dll` & `.zcc`)**:
+  - Appends custom developer credits at the bottom of the credits roll (`ZuCompleluxe Project` in scaled Native Alien font, `Developer`, `Rizky Bayuu "Lamp?x"`) with an interactive 3-state `GitHub` stone button (`DialogButton.jpg`) that opens the repository URL via `ShellExecuteA`.
+- **Multi-Curve Architecture (Up to 10 Paths)**:
+  - Bypasses the native 3-curve limitation (`curve`, `curve2`, `curve3`), providing scalable runtime support for up to 10 concurrent active ball curves (`curve4` through `curve10`) per level.
+- **Dynamic Multi-Skull Subsystem (10 Holes) & Priority-Aware Rendering**:
+  - Native physical hole allocation for up to 10 skulls with automatic multi-curve mouth-opening interpolation (`max` percentage across feeding curves).
+  - Priority-aware layering (`Overlay [prio P] -> Skull [prio P] -> Balls [prio P]`) ensuring same-priority cutouts never occlude skulls while higher-priority cutouts cover lower-priority skulls naturally.
+- **Dedicated 11-Color Sidecar (`zumaextracolor.dll` & `.zcol`)**:
+  - Expands Zuma's 6 ball colors to 11 colors (`Blue`, `Yellow`, `Red`, `Green`, `Purple`, `White`, `Orange`, `Navy`, `Cyan`, `Black`, `Cream`) with dynamic stage/rank progression and PopCap resource tree walking.
+- **Animated WebP Backgrounds & Sprites (`zumawebp.dll` & `.anim`)**:
+  - Integrated `libwebp` demuxing and decoding enabling animated backgrounds (`bg.webp`) and multi-layer sprites with extensionless XML resolution and `#1` WebP priority.
+- **Pure RX Code Caves & Clean PE Compliance (`verify_pe.py`)**:
+  - Zero code caves in `.text` padding, zero writable-executable (W+X) code caves, `.rdata` strictly read-only (`0x40000040`), and authentic PopCap DRM entry point `0x00589000`.
+
+---
+
+## Resolved Critical Bugs (from v0.2.0 to v0.4.0)
+
+### 1. Independent Sidecar Fallback & Displacement Bugs (Resolved in v0.4.0)
+- **`.zcol` Image Getter Thunk Displacement Crash (`0x0058D083`)**: Replaced an off-by-3 hardcoded jump (`\x75\x0B`) in `make_getter` with `\x75\x05` (skipping the 5-byte `mov eax, [va_default]` cleanly to `ret`), preventing mid-instruction execution (`0x58` / `pop eax`) and stack pointer misalignment when `zumaextracolor.dll` is removed.
+- **`.zcol` Adventure Color Clamp Displacement**: Replaced an off-by-1 jump (`\x7E\x07` -> dynamic `+6` bytes over `mov dword ptr [edi], 6`) in `.builder/patch_extracolor.py` when clamping Adventure curves without `zumaextracolor.dll`.
+- **`.zcc` Credits Table Fallback Displacement**: Replaced an off-by-1 jump (`\x74\x06` -> dynamic `+7` bytes over `call [ZCC_GetCreditsTable]` + `ret`) in `.builder/patch_zccredit.py` so `mov eax, orig_table` executes properly when `zumacplxcredit.dll` is missing.
+- **Missing Skulls Without `zumaextrapath.dll`**: Added Cave M (`va_cave_hole_bg_end`) at `STAGE2_HOLE_BG_END` (`0x0040727C`) and updated Cave L (`va_draw_static_board`) so `FUN_00407250` runs its native hole rendering loop when `zumaextrapath.dll` is absent.
+
+### 2. Multi-Path & Heap Safety Bugs (Resolved in v0.3.0 - v0.3.0.3)
+- **`CreditsScreen` HoleMgr Buffer Overflow (`0x004017A8`)**: Expanded `CreditsScreen`'s internal `HoleMgr` heap allocation (`0x004304E8`) from `0x12C` (300 B) to `0x308` (776 B) to match the 10-hole constructor.
+- **`Ball::mNearestWaypoint` Out-of-Bounds (`0x00401D46`)**: Guarded `Ball::SetWayPoint` (`0x00401D20`) and `Ball::GetWayPoint` (`0x00401D40`) against curve indices `>= 3`.
+- **`TreasurePoint` & `DescReset` Loop Overruns**: Installed semantic clamp caves (`min(mNumCurves, 3)`) in `.zep2` for `FUN_00413BA0` and `FUN_00421A10`.
+- **10-Hole Skull Instantiation & Mouth Animations**: Unlocked `HoleMgr` proxy capacity to `max_holes=10` across `ZEP_AddHole`, `ZEP_SetHolePercent`, and `ZEP_SetHoleSomething`.
 
 ---
 
 ## Repository Structure
 
-```
+```text
 ZuCompleluxe/
-├── .builder/                     # Byte-level PE patchers and code cave generators
-│   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver (64 sites)
-│   ├── patch_imports.py          # Static IAT & ZEP_EngineConfig v2 injector into .zdata
-│   ├── patch_extracolor.py       # 11-color mod (.zcol RX trampoline, sentinel, and palettes)
-│   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage)
-│   ├── patch_extrapath.py        # Stage 1: Board curve heap array expansion (.zep cave)
-│   ├── patch_extrapath_stage2.py # Stage 2: Runtime curve 4..10 hooks & loop clamps (.zep2 cave)
-│   ├── test_aob_scan.py          # 5-gate acceptance test suite & bidirectional diff audit
+├── .builder/                     # Byte-level PE patchers, code cave generators, and asset tools
+│   ├── color_tables.json         # Exact RGB palette lookup tables for 11-color GIF synthesis
+│   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage in .anim)
+│   ├── patch_assets.py           # Automated 11-color GIF synthesizer & XML patcher
+│   ├── patch_custommap.py        # Gauntlet Custom Map hooks (.zcm RX section)
+│   ├── patch_extracolor.py       # 11-color mod (.zcol RX section, vanilla fallback, palettes)
+│   ├── patch_extrapath.py        # Stage 1: Board curve heap array expansion (.zep RX section)
+│   ├── patch_extrapath_stage2.py # Stage 2: Runtime curve 4..10 & skull priority (.zep2 RX section)
+│   ├── patch_imports.py          # Dynamic loader (.zldr) & ZEP_EngineConfig v3 (.zdata)
+│   ├── patch_testingkit.py       # Developer Testing Kit hooks (.ztk RX section)
+│   ├── patch_zccredit.py         # Developer Credits & GitHub button hooks (.zcc RX section)
 │   ├── pe_util.py                # Pure-Python PE parser and section manipulator
-│   └── verify_pe.py              # Automated PE security and integrity audit
+│   ├── select_folder.ps1         # Modern Windows Explorer IFileOpenDialog folder picker
+│   ├── select_folder.py          # Tkinter folder picker fallback
+│   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver
+│   └── verify_pe.py              # Automated PE security, section, and export audit
 ├── docs/                         # Reverse engineering audits, memory maps, and struct notes
 │   ├── map_audit.md
 │   ├── map_curve.md
@@ -96,19 +121,15 @@ ZuCompleluxe/
 │   ├── map_loader.md
 │   ├── map_loops.md
 │   └── toolchain_and_dll.md
-├── src/                          # C source files, sidecars, and headers
-│   ├── zumaextrapath.dll.c       # Dynamic curve and HoleMgr sidecar implementation
-│   ├── zumaextracolor.dll.c      # 11-ball color sidecar (palette lookup, tree walk, color progression)
+├── src/                          # C source files for the 6 modular sidecar DLLs
+│   ├── zumacplxcredit.dll.c      # Standalone Developer Credits & interactive GitHub button
+│   ├── zumacustommap.dll.c       # Gauntlet Custom Map discovery, carousel & progression
+│   ├── zumaextracolor.dll.c      # 11-ball color progression & PopCap resource tree walker
+│   ├── zumaextrapath.dll.c       # Dynamic curve 4..10, 10-hole HoleMgr & skull priority
+│   ├── zumatestingkit.dll.c      # Virtual DevTester profile, stage/rank unlocker & UI lock
 │   ├── zumawebp.dll.c            # Animated WebP renderer and sprite manager
 │   └── zumawebp_player.c / .h    # libwebp demuxer and frame timer
-├── base/                         # Local vanilla game executable (git-ignored)
-│   └── Zuma.exe                  # Vanilla Zuma Deluxe 1.0.0.1 retail executable
-├── binary/                       # Output build directory for mod files (git-ignored)
-│   ├── Zuma.exe                  # Patched game executable
-│   ├── zumawebp.dll              # Animated WebP sidecar
-│   ├── zumaextrapath.dll         # Multi-curve sidecar
-│   └── zumaextracolor.dll        # 11-color sidecar
-├── build.bat                     # 1-Click master builder and asset verifier
+├── build.bat                     # 1-Click Direct Installation Folder Patcher & Builder
 ├── .gitignore                    # Git exclusion rules
 ├── LICENSE.md                    # Legal notices and MIT license
 ├── CHANGELOG.md                  # Version release history
@@ -117,39 +138,49 @@ ZuCompleluxe/
 
 ---
 
-## Build Instructions
+## Build & Installation Instructions
 
 ### Prerequisites
 1. **Windows OS** (Windows 7 / 8 / 10 / 11).
-2. **Vanilla Game Executable**: Authentic retail copy of *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap retail release):
-   - Size: `1,292,157` bytes
-   - MD5: `54228cda040897265f6dc9e9f9cf2b29`
-   - SHA-256: `ec3aaf01a887b8f6093aef7ff7c20d8612f86ebecaabbc35ac18b0d1977eb00d`
+2. **Zuma Deluxe Installation Folder**: A working installation of *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap retail, unpacked DRM-free, or compatible build).
 3. **Compiler & Python Toolchain (Automated)**:
    - **C Compiler**: MinGW-w64 (GCC), MSVC, Zig (`zig cc`), or Clang. If missing, `build.bat` automatically bootstraps a portable toolchain.
-   - **Python 3.8+**: Built with standard library (`struct`, `hashlib`, `os`, `sys`, `pefile`, `capstone`).
+   - **Python 3.8+**: With `pefile`, `capstone`, `Pillow`, and `numpy`.
 
-### 1-Click Build (`build.bat`)
-Place your original vanilla `Zuma.exe` into `base/Zuma.exe`, then run:
+### 1-Click Direct Folder Patching (`build.bat`)
+Double-click `build.bat` or run it from the terminal:
 
 ```cmd
 build.bat
 ```
-*(Or run non-interactively with `build.bat -y`)*.
+*(Or pass your Zuma Deluxe installation directory directly in non-interactive mode: `build.bat /y "D:\Games\Zuma Deluxe"`)*.
 
-The build script will:
-1. Verify base game asset integrity (`base\Zuma.exe`).
-2. Detect 32-bit C compiler and Python runtime adaptively.
-3. Compile all 3 sidecar DLLs (`zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`).
-4. Apply PE section injections (`.zdata`, `.zcol`, `.anim`, `.zep`, `.zep2`) to `binary\Zuma.exe`.
-5. Run PE architecture verification and integrity checks.
-6. Deploy ready-to-play mod files into `binary\`. Copy these 4 files into your Zuma Deluxe game installation folder to play!
+The builder pipeline will automatically:
+1. Open the modern File Explorer folder selector (click **"Patch Folder"** on your Zuma Deluxe directory).
+2. Back up your original vanilla `Zuma.exe`, `resources.xml`, `levels.xml`, and `baDotz.gif` into `<ZumaDir>\modules\bak\`.
+3. Detect your 32-bit C compiler and Python runtime adaptively.
+4. Compile all 6 sidecar DLLs into `<ZumaDir>\modules\`:
+   - `modules\zumawebp.dll`
+   - `modules\zumaextrapath.dll`
+   - `modules\zumaextracolor.dll`
+   - `modules\zumacustommap.dll`
+   - `modules\zumacplxcredit.dll`
+   - `modules\zumatestingkit.dll`
+5. Synthesize and patch `<ZumaDir>\Zuma.exe` with sections `.zdata`, `.zldr`, `.zcol`, `.anim`, `.zep`, `.zep2`, `.zcm`, `.zcc`, and `.ztk`.
+6. Generate all 30 extra ball/powerup GIF assets, 11-dot `baDotz.gif`, locked button textures, and updated XML definitions via `.builder/patch_assets.py`.
+7. Execute `verify_pe.py` to confirm PE section permissions, entry point integrity, and export tables.
+
+### Activating Developer Testing Mode (`DevTester`)
+To enable the built-in **`DevTester`** profile (unlocking all 12 Adventure stages and all Gauntlet maps at Sun God rank without modifying your save files):
+- Create an empty file named `zumatest.log` in your Zuma Deluxe root folder.
+- Launch `Zuma.exe`, open **Change User**, and select **`DevTester`**.
+- Delete or rename `zumatest.log` at any time to return to normal gameplay.
 
 ---
 
 ## Configuration Example (`levels.xml`)
 
-To define 4 or more curves in a level, add extra curve attributes to the `<Graphics>` tag:
+To define up to 10 curves and up to 11 ball colors in a level, configure the `<Graphics>` and `<StageProgression>` tags in `levels/levels.xml`:
 
 ```xml
 <Graphics id="spiral" 
@@ -169,21 +200,36 @@ To define 4 or more curves in a level, add extra curve attributes to the `<Graph
           gy="233">
 ```
 
-Curves from index 4 to 10 (`curve4` through `curve10`) are automatically detected and bound by `zumaextrapath.dll`. Paths with distinct endpoints (> 89 px apart) provision separate skull holes with independent animations, while intersecting paths share endpoints cleanly.
-
-### Smart WebP Asset Resolution & Format Priority (v0.1.1)
-
-Image paths in `levels.xml` do not require explicit `.webp` file extensions:
-- Setting `image="bg"` will automatically resolve to `bg.webp` (or `<folder>/bg.webp`).
-- Explicit extensions such as `image="bg.webp"` remain supported for backward compatibility.
-- **Priority Hierarchy**: If multiple formats exist in the directory (e.g., `bg.webp`, `bg.png`, `bg.jpg`, `bg.bmp`, `bg.img`), the engine prioritizes `.webp` as `#1`. If no `.webp` is found, it cleanly falls back to Zuma's vanilla asset loader (`.jpg`, `.png`, `.gif`).
+- **Multi-Path**: Curves `curve4` through `curve10` are automatically bound by `zumaextrapath.dll`.
+- **Custom Gauntlet Maps**: Any `<Graphics>` map not listed in Adventure `<StageProgression>` is automatically discovered by `zumacustommap.dll` and added to the Gauntlet screen.
+- **Smart WebP Resolution**: Setting `image="bg"` automatically resolves `bg.webp` with `#1` format priority over `.png`/`.jpg`/`.gif`, falling back cleanly if no `.webp` exists.
 
 ---
 
-## Technical Details: Memory Layouts
+## Technical Details: PE Layout & Memory Structures
+
+### Patched `Zuma.exe` PE Section Layout
+```text
+Section    VA           VirtualSize    RawSize    Chars        Access   Purpose
+--------------------------------------------------------------------------------------------------------------------
+.text      0x00401000   0x000FC8F2     0x0FD000   0x60000020   [RX]     Original game code + hook jumps
+.rdata     0x004FE000   0x0002F91C     0x030000   0x40000040   [R]      Read-only constants & vtables
+.data      0x0052E000   0x00053E38     0x006000   0xC0000040   [RW]     Game globals
+.rsrc      0x00582000   0x00006818     0x007000   0x40000040   [R]      Win32 resources
+GARR       0x00589000   0x00001000     0x000719   0xE0000060   [RWX]    PopCap startup entry point (0x00589000)
+.zdata     0x0058A000   0x00002000     0x002000   0xC0000040   [RW]     Zero-init sidecar IAT, ZEP_EngineConfig v3, color arrays
+.zldr      0x0058C000   0x00001000     0x001000   0x60000020   [RX]     Dynamic LoadLibraryA / GetProcAddress sidecar loader
+.zcol      0x0058D000   0x00001000     0x001000   0x60000020   [RX]     11-color thunks, vanilla image copy & color clamps
+.anim      0x0058E000   0x00001000     0x001000   0x60000020   [RX]     WebP PreDraw and LoadImage trampolines
+.zep       0x0058F000   0x00001000     0x001000   0x60000020   [RX]     Stage 1: 10-curve Board heap array allocation
+.zep2      0x00590000   0x00001000     0x001000   0x60000020   [RX]     Stage 2: Curve 4..10 routing, clamps & skull priority
+.zcm       0x00591000   0x00001000     0x001000   0x60000020   [RX]     Gauntlet Custom Map carousel & level picker caves
+.zcc       0x00592000   0x00001000     0x001000   0x60000020   [RX]     Developer Credits & interactive GitHub button caves
+.ztk       0x00593000   0x00001000     0x001000   0x60000020   [RX]     Developer Testing Kit (DevTester) caves
+```
 
 ### Extended `HoleMgr` Layout (`0x308` bytes, Dynamic Allocation)
-```
+```text
 +0x000: vtable pointer (0x004FE734)
 +0x074: int mNumHoles               (Active hole count)
 +0x078: int mCurveToHole[3]         (Vanilla curves 0..2 mapping)
@@ -199,22 +245,33 @@ Image paths in `levels.xml` do not require explicit `.webp` file extensions:
 +0x2B4..+0x308: Safe buffer headroom (84 bytes safe padding)
 ```
 
-### Layout `ZEP_EngineConfig` v2 (`.zdata` @ `+0x400`, 52 bytes)
-```
-[Offset] Type      Field                  Description
-+0x00    uint32_t  magic                  0x4350455A ("ZEPC")
-+0x04    uint32_t  version                2 (Structure v2)
-+0x08    uint32_t  struct_size            52 (0x34 bytes)
-+0x0C    uint32_t  rva_curve_ctor         RVA Curve::Curve (0x00414290)
-+0x10    uint32_t  rva_curvedesc_ctor     RVA CurveDesc::CurveDesc (0x00406B20)
-+0x14    uint32_t  rva_str_assign         RVA std::string::assign (0x00409B00)
-+0x18    uint32_t  rva_curve_init         RVA Curve::Init (0x004173E0)
-+0x1C    uint32_t  rva_op_new             RVA operator new (0x004D1915)
-+0x20    uint32_t  rva_add_hole           RVA HoleMgr::AddHole (0x00402860)
-+0x24    uint32_t  rva_set_percent        RVA HoleMgr::SetHolePercent (0x00402790)
-+0x28    uint32_t  rva_set_something      RVA HoleMgr::SetHoleSomething (0x00402810)
-+0x2C    uint32_t  sizeof_curve           Size of struct Curve (0x84 bytes)
-+0x30    uint32_t  max_holes              Maximum HoleMgr capacity (10)
+### Layout `ZEP_EngineConfig` v3 (`.zdata` @ `+0x400`, 92 bytes / 23 dwords)
+```text
+[Offset] Type      Field                      Description
++0x00    uint32_t  magic                      0x4350455A ("ZEPC")
++0x04    uint32_t  version                    3 (Structure v3)
++0x08    uint32_t  struct_size                92 (0x5C bytes)
++0x0C    uint32_t  rva_curve_ctor             RVA Curve::Curve (0x00414290)
++0x10    uint32_t  rva_curvedesc_ctor         RVA CurveDesc::CurveDesc (0x00406B20)
++0x14    uint32_t  rva_str_assign             RVA std::string::assign (0x00409B00)
++0x18    uint32_t  rva_curve_init             RVA Curve::Init (0x004173E0)
++0x1C    uint32_t  rva_op_new                 RVA operator new (0x004D1915)
++0x20    uint32_t  rva_add_hole               RVA HoleMgr::AddHole (0x00402860)
++0x24    uint32_t  rva_set_percent            RVA HoleMgr::SetHolePercent (0x00402790)
++0x28    uint32_t  rva_set_something          RVA HoleMgr::SetHoleSomething (0x00402810)
++0x2C    uint32_t  sizeof_curve               Size of struct Curve (0x84 bytes)
++0x30    uint32_t  max_holes                  Maximum HoleMgr capacity (10)
++0x34    uint32_t  va_graphics_set_font       VA Graphics::SetFont (0x00447840)
++0x38    uint32_t  va_draw_image_rect         VA Graphics::DrawImage (0x0044D730)
++0x3C    uint32_t  va_credits_count_ptr       VA Credits entry count global
++0x40    uint32_t  va_font_header_ptr         VA FONT_HEADER global pointer
++0x44    uint32_t  va_font_name_ptr           VA FONT_NAME global pointer
++0x48    uint32_t  va_image_dialog_button_ptr VA IMAGE_DIALOG_BUTTON global pointer
++0x4C    uint32_t  va_font_title_ptr          VA FONT_TITLE global pointer
++0x50    uint32_t  va_original_credits_table  VA Vanilla credits table (0x00503A08)
++0x54    uint32_t  va_zuma_app_ptr            VA ZumaApp* global pointer (0x0057EF00)
++0x58    uint32_t  va_font_dialog_ptr         VA FONT_DIALOG global pointer
++0x5C    uint32_t  va_graphics_set_color      VA Graphics::SetColor (0x00447850)
 ```
 
 ---

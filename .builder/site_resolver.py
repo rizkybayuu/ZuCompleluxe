@@ -114,6 +114,18 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
         'CURVEDESC_CTOR': ('8B C1 33 C9 89 48 14 C7 40 18 0F 00 00 00 88 48 04 BA 28 00 00 00', 0),
         'STR_ASSIGN':     ('55 8B EC 56 8B 75 08 8B C6 57 8D 78 01 8D 49 00 8A 10 40 84 D2 75 F9 2B C7 50 56', 0),
         'CURVE_INIT':     ('55 8B EC 8B 45 08 8B 55 0C 53 56 8B F1 57 8B 7D 10 8B CF 6B C9 7C 89 46 10', 0),
+
+        # Credits Screen & Exclusive Credits Engine Hooks:
+        'STAGE1_CREDITS_TABLE':      ('8B 7F 5C 89 7D EC 89 5D E4 0F 8E ?? ?? ?? ?? B8', 15),
+        'STAGE1_CREDITS_COUNT':      ('8B 15 ?? ?? ?? ?? 03 FE 41 83 C0 0C 3B CA', 0),
+        'STAGE1_CREDITS_DRAW_HOOK':  ('0F 8E ?? ?? ?? ?? 8B 4D 08 56 E8 ?? ?? ?? ?? 8B 55 F0', 6),
+        'STAGE1_CREDITS_CLICK_HOOK': ('C6 41 1F 01 C2 0C 00 90 90 90 90 90 90 90 90 90 C6 41 1F 00 C2 08 00', 0),
+        'DRAW_IMAGE_RECT':           ('55 8B EC 83 EC 24 8B 55 0C 53 8B D9 8B 43 0C', 0),
+        'FONT_LOADER_ANCHOR':        ('F6 05 ?? ?? ?? ?? 01 8B 35 ?? ?? ?? ?? A1', 0),
+        'BUTTON_LOADER_ANCHOR':      ('33 F6 3B FE C6 45 ?? 01 75 0A 8B 3D', 0),
+        'ZUMA_APP_ANCHOR':           ('55 8B EC 8B 45 08 85 C0 75 ?? 8B 0D ?? ?? ?? ?? E8', 0),
+        'FONT_DIALOG_ANCHOR':        ('89 4B 0C 8B 0D ?? ?? ?? ?? 51 8B CE', 3),
+        'CREDITS_COLOR_ANCHOR':      ('68 FF FF FF 00 8D 4D D4 E8', 0),
     }
 
     for name, (pat, hook_off) in single_patterns.items():
@@ -151,6 +163,82 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
     if not (ci_insns[0].mnemonic == 'push' and any(i.mnemonic == 'imul' and '0x7c' in i.op_str for i in ci_insns) and any(i.mnemonic == 'lea' and '0xac' in i.op_str for i in ci_insns)):
         raise RuntimeError(f"CURVE_INIT at 0x{ci_va:08X} failed Capstone semantic verification")
 
+    # 5. Credits Engine Validation & Dynamic Pointer Extractions
+    # STAGE1_CREDITS_TABLE
+    ct_va = resolved['STAGE1_CREDITS_TABLE']
+    ct_raw = pe.rva_to_offset(ct_va - image_base) - text_sec.raw_offset
+    ct_insns = list(md.disasm(text_data[ct_raw : ct_raw + 8], ct_va))
+    if not (ct_insns and ct_insns[0].mnemonic == 'mov' and ct_insns[0].operands[0].reg == X86_REG_EAX and ct_insns[0].size == 5):
+        raise RuntimeError(f"STAGE1_CREDITS_TABLE at 0x{ct_va:08X} failed Capstone verification")
+
+    # STAGE1_CREDITS_COUNT & CREDITS_COUNT_PTR
+    ccnt_va = resolved['STAGE1_CREDITS_COUNT']
+    ccnt_raw = pe.rva_to_offset(ccnt_va - image_base) - text_sec.raw_offset
+    ccnt_insns = list(md.disasm(text_data[ccnt_raw : ccnt_raw + 8], ccnt_va))
+    if not (ccnt_insns and ccnt_insns[0].mnemonic == 'mov' and ccnt_insns[0].operands[0].reg == X86_REG_EDX and ccnt_insns[0].operands[1].type == X86_OP_MEM and ccnt_insns[0].size == 6):
+        raise RuntimeError(f"STAGE1_CREDITS_COUNT at 0x{ccnt_va:08X} failed Capstone verification")
+    resolved['CREDITS_COUNT_PTR'] = ccnt_insns[0].operands[1].mem.disp
+
+    # STAGE1_CREDITS_DRAW_HOOK & GRAPHICS_SET_FONT
+    cdrw_va = resolved['STAGE1_CREDITS_DRAW_HOOK']
+    cdrw_raw = pe.rva_to_offset(cdrw_va - image_base) - text_sec.raw_offset
+    cdrw_insns = list(md.disasm(text_data[cdrw_raw : cdrw_raw + 16], cdrw_va))
+    if len(cdrw_insns) < 3 or cdrw_insns[0].mnemonic != 'mov' or cdrw_insns[1].mnemonic != 'push' or cdrw_insns[2].mnemonic != 'call':
+        raise RuntimeError(f"STAGE1_CREDITS_DRAW_HOOK at 0x{cdrw_va:08X} failed Capstone verification")
+    resolved['GRAPHICS_SET_FONT'] = cdrw_insns[2].operands[0].imm
+
+    # STAGE1_CREDITS_CLICK_HOOK
+    cclk_va = resolved['STAGE1_CREDITS_CLICK_HOOK']
+    cclk_raw = pe.rva_to_offset(cclk_va - image_base) - text_sec.raw_offset
+    cclk_insns = list(md.disasm(text_data[cclk_raw : cclk_raw + 8], cclk_va))
+    if len(cclk_insns) < 2 or cclk_insns[0].mnemonic != 'mov' or cclk_insns[1].mnemonic != 'ret':
+        raise RuntimeError(f"STAGE1_CREDITS_CLICK_HOOK at 0x{cclk_va:08X} failed Capstone verification")
+
+    # DRAW_IMAGE_RECT
+    dir_va = resolved['DRAW_IMAGE_RECT']
+    dir_raw = pe.rva_to_offset(dir_va - image_base) - text_sec.raw_offset
+    dir_insns = list(md.disasm(text_data[dir_raw : dir_raw + 16], dir_va))
+    if len(dir_insns) < 3 or dir_insns[0].mnemonic != 'push' or dir_insns[1].mnemonic != 'mov' or dir_insns[2].mnemonic != 'sub':
+        raise RuntimeError(f"DRAW_IMAGE_RECT at 0x{dir_va:08X} failed Capstone verification")
+
+    # FONT_LOADER_ANCHOR -> FONT_HEADER, FONT_NAME, FONT_TITLE, ORIGINAL_CREDITS_TABLE
+    fla_va = resolved.pop('FONT_LOADER_ANCHOR')
+    fla_raw = pe.rva_to_offset(fla_va - image_base) - text_sec.raw_offset
+    fla_insns = list(md.disasm(text_data[fla_raw : fla_raw + 0x30], fla_va))
+    resolved['FONT_HEADER'] = fla_insns[1].operands[1].mem.disp
+    resolved['FONT_NAME'] = fla_insns[2].operands[1].mem.disp
+    resolved['FONT_TITLE'] = fla_insns[5].operands[1].mem.disp
+    resolved['ORIGINAL_CREDITS_TABLE'] = fla_insns[6].operands[0].mem.disp
+
+    # BUTTON_LOADER_ANCHOR -> IMAGE_DIALOG_BUTTON_PTR
+    bla_va = resolved.pop('BUTTON_LOADER_ANCHOR')
+    bla_raw = pe.rva_to_offset(bla_va - image_base) - text_sec.raw_offset
+    bla_insns = list(md.disasm(text_data[bla_raw : bla_raw + 0x18], bla_va))
+    resolved['IMAGE_DIALOG_BUTTON_PTR'] = next(i for i in bla_insns if i.mnemonic == 'mov' and i.operands[0].reg == X86_REG_EDI).operands[1].mem.disp
+
+    # ZUMA_APP_ANCHOR -> ZUMA_APP_PTR
+    zaa_va = resolved.pop('ZUMA_APP_ANCHOR')
+    zaa_raw = pe.rva_to_offset(zaa_va - image_base) - text_sec.raw_offset
+    zaa_insns = list(md.disasm(text_data[zaa_raw : zaa_raw + 0x18], zaa_va))
+    resolved['ZUMA_APP_PTR'] = next(i for i in zaa_insns if i.mnemonic == 'mov' and i.operands[0].reg == X86_REG_ECX).operands[1].mem.disp
+
+    # FONT_DIALOG_ANCHOR -> FONT_DIALOG_PTR
+    fda_va = resolved.pop('FONT_DIALOG_ANCHOR')
+    fda_raw = pe.rva_to_offset(fda_va - image_base) - text_sec.raw_offset
+    fda_insns = list(md.disasm(text_data[fda_raw : fda_raw + 8], fda_va))
+    if not (fda_insns and fda_insns[0].mnemonic == 'mov' and fda_insns[0].operands[0].reg == X86_REG_ECX and fda_insns[0].operands[1].type == X86_OP_MEM):
+        raise RuntimeError(f"FONT_DIALOG_ANCHOR at 0x{fda_va:08X} failed Capstone verification")
+    resolved['FONT_DIALOG_PTR'] = fda_insns[0].operands[1].mem.disp
+
+    # CREDITS_COLOR_ANCHOR -> GRAPHICS_SET_COLOR
+    cca_va = resolved.pop('CREDITS_COLOR_ANCHOR')
+    cca_raw = pe.rva_to_offset(cca_va - image_base) - text_sec.raw_offset
+    cca_insns = list(md.disasm(text_data[cca_raw : cca_raw + 30], cca_va))
+    cca_calls = [i for i in cca_insns if i.mnemonic == 'call' and len(i.operands) >= 1 and i.operands[0].type == X86_OP_IMM]
+    if len(cca_calls) < 2:
+        raise RuntimeError(f"CREDITS_COLOR_ANCHOR at 0x{cca_va:08X} failed Capstone verification")
+    resolved['GRAPHICS_SET_COLOR'] = cca_calls[1].operands[0].imm
+
     # Structural check: verify HoleMgr and rendering hooks align cleanly on exact instruction boundaries
     boundary_checks = [
         ('STAGE2_HOLE_HOOK1', 6),
@@ -161,6 +249,9 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
         ('STAGE2_HOLE_DRAW_LOOP', 9),
         ('STAGE2_STATIC_BOARD_DRAW', 5),
         ('STAGE1_HOLEMGR_CREDITS_ALLOC', 5),
+        ('STAGE1_CREDITS_TABLE', 5),
+        ('STAGE1_CREDITS_DRAW_HOOK', 9),
+        ('STAGE1_CREDITS_CLICK_HOOK', 7),
     ]
     for hname, exp_sz in boundary_checks:
         hva = resolved[hname]
@@ -368,15 +459,15 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
                 raise RuntimeError(f"Instruction after STAGE2_DESCRESET_CLAMP_B ({next_db.mnemonic}) does not overwrite flags")
             resolved['STAGE2_DESCRESET_CLAMP_B'] = insn_db.address
 
-    if len(resolved) != 64:
-        raise RuntimeError(f"Resolved {len(resolved)} sites (expected exactly 64)")
+    if len(resolved) != 79:
+        raise RuntimeError(f"Resolved {len(resolved)} sites (expected exactly 79)")
 
     return resolved
 
 
 if __name__ == '__main__':
     target = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
-    print(f"Resolving all 64 sites from: {target}")
+    print(f"Resolving all 79 sites from: {target}")
     res = resolve_all_sites(target, enforce_hash=False)
     print(f"[OK] Successfully resolved {len(res)} sites:\n")
     for k, v in sorted(res.items(), key=lambda x: x[1]):

@@ -400,7 +400,7 @@ EXPORT const void *ZEP_GetPoints(int curve_num)
 #define TC __attribute__((thiscall))
 
 #define ZEP_MAGIC   0x4350455Au   /* "ZEPC" little-endian */
-#define ZEP_VERSION 2u
+#define ZEP_VERSION 4u
 
 typedef struct {
     uint32_t magic;
@@ -416,6 +416,16 @@ typedef struct {
     uint32_t rva_set_something;
     uint32_t sizeof_curve;
     uint32_t max_holes;
+    uint32_t rva_draw_image_rect;
+    uint32_t rva_img_dialog_button;
+    uint32_t rva_font_title;
+    uint32_t rva_font_header;
+    uint32_t rva_font_name;
+    uint32_t rva_credits_count;
+    uint32_t rva_credits_table_orig;
+    uint32_t rva_zuma_app;
+    uint32_t rva_font_dialog;
+    uint32_t rva_graphics_set_color;
 } ZEP_EngineConfig;
 
 typedef void (TC *AddHoleFn)(void *, int, uint32_t, uint32_t, uint32_t);
@@ -425,20 +435,34 @@ typedef void* (TC *CurveCtorFn)(void *curve, void *board);
 typedef void* (TC *CurveDescCtorFn)(void *desc);
 typedef void* (TC *StrAssignFn)(void *str, const char *src);
 typedef int   (TC *CurveInitFn)(void *curve, void *desc, void *holeMgr, int curveIdx, int param4);
+typedef void  (TC *DrawImageRectFn)(void *this_graphics, void *img, int x, int y, const void *srcRect);
+typedef void  (TC *DrawImageFn)(void *this_graphics, void *img, const void *destRect, const void *srcRect);
+typedef void  (TC *GraphicsSetColorFn)(void *this_graphics, const void *color);
 
 static const ZEP_EngineConfig *g_cfg = NULL;
-static AddHoleFn       g_fn_addhole        = NULL;
-static Set2Fn          g_fn_setpercent     = NULL;
-static Set2Fn          g_fn_setsomething   = NULL;
-static OpNewFn         g_fn_opnew          = NULL;
-static CurveCtorFn     g_fn_curve_ctor     = NULL;
-static CurveDescCtorFn g_fn_curvedesc_ctor = NULL;
-static StrAssignFn     g_fn_str_assign     = NULL;
-static CurveInitFn     g_fn_curve_init     = NULL;
-static size_t          g_sizeof_curve      = 0;
-static uint32_t        g_max_holes         = 3;
-static int             g_config_valid      = 0;
-static int             g_init_attempted    = 0;
+static AddHoleFn          g_fn_addhole          = NULL;
+static Set2Fn             g_fn_setpercent       = NULL;
+static Set2Fn             g_fn_setsomething     = NULL;
+static OpNewFn            g_fn_opnew            = NULL;
+static CurveCtorFn        g_fn_curve_ctor       = NULL;
+static CurveDescCtorFn    g_fn_curvedesc_ctor   = NULL;
+static StrAssignFn        g_fn_str_assign       = NULL;
+static CurveInitFn        g_fn_curve_init       = NULL;
+static size_t             g_sizeof_curve        = 0;
+static uint32_t           g_max_holes           = 3;
+static DrawImageRectFn    g_fn_draw_image_rect  = NULL;
+static DrawImageFn        g_fn_draw_image       = NULL;
+static GraphicsSetColorFn g_fn_graphics_set_color = NULL;
+static void             **g_p_img_dialog_button = NULL;
+static void             **g_p_font_title        = NULL;
+static void             **g_p_font_header       = NULL;
+static void             **g_p_font_name         = NULL;
+static void             **g_p_font_dialog       = NULL;
+static uint32_t          *g_p_credits_count     = NULL;
+static void              *g_p_credits_table_orig= NULL;
+static void             **g_p_zuma_app          = NULL;
+static int                g_config_valid        = 0;
+static int                g_init_attempted      = 0;
 
 static int init_engine_config_(void)
 {
@@ -510,10 +534,43 @@ static int init_engine_config_(void)
     g_fn_setpercent     = (Set2Fn)(b + cfg->rva_set_percent);
     g_fn_setsomething   = (Set2Fn)(b + cfg->rva_set_something);
     g_sizeof_curve      = (size_t)cfg->sizeof_curve;
+
+    if (cfg->version >= 3) {
+        if (cfg->rva_draw_image_rect) {
+            g_fn_draw_image_rect = (DrawImageRectFn)(b + cfg->rva_draw_image_rect);
+            uint8_t *p = (uint8_t *)g_fn_draw_image_rect + 0xE0;
+            if (p[0] == 0x55 && p[1] == 0x8B && p[2] == 0xEC) {
+                g_fn_draw_image = (DrawImageFn)p;
+                logf_("[ZEP] Resolved Graphics::DrawImage (dest, src) at %p", g_fn_draw_image);
+            }
+        }
+        if (cfg->rva_img_dialog_button)
+            g_p_img_dialog_button = (void **)(b + cfg->rva_img_dialog_button);
+        if (cfg->rva_font_title)
+            g_p_font_title = (void **)(b + cfg->rva_font_title);
+        if (cfg->rva_font_header)
+            g_p_font_header = (void **)(b + cfg->rva_font_header);
+        if (cfg->rva_font_name)
+            g_p_font_name = (void **)(b + cfg->rva_font_name);
+        if (cfg->rva_credits_count)
+            g_p_credits_count = (uint32_t *)(b + cfg->rva_credits_count);
+        if (cfg->rva_credits_table_orig)
+            g_p_credits_table_orig = (void *)(b + cfg->rva_credits_table_orig);
+        if (cfg->rva_zuma_app)
+            g_p_zuma_app = (void **)(b + cfg->rva_zuma_app);
+    }
+
+    if (cfg->version >= 4) {
+        if (cfg->rva_font_dialog)
+            g_p_font_dialog = (void **)(b + cfg->rva_font_dialog);
+        if (cfg->rva_graphics_set_color)
+            g_fn_graphics_set_color = (GraphicsSetColorFn)(b + cfg->rva_graphics_set_color);
+    }
+
     g_cfg = cfg;
     g_config_valid = 1;
-    logf_("[ZEP] Engine config loaded successfully: base=%p, sizeof(Curve)=0x%lX, max_holes=%u",
-          (void *)base, (unsigned long)g_sizeof_curve, (unsigned)g_max_holes);
+    logf_("[ZEP] Engine config loaded successfully: base=%p, sizeof(Curve)=0x%lX, max_holes=%u, v%u",
+          (void *)base, (unsigned long)g_sizeof_curve, (unsigned)g_max_holes, (unsigned)cfg->version);
     return 1;
 }
 

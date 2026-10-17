@@ -238,8 +238,17 @@ class PEFile:
         d = self.data
         p = imp_off
         while True:
+            if p + 20 > len(d):
+                break
             oft, time_date, fwd, name_rva, ft = struct.unpack_from('<IIIII', d, p)
             if oft == 0 and time_date == 0 and fwd == 0 and name_rva == 0 and ft == 0:
+                # Check if there is a secondary descriptor block (e.g. sidecars) immediately following
+                next_p = p + 20
+                if next_p + 20 <= len(d):
+                    noft, _, _, nname, nft = struct.unpack_from('<IIIII', d, next_p)
+                    if not (noft == 0 and nname == 0 and nft == 0):
+                        p = next_p
+                        continue
                 break
             name_off = self.rva_to_offset(name_rva)
             if name_off is None:

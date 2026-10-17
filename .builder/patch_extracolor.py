@@ -97,8 +97,9 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
         while len(blob) % 16:
             blob.append(0xCC)
 
-    def make_getter(va_array):
+    def make_getter(va_array, va_default):
         # in: [esp+4] = color. Returns Image* in EAX, strictly preserving ECX, EDX, EBX, ESI, EDI.
+        # Fallback hierarchy: va_array[color] -> [va_default] (vanilla PopCap global).
         b = bytearray()
         b += b'\x8B\x44\x24\x04'                               # mov eax, [esp+4]
         b += b'\x85\xC0'                                       # test eax, eax
@@ -109,22 +110,23 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
         b += b'\xB8\x0A\x00\x00\x00'                           # mov eax, 10
         b += b'\x8B\x04\x85' + struct.pack('<I', va_array)     # mov eax, [eax*4 + va_array]
         b += b'\x85\xC0'                                       # test eax, eax
-        b += b'\x75\x05'                                       # jnz +5
-        b += b'\xA1' + struct.pack('<I', va_array)             # mov eax, [va_array]
+        b += b'\x75\x05'                                       # jnz .ret (+5 over mov)
+        b += b'\xA1' + struct.pack('<I', va_default)           # mov eax, [va_default] (guaranteed non-null)
+        # .ret:
         b += b'\xC3'                                           # ret
         return bytes(b)
 
     # Fast in-engine getters with zero register clobbering (Ball: va_arr[0], Bomb: va_arr[4], Light: va_arr[5])
     vas['ball'] = here()
-    blob += make_getter(va_arr[0])
+    blob += make_getter(va_arr[0], VANILLA_GLOBALS[0][0])
     pad()
 
     vas['bomb'] = here()
-    blob += make_getter(va_arr[4])
+    blob += make_getter(va_arr[4], VANILLA_GLOBALS[4][0])
     pad()
 
     vas['light'] = here()
-    blob += make_getter(va_arr[5])
+    blob += make_getter(va_arr[5], VANILLA_GLOBALS[5][0])
     pad()
 
     # powerup thunk: color on stack ([esp+4]), base id in ECX
@@ -154,22 +156,22 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
     # .acc
     p_blob[j_acc + 1] = len(p_blob) - (j_acc + 2)
     p_blob += b'\x8B\x04\x85' + struct.pack('<I', va_arr[1])
-    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', va_arr[1])
+    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', VANILLA_GLOBALS[1][0])
     p_blob += b'\xC3'
     # .bkw
     p_blob[j_bkw + 1] = len(p_blob) - (j_bkw + 2)
     p_blob += b'\x8B\x04\x85' + struct.pack('<I', va_arr[2])
-    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', va_arr[2])
+    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', VANILLA_GLOBALS[2][0])
     p_blob += b'\xC3'
     # .slw
     p_blob[j_slw + 1] = len(p_blob) - (j_slw + 2)
     p_blob += b'\x8B\x04\x85' + struct.pack('<I', va_arr[3])
-    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', va_arr[3])
+    p_blob += b'\x85\xC0\x75\x05\xA1' + struct.pack('<I', VANILLA_GLOBALS[3][0])
     p_blob += b'\xC3'
     blob += p_blob
     pad()
 
-    # extraction: vanilla extractor first, then ZEC_ExtractAll(resMgr, &block)
+    # extraction: vanilla extractor first, in-engine populate va_arr, then ZEC_ExtractAll if present
     # NOTE: vanilla extractor returns status in EAX; we MUST preserve it so the caller
     # (LoadingThread) does not think resource extraction failed!
     vas['extract'] = here()
@@ -177,10 +179,26 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
     blob += b'\xE8' + rel32(VANILLA_EXTRACT, here() + 5)
     blob += b'\x83\xC4\x04'                             # add esp, 4
     blob += b'\x50'                                     # push eax (save vanilla return value)
+
+    # In-engine copy: populate va_arr[0..5] from VANILLA_GLOBALS[0..5]
+    # This guarantees that even without zumaextracolor.dll, all 6 vanilla colors are loaded,
+    # and extra slots 6..10 are filled with slot 0 (Blue) so NO image lookup EVER returns NULL!
+    for k in range(6):
+        for i in range(6):
+            blob += b'\x8B\x15' + struct.pack('<I', VANILLA_GLOBALS[k][i])
+            blob += b'\x89\x15' + struct.pack('<I', va_arr[k] + i*4)
+        for i in range(6, 11):
+            blob += b'\x8B\x15' + struct.pack('<I', va_arr[k])
+            blob += b'\x89\x15' + struct.pack('<I', va_arr[k] + i*4)
+
+    # Check if zumaextracolor.dll is present
+    blob += b'\x83\x3D' + struct.pack('<I', iat['ZEC_ExtractAll']) + b'\x00' # cmp dword [iat['ZEC_ExtractAll']], 0
+    j_skip_ext = len(blob); blob += b'\x74\x00'         # jz skip_extract
     blob += b'\x68' + struct.pack('<I', va_block)       # push &ZecBlock (2nd arg)
     blob += b'\xFF\x74\x24\x0C'                         # push [esp+12]  (resMgr, 1st arg)
     blob += b'\xFF\x15' + struct.pack('<I', iat['ZEC_ExtractAll'])
     blob += b'\x83\xC4\x08'                             # add esp, 8
+    blob[j_skip_ext + 1] = len(blob) - (j_skip_ext + 2) # skip_extract:
     blob += b'\x58'                                     # pop eax (restore vanilla return value)
     blob += b'\xC3'                                     # ret
     pad()
@@ -191,16 +209,56 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
     pad()
 
     # colors loop:
-    # In Adventure mode ([flag] == 0): skip loop! Keep levels.xml colors directly!
+    # If ZEC_ApplyColors is absent: clamp colors to <= 6 and execute vanilla behavior!
+    # In Adventure mode ([flag] == 0): clamp every curve's mNumColors <= 6!
     # In Gauntlet mode ([flag] != 0): call ZEC_ApplyColors(level=edi, count=eax, isGauntlet=[flag])
     vas['colors'] = here()
+    blob += b'\x83\x3D' + struct.pack('<I', iat['ZEC_ApplyColors']) + b'\x00' # cmp dword [iat['ZEC_ApplyColors']], 0
+    jz_vanilla_colors = len(blob); blob += b'\x74\x00'  # jz .vanilla_colors
+
+    # DLL is present: modded logic
     blob += b'\x83\x3D' + struct.pack('<I', va_flag) + b'\x00' # cmp dword [flag], 0
-    blob += b'\x0F\x84' + rel32(loop_back_va, here() + 6)       # je loop_back_va
+    blob += b'\x0F\x84' + rel32(loop_back_va, here() + 6)       # je loop_back_va (Adventure preserves levels.xml)
     blob += b'\x60\x9C'                                         # pushad ; pushfd
     blob += b'\xFF\x35' + struct.pack('<I', va_flag)            # push [flag]
     blob += b'\x50\x57'                                         # push eax ; push edi
     blob += b'\xFF\x15' + struct.pack('<I', iat['ZEC_ApplyColors'])
     blob += b'\x83\xC4\x0C\x9D\x61'                             # add esp,12 ; popfd ; popad
+    blob += b'\xE9' + rel32(loop_back_va, here() + 5)
+
+    # .vanilla_colors:
+    blob[jz_vanilla_colors + 1] = len(blob) - (jz_vanilla_colors + 2)
+    blob += b'\x85\xC0'                                         # test eax, eax (curve count)
+    blob += b'\x0F\x8E' + rel32(loop_back_va, here() + 6)       # jle loop_back_va
+    blob += b'\x83\x3D' + struct.pack('<I', va_flag) + b'\x00' # cmp dword [flag], 0
+    j_gaunt = len(blob); blob += b'\x75\x00'                    # jne .vanilla_gaunt
+
+    # .vanilla_adv: Adventure mode without DLL -> clamp each curve's mNumColors <= 6
+    blob += b'\x50\x57'                                         # push eax ; push edi
+    blob += b'\x89\xC1'                                         # mov ecx, eax (ecx = curve count)
+    blob += b'\x81\xC7\xE4\x00\x00\x00'                         # add edi, 0xE4
+    adv_loop_top = len(blob)
+    blob += b'\x83\x3F\x06'                                     # cmp dword ptr [edi], 6
+    jle_adv = len(blob); blob += b'\x7E\x00'                    # jle skip_clamp
+    blob += b'\xC7\x07\x06\x00\x00\x00'                         # mov dword ptr [edi], 6
+    blob[jle_adv + 1] = len(blob) - (jle_adv + 2)               # target skip_clamp (+6 bytes)
+    blob += b'\x83\xC7\x7C'                                     # add edi, 0x7C
+    blob += b'\x49'                                             # dec ecx
+    rel_adv_loop = adv_loop_top - (len(blob) + 2)
+    blob += b'\x75' + struct.pack('b', rel_adv_loop)            # jnz adv_loop_top
+    blob += b'\x5F\x58'                                         # pop edi ; pop eax
+    blob += b'\xE9' + rel32(loop_back_va, here() + 5)
+
+    # .vanilla_gaunt: Gauntlet mode without DLL -> vanilla PopCap loop
+    blob[j_gaunt + 1] = len(blob) - (j_gaunt + 2)
+    blob += b'\x83\xFE\x06\x7E\x05\xBE\x06\x00\x00\x00'        # cmp esi, 6; jle +5; mov esi, 6
+    blob += b'\x81\xC7\xE4\x00\x00\x00'                         # add edi, 0xE4
+    gaunt_loop_top = len(blob)
+    blob += b'\x89\x37'                                         # mov [edi], esi
+    blob += b'\x83\xC7\x7C'                                     # add edi, 0x7C
+    blob += b'\x48'                                             # dec eax
+    rel_gaunt_loop = gaunt_loop_top - (len(blob) + 2)
+    blob += b'\x75' + struct.pack('b', rel_gaunt_loop)          # jnz gaunt_loop_top
     blob += b'\xE9' + rel32(loop_back_va, here() + 5)
     pad()
     return bytes(blob), vas

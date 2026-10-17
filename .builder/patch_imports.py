@@ -42,6 +42,34 @@ NEW_DLLS = [
         'ZEC_GetLightImage',
         'ZEC_GetPowerupImage',
         'ZEC_ApplyColors'
+    ]),
+    ('zumacustommap.dll', [
+        'zcm_AdjustCount',
+        'zcm_GetSrcId',
+        'zcm_GetSrcName',
+        'zcm_GetVPtr',
+        'zcm_GetV',
+        'zcm_PickRandomLevel',
+        'zcm_PickGauntletLevel'
+    ]),
+    ('zumacplxcredit.dll', [
+        'ZCC_GetCreditsTable',
+        'ZCC_PreDrawCreditLine',
+        'ZCC_OnMouseDown'
+    ]),
+    ('zumatestingkit.dll', [
+        'ZTK_IsActive',
+        'ZTK_OnUserDialogInit',
+        'ZTK_CheckCurUserSkip',
+        'ZTK_GetItemColor',
+        'ZTK_GetWelcomeColor',
+        'ZTK_GetProfile',
+        'ZTK_SyncPractice',
+        'ZTK_CheckStageUnlock',
+        'ZTK_SaveDetails',
+        'ZTK_PreButtonDraw',
+        'ZTK_CheckUserDialogAction',
+        'ZTK_OnRegisterResources'
     ])
 ]
 
@@ -84,14 +112,15 @@ def patch_imports(src_path, dst_path):
     # 3. Build .zdata content
     blob = bytearray()
 
-    # Descriptors: old_descs + new_dlls + null terminator
-    num_descs = len(old_descs) + len(NEW_DLLS) + 1
+    # Descriptors: old_descs (11) + null terminator (1) + new_dlls (5) + null terminator (1)
+    num_descs = len(old_descs) + 1 + len(NEW_DLLS) + 1
     desc_table_size = num_descs * 20
     blob.extend(b'\x00' * desc_table_size)
 
     # Copy old descriptors into blob
     for i, d in enumerate(old_descs):
         blob[i * 20 : (i + 1) * 20] = d
+    # Descriptor at index len(old_descs) is 20 zeros (null terminator for Windows loader)
 
     # Place DLL names
     dll_name_rvas = {}
@@ -125,11 +154,11 @@ def patch_imports(src_path, dst_path):
 
         iat_rvas[dll_name] = new_rva + len(blob)
         for fn in funcs:
-            blob.extend(struct.pack('<I', hint_name_rvas[dll_name][fn]))
+            blob.extend(struct.pack('<I', 0))  # zero-init IAT slot for optional dynamic loading
         blob.extend(struct.pack('<I', 0))  # null terminator
 
-    # Fill new descriptors in the descriptor table
-    cur_desc_idx = len(old_descs)
+    # Fill new descriptors in the descriptor table starting after the null terminator
+    cur_desc_idx = len(old_descs) + 1
     for dll_name, _ in NEW_DLLS:
         desc = struct.pack('<IIIII',
                            ilt_rvas[dll_name],
@@ -143,15 +172,15 @@ def patch_imports(src_path, dst_path):
     if len(blob) < ZDATA_RESERVE_SIZE:
         blob.extend(b'\x00' * (ZDATA_RESERVE_SIZE - len(blob)))
 
-    # 3.5 Write ZEP_EngineConfig into .zdata @ offset 0x400
-    ZEP_CFG_OFFSET = 0x400
+    # 3.5 Write ZEP_EngineConfig into .zdata @ offset 0xC00 (safe margin after imports and ExtraColor cave @ 0x800)
+    ZEP_CFG_OFFSET = 0xC00
     eng_sites = resolve_all_sites(src_path, enforce_hash=False)
     image_base = pe.image_base
 
-    # ZEP_EngineConfig layout (13 dwords = 52 bytes):
+    # ZEP_EngineConfig layout (21 dwords = 84 bytes):
     #   uint32_t magic;              // 0x4350455A ("ZEPC")
-    #   uint32_t version;            // 2
-    #   uint32_t struct_size;        // 52 (0x34)
+    #   uint32_t version;            // 3
+    #   uint32_t struct_size;        // 84 (0x54)
     #   uint32_t rva_curve_ctor;     // Curve::Curve
     #   uint32_t rva_curvedesc_ctor; // CurveDesc ctor
     #   uint32_t rva_str_assign;     // std::string::assign
@@ -162,11 +191,21 @@ def patch_imports(src_path, dst_path):
     #   uint32_t rva_set_something;  // SetHoleSomething (STAGE2_HOLE_HOOK2)
     #   uint32_t sizeof_curve;       // 0x84
     #   uint32_t max_holes;          // 10 (HOLEMGR_MAX_HOLES)
+    #   uint32_t rva_draw_image_rect;    // Graphics::DrawImage(rect)
+    #   uint32_t rva_img_dialog_button;  // Pointer to IMAGE_DIALOG_BUTTON
+    #   uint32_t rva_font_title;         // Pointer to FONT_TITLE
+    #   uint32_t rva_font_header;        // Pointer to FONT_HEADER
+    #   uint32_t rva_font_name;          // Pointer to FONT_NAME
+    #   uint32_t rva_credits_count;      // Pointer to credits line count
+    #   uint32_t rva_credits_table_orig; // Original credits table
+    #   uint32_t rva_zuma_app;           // ZumaApp instance pointer
+    #   uint32_t rva_font_dialog;        // Pointer to FONT_DIALOG
+    #   uint32_t rva_graphics_set_color; // Graphics::SetColor
     cfg_bytes = struct.pack(
-        '<13I',
+        '<23I',
         0x4350455A,                                  # magic "ZEPC"
-        2,                                           # version (v2)
-        52,                                          # struct_size (0x34)
+        4,                                           # version (v4)
+        92,                                          # struct_size (0x5C)
         eng_sites['CURVE_CTOR'] - image_base,        # rva_curve_ctor
         eng_sites['CURVEDESC_CTOR'] - image_base,    # rva_curvedesc_ctor
         eng_sites['STR_ASSIGN'] - image_base,        # rva_str_assign
@@ -176,24 +215,160 @@ def patch_imports(src_path, dst_path):
         eng_sites['STAGE2_HOLE_HOOK1'] - image_base, # rva_set_percent (0x00402790)
         eng_sites['STAGE2_HOLE_HOOK2'] - image_base, # rva_set_something (0x00402810)
         0x84,                                        # sizeof_curve
-        HOLEMGR_MAX_HOLES                            # max_holes (10)
+        HOLEMGR_MAX_HOLES,                           # max_holes (10)
+        eng_sites['DRAW_IMAGE_RECT'] - image_base,   # rva_draw_image_rect
+        eng_sites['IMAGE_DIALOG_BUTTON_PTR'] - image_base, # rva_img_dialog_button
+        eng_sites['FONT_TITLE'] - image_base,        # rva_font_title
+        eng_sites['FONT_HEADER'] - image_base,       # rva_font_header
+        eng_sites['FONT_NAME'] - image_base,         # rva_font_name
+        eng_sites['CREDITS_COUNT_PTR'] - image_base, # rva_credits_count
+        eng_sites['ORIGINAL_CREDITS_TABLE'] - image_base, # rva_credits_table_orig
+        eng_sites['ZUMA_APP_PTR'] - image_base,      # rva_zuma_app
+        eng_sites['FONT_DIALOG_PTR'] - image_base,   # rva_font_dialog
+        eng_sites['GRAPHICS_SET_COLOR'] - image_base # rva_graphics_set_color
     )
     blob[ZEP_CFG_OFFSET : ZEP_CFG_OFFSET + len(cfg_bytes)] = cfg_bytes
-    print(f"[OK] ZEP_EngineConfig (v2, {len(cfg_bytes)} bytes, max_holes={HOLEMGR_MAX_HOLES}) written to .zdata @ +0x{ZEP_CFG_OFFSET:X}")
+    print(f"[OK] ZEP_EngineConfig (v4, {len(cfg_bytes)} bytes, max_holes={HOLEMGR_MAX_HOLES}) written to .zdata @ +0x{ZEP_CFG_OFFSET:X}")
 
     # 4. Add section .zdata
     new_sec = pe.add_section('.zdata', blob, ZDATA_CHARS, virtual_size=ZDATA_RESERVE_SIZE)
     print(f"[OK] Section .zdata added: RVA=0x{new_sec.virtual_address:08X}, "
           f"VSz=0x{new_sec.virtual_size:X}, Chars=0x{new_sec.characteristics:08X}")
 
-    # 5. Update DataDirectories
-    pe.set_data_directory(1, new_rva, desc_table_size)
+    # 5. Update DataDirectories:
+    # Size given to DataDirectory[1] is (len(old_descs) + 1) * 20 so Windows loader stops at the null descriptor!
+    pe.set_data_directory(1, new_rva, (len(old_descs) + 1) * 20)
     if len(pe.data_directories) > 11:
         pe.set_data_directory(11, 0, 0)  # Bound Import Directory
 
+    # 6. Build section .zldr for dynamic loading from modules/
+    iat_loadlib = pe.find_iat('kernel32.dll', 'LoadLibraryA')
+    iat_getproc = pe.find_iat('kernel32.dll', 'GetProcAddress')
+    if not iat_loadlib or not iat_getproc:
+        raise RuntimeError("Could not dynamically resolve LoadLibraryA or GetProcAddress from kernel32.dll IAT")
+
+    ep_rva = pe.entry_point_rva
+    ep_va = pe.image_base + ep_rva
+    off_ep = pe.rva_to_offset(ep_rva)
+    if off_ep is None:
+        raise RuntimeError("Cannot resolve Entry Point offset in PE")
+    disp_ep_bytes = bytes(pe.data[off_ep : off_ep + 5])
+
+    last_sec = max(pe.sections, key=lambda s: s.virtual_address)
+    zldr_rva = align(last_sec.virtual_address + max(last_sec.virtual_size, last_sec.raw_size), pe.section_alignment)
+    zldr_va = pe.image_base + zldr_rva
+
+    raw_zldr = bytearray()
+    raw_zldr.extend(b"\xE9\x00\x00\x00\x00")  # jmp to code_start
+
+    str_kernel32 = zldr_va + len(raw_zldr); raw_zldr.extend(b"kernel32.dll\x00")
+    str_setdlldir = zldr_va + len(raw_zldr); raw_zldr.extend(b"SetDllDirectoryA\x00")
+    str_modules = zldr_va + len(raw_zldr); raw_zldr.extend(b"modules\x00")
+
+    dll_str_vas = {}
+    func_str_vas = {}
+    for dll, funcs in NEW_DLLS:
+        dll_rel_path = f"modules\\{dll}".encode('ascii') + b"\x00"
+        dll_str_vas[dll] = zldr_va + len(raw_zldr)
+        raw_zldr.extend(dll_rel_path)
+        func_str_vas[dll] = {}
+        for f in funcs:
+            func_str_vas[dll][f] = zldr_va + len(raw_zldr)
+            raw_zldr.extend(f.encode('ascii') + b"\x00")
+
+    while len(raw_zldr) % 4 != 0: raw_zldr.append(0)
+
+    # DLL Table:
+    table_va = zldr_va + len(raw_zldr)
+    for dll, funcs in NEW_DLLS:
+        raw_zldr.extend(struct.pack('<II', dll_str_vas[dll], len(funcs)))
+        for idx, f in enumerate(funcs):
+            slot_va = pe.image_base + iat_rvas[dll] + idx * 4
+            raw_zldr.extend(struct.pack('<II', func_str_vas[dll][f], slot_va))
+    raw_zldr.extend(struct.pack('<I', 0))  # null terminator
+    while len(raw_zldr) % 4 != 0: raw_zldr.append(0)
+
+    code_start_offset = len(raw_zldr)
+    code_start_va = zldr_va + code_start_offset
+    struct.pack_into('<i', raw_zldr, 1, code_start_offset - 5)
+
+    code_b = bytearray()
+    # pushad
+    code_b.append(0x60)
+
+    # Call SetDllDirectoryA("modules")
+    code_b += b"\x68" + struct.pack("<I", str_kernel32)
+    code_b += b"\xFF\x15" + struct.pack("<I", iat_loadlib)
+    code_b += b"\x68" + struct.pack("<I", str_setdlldir)
+    code_b += b"\x50"
+    code_b += b"\xFF\x15" + struct.pack("<I", iat_getproc)
+    code_b += b"\x85\xC0"  # test eax, eax
+    jz_skip_set = len(code_b); code_b += b"\x74\x00"
+    code_b += b"\x68" + struct.pack("<I", str_modules)
+    code_b += b"\xFF\xD0"  # call eax (SetDllDirectoryA("modules"))
+    code_b[jz_skip_set + 1] = len(code_b) - (jz_skip_set + 2)
+
+    # mov esi, offset table_va
+    code_b += b"\xBE" + struct.pack("<I", table_va)
+
+    # .dll_loop:
+    dll_loop_off = len(code_b)
+    code_b += b"\x8B\x06"  # mov eax, [esi]
+    code_b += b"\x85\xC0"  # test eax, eax
+    jz_done = len(code_b); code_b += b"\x74\x00"
+    code_b += b"\x50"      # push eax (dll_path)
+    code_b += b"\xFF\x15" + struct.pack("<I", iat_loadlib)  # call LoadLibraryA
+    code_b += b"\x89\xC3"  # mov ebx, eax (hModule)
+    code_b += b"\x8B\x4E\x04"  # mov ecx, [esi + 4] (func_count)
+    code_b += b"\x83\xC6\x08"  # add esi, 8
+
+    # .func_loop:
+    func_loop_off = len(code_b)
+    code_b += b"\x85\xC9"  # test ecx, ecx
+    jz_next_dll = len(code_b); code_b += b"\x74\x00"
+    code_b += b"\x85\xDB"  # test ebx, ebx
+    jz_skip_func = len(code_b); code_b += b"\x74\x00"
+
+    code_b += b"\x51"      # push ecx
+    code_b += b"\xFF\x36"  # push dword ptr [esi] (func_name)
+    code_b += b"\x53"      # push ebx (hModule)
+    code_b += b"\xFF\x15" + struct.pack("<I", iat_getproc)  # call GetProcAddress
+    code_b += b"\x59"      # pop ecx
+    code_b += b"\x8B\x56\x04"  # mov edx, [esi + 4] (iat_slot_va)
+    code_b += b"\x89\x02"  # mov [edx], eax (*iat_slot_va = proc)
+
+    # .skip_func:
+    code_b[jz_skip_func + 1] = len(code_b) - (jz_skip_func + 2)
+    code_b += b"\x83\xC6\x08"  # add esi, 8
+    code_b += b"\x49"          # dec ecx
+    rel_func = func_loop_off - (len(code_b) + 2)
+    code_b += b"\xEB" + struct.pack("b", rel_func)
+
+    # .next_dll target
+    code_b[jz_next_dll + 1] = len(code_b) - (jz_next_dll + 2)
+    rel_dll = dll_loop_off - (len(code_b) + 2)
+    code_b += b"\xEB" + struct.pack("b", rel_dll)
+
+    # .done target
+    code_b[jz_done + 1] = len(code_b) - (jz_done + 2)
+    code_b += b"\x61"  # popad
+    code_b += disp_ep_bytes  # execute displaced instruction from Entry Point
+    # jmp ep_va + 5:
+    rel_back = (ep_va + 5) - (code_start_va + len(code_b) + 5)
+    code_b += b"\xE9" + struct.pack("<i", rel_back)
+
+    raw_zldr.extend(code_b)
+    pe.add_section('.zldr', bytes(raw_zldr), 0x60000020)
+    print(f"[OK] Section .zldr added ({len(raw_zldr)} bytes, loader entry @ 0x{code_start_va:08X})")
+
+    # Patch Entry Point @ ep_va:
+    rel_ep = code_start_va - (ep_va + 5)
+    pe.data[off_ep : off_ep + 5] = b"\xE9" + struct.pack("<i", rel_ep)
+    print(f"[PATCH] Entry Point @ 0x{ep_va:08X} -> jmp 0x{code_start_va:08X}")
+
     # Save output
     pe.save(dst_path)
-    print(f"[DONE] Imports successfully injected -> {dst_path}")
+    print(f"[DONE] Imports and .zldr module loader successfully injected -> {dst_path}")
 
 
 if __name__ == "__main__":

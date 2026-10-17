@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.4.0] - 2026-10-17
+
+### Added
+- **6-Sidecar Modular Architecture & `modules\` Subdirectory Isolation**:
+  - Expanded the framework from 3 root DLLs to 6 specialized, single-responsibility sidecar DLLs isolated inside the `modules\` subdirectory:
+    1. `modules\zumawebp.dll` (`.anim` section): Animated WebP background and multi-layer sprite engine.
+    2. `modules\zumaextrapath.dll` (`.zep` & `.zep2` sections): Up to 10 simultaneous ball paths (`curve4`..`curve10`), 10-hole `HoleMgr`, and priority-aware skull rendering.
+    3. `modules\zumaextracolor.dll` (`.zcol` section): 11-color ball expansion, dynamic Adventure/Gauntlet color progression, and PopCap resource tree extraction.
+    4. `modules\zumacustommap.dll` (`.zcm` section): Gauntlet Custom Map expansion, unreferenced `levels.xml` map discovery, custom `<Gauntlet>` XML support, and 4-tier rank progression.
+    5. `modules\zumacplxcredit.dll` (`.zcc` section): Dedicated Developer Credits sidecar (decoupled from `zumaextrapath.dll`) with interactive `GitHub` stone button.
+    6. `modules\zumatestingkit.dll` (`.ztk` section): Conditional Developer Testing Kit (`DevTester` virtual profile) activated via `zumatest.log`.
+- **100% Independent & Optional Sidecar Architecture (Zero-Dependency Graceful Degradation)**:
+  - **Dynamic Runtime Sidecar Loader (`.zldr` RX section @ `0x0058C000`)**:
+    - Replaced static PE import descriptors for mod DLLs with an in-executable dynamic loader stub in `.zldr`.
+    - Terminates `DataDirectory[1]` (Import Directory) immediately after vanilla DLL imports (`KERNEL32.dll`, `USER32.dll`, `GDI32.dll`, `ADVAPI32.dll`, `SHELL32.dll`, `ole32.dll`, `WINMM.dll`, `WSOCK32.dll`, `bass.dll`), guaranteeing Windows PE loader never triggers "DLL Not Found" errors if sidecar DLLs are removed.
+    - Dynamically probes `modules\<dll>` (with root folder fallback) via `LoadLibraryA` and resolves exports via `GetProcAddress` into zero-initialized `.zdata` IAT slots before returning cleanly to the original PopCap entry point (`0x00589000`).
+  - **Comprehensive Per-Hook IAT Null-Checking & Vanilla Fallbacks**:
+    - Every code cave across `.zcol`, `.anim`, `.zep2`, `.zcm`, `.zcc`, and `.ztk` validates its `.zdata` IAT function pointer before invocation and gracefully degrades to vanilla behavior when absent:
+      - **Without `zumaextracolor.dll`**: Copies all 36 vanilla ball/powerup `Image*` globals in-engine into `.zdata` lookup tables, replicates slot 0 as a safe fallback for slots 6..10, and clamps Adventure and Gauntlet curve `mNumColors` to `<= 6`.
+      - **Without `zumaextrapath.dll`**: Clamps curve counts to `<= 3` and routes `STAGE2_HOLE_BG_END` (Cave M) and `STAGE2_STATIC_BOARD_DRAW` (Cave L) back into the vanilla `FUN_00407250` hole drawing loop so skulls and glowing eye animations render identically to vanilla Zuma.
+      - **Without `zumacustommap.dll`**: Gauntlet screen displays the 12 vanilla stages and uses standard level pickers.
+      - **Without `zumacplxcredit.dll`**: Credits screen loads the original vanilla credits table (`0x00503A08` / `0x0054948C`) and standard fonts.
+      - **Without `zumatestingkit.dll`**: User profile dialog, stage unlocking, Gauntlet defaults, and dialog button rendering operate as pure vanilla.
+      - **Without `zumawebp.dll`**: Image loading falls back directly to PopCap's built-in ImageLib (`.jpg`, `.png`, `.gif`).
+- **Gauntlet Custom Map Sidecar (`zumacustommap.dll` & `.builder/patch_custommap.py`)**:
+  - Automatically discovers custom maps defined in `levels/levels.xml` outside of Adventure `StageProgression` (up to 256 custom maps).
+  - Dynamically expands the Gauntlet carousel count (`zcm_AdjustCount`) and supplies custom `id` and `dispname` strings (`zcm_GetSrcId`, `zcm_GetSrcName`) to `PracticeScreen::SyncLevel`.
+  - Supports optional `<Gauntlet>` XML tags for custom map ordering and rank thresholds while preserving natural 4-tier progression (7 stages -> Eagle, 14 -> Jaguar, 21 -> Sun God).
+  - Hooks random and survival level pickers (`zcm_PickRandomLevel`, `zcm_PickGauntletLevel`) in pure RX section `.zcm`.
+- **Developer Testing Kit Sidecar (`zumatestingkit.dll` & `.builder/patch_testingkit.py`)**:
+  - Conditionally activated only when `zumatest.log` is present in the game directory; completely invisible and inert during normal gameplay.
+  - Injects a zero-disk-pollution virtual user profile **`DevTester`** directly beneath `(CREATE A NEW USER)` in `UserDialog` (`ZTK_OnUserDialogInit`, `ZTK_CheckCurUserSkip`).
+  - Renders `DevTester` in the user list and `"Welcome to Zuma, DevTester!"` on the Main Menu in glowing neon cyan-blue (`0x00E5FF` via `ZTK_GetItemColor` and `ZTK_GetWelcomeColor`).
+  - Unlocks all 12 Adventure stages (`ZTK_CheckStageUnlock`) and all Gauntlet maps up to **Sun God** rank via an in-memory MSVC 7.1 Dinkumware Red-Black Tree (`std::map<std::string, short>`).
+  - Defaults Gauntlet mode for `DevTester` to **Random** map (`mSelectedStage = 0`) and **Practice** mode (`mIsSurvival = 0`).
+  - Protects `DevTester` in `UserDialog`: clicking **Rename** or **Delete** triggers a centered native PopCap warning dialog (`"ACTION NOT ALLOWED"`, `"Built-in profile cannot be modified."` via `ZTK_CheckUserDialogAction`).
+  - Visually locks `Rename` and `Delete` buttons when `DevTester` is highlighted (`ZTK_PreButtonDraw`, `ZTK_OnRegisterResources`), rendering custom grayscale stone button textures (`DialogButtonLocked.jpg` & `_Dialogbuttonlocked.gif`) with `#505050` text and continuous dirty redraws (`0x00433840` patch).
+- **Standalone Developer Credits Sidecar (`zumacplxcredit.dll` & `.builder/patch_zccredit.py`)**:
+  - Extracted developer credits logic from `zumaextrapath.dll` into its own dedicated sidecar `zumacplxcredit.dll` and pure RX section `.zcc`.
+  - Appends custom developer credits at the bottom of the Zuma Credits roll (42 entries total):
+    - Title: `ZuCompleluxe Project` (rendered with scaled Native Alien font at 66.67% scale).
+    - Role: `Developer` (`FONT_HEADER`).
+    - Name: `Rizky Bayuu "Lamp?x"` (`FONT_NAME`).
+    - Interactive Button: 3-state `GitHub` stone button (`DialogButton.jpg`, 120x48) with hover highlight, `IDC_HAND` cursor, press state, and `ShellExecuteA` click handler opening `https://github.com/rizkybayuu/ZuCompleluxe`.
+- **Direct Installation Folder Patcher (`build.bat`) & Automated Asset Synthesis (`patch_assets.py`)**:
+  - **Direct Game Folder Patching**: `build.bat` now operates directly on any target Zuma Deluxe installation folder.
+  - **Modern Folder Selection Dialog (`.builder/select_folder.ps1`)**: Native Windows Explorer `IFileOpenDialog` (`FOS_PICKFOLDERS`) with a custom `"Patch Folder"` button, alongside CLI argument (`build.bat /y "<path>"`) and console fallback support.
+  - **Centralized Backup Vault (`modules\bak\`)**: Automatically backs up original vanilla `Zuma.exe`, `resources.xml`, `levels.xml`, and `baDotz.gif` into `modules\bak\`, migrating any legacy `.bak` files cleanly.
+  - **Automated 11-Color Asset & XML Generator (`.builder/patch_assets.py` & `color_tables.json`)**:
+    - Synthesizes all 30 extra ball and powerup GIF sprites (`Orange`, `Navy`, `Cyan`, `Black`, `Cream` across `Accuracy`, `Backwards`, `Ball`, `Bomb`, `Light`, `Slow`) from vanilla GIFs using exact palette LUTs (`color_tables.json`) and affine RGB fallback transforms.
+    - Automatically extends `images/baDotz.gif` from 6 to 11 frog back-dots.
+    - Generates `images/DialogButtonLocked.jpg` and `images/_Dialogbuttonlocked.gif` for locked UI buttons.
+    - Updates `properties/resources.xml` and `levels/levels.xml` (scaling stage color counts up to 11 colors) idempotently.
+
+### Fixed
+- **Off-by-3 Jump Displacement Crash in `.zcol` Image Getter Thunks (`0x0058D083`)**:
+  - Fixed an Access Violation crash (`0xc0000005` at `0x0058D083`) when `zumaextracolor.dll` was removed. Replaced hardcoded `\x75\x0B` displacement in `make_getter` with `\x75\x05` (skipping the 5-byte `mov eax, [va_default]` instruction cleanly to `ret`), preventing mid-instruction execution (`0x58` / `pop eax`) and stack pointer misalignment.
+- **Off-by-1 Jump Displacement in `.zcol` Adventure Color Clamp Loop**:
+  - Fixed a conditional jump displacement (`\x7E\x07` -> dynamic `+6` bytes over `mov dword ptr [edi], 6`) in `.builder/patch_extracolor.py` when clamping Adventure curves without `zumaextracolor.dll`.
+- **Off-by-1 Jump Displacement in `.zcc` Credits Table Fallback (Cave A)**:
+  - Fixed a conditional jump displacement (`\x74\x06` -> dynamic `+7` bytes over 6-byte `call [ZCC_GetCreditsTable]` + 1-byte `ret`) in `.builder/patch_zccredit.py`, ensuring `mov eax, orig_table` executes properly when `zumacplxcredit.dll` is absent.
+- **Missing Skulls When `zumaextrapath.dll` is Removed**:
+  - Added Cave M (`va_cave_hole_bg_end`) at `STAGE2_HOLE_BG_END` (`0x0040727C`) and updated Cave L (`va_draw_static_board`) in `.builder/patch_extrapath_stage2.py` so that when `ZEP_CheckHolePriority` is null, `FUN_00407250` executes its native hole rendering loop instead of jumping unconditionally to the function epilogue.
+
+---
+
 ## [0.3.0.3] - 2026-10-16
 
 ### Added

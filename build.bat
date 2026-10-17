@@ -1,15 +1,39 @@
 @echo off
 setlocal EnableDelayedExpansion
+set "SCRIPT_PATH=%~f0"
 
 REM =======================================================================
-REM 0. Check non-interactive / CI flag
+REM 0. Check non-interactive / CI flag & parameters
 REM =======================================================================
 set "NON_INTERACTIVE=0"
-for %%a in (%*) do (
-    if /i "%%a"=="/yes" set "NON_INTERACTIVE=1"
-    if /i "%%a"=="-y" set "NON_INTERACTIVE=1"
-    if /i "%%a"=="/y" set "NON_INTERACTIVE=1"
+set "CLI_ZUMA_DIR="
+
+:ParseArgs
+if "%~1"=="" goto DoneParseArgs
+if /i "%~1"=="/yes" (
+    set "NON_INTERACTIVE=1"
+    shift
+    goto ParseArgs
 )
+if /i "%~1"=="-y" (
+    set "NON_INTERACTIVE=1"
+    shift
+    goto ParseArgs
+)
+if /i "%~1"=="/y" (
+    set "NON_INTERACTIVE=1"
+    shift
+    goto ParseArgs
+)
+if "!CLI_ZUMA_DIR!"=="" (
+    set "CLI_ZUMA_DIR=%~f1"
+    shift
+    goto ParseArgs
+)
+shift
+goto ParseArgs
+:DoneParseArgs
+
 if defined CI set "NON_INTERACTIVE=1"
 if "!NON_INTERACTIVE!"=="1" set "ZUMA_KEEP_OPEN=1"
 
@@ -18,7 +42,7 @@ REM 0.1 Keep Console Open Check (for Explorer double-click only)
 REM =======================================================================
 if not defined ZUMA_KEEP_OPEN (
     set "ZUMA_KEEP_OPEN=1"
-    cmd /k call "%~f0" %*
+    cmd /k call "%SCRIPT_PATH%" %*
     exit /b
 )
 
@@ -26,91 +50,113 @@ REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.3.0.3 - 1-Click Unified Builder
-echo    Target: .\binary (Zuma.exe, zumawebp.dll, zumaextrapath.dll, zumaextracolor.dll)
+echo    ZuCompleluxe v0.4.0 - 1-Click Game Patcher ^& Builder
+echo    Direct Installation Folder Patcher
 echo =======================================================
 echo.
 
 REM =======================================================================
+REM [PRIORITY 0] Target Zuma Deluxe Folder Selection
 REM =======================================================================
-REM [PRIORITY 0] Base Game Executable Staging (.\base\Zuma.exe)
-REM =======================================================================
-set "BASE_DIR=base"
-set "BIN_DIR=binary"
-if not exist "%BASE_DIR%" mkdir "%BASE_DIR%"
+set "TARGET_ZUMA_DIR="
 
-REM --- Check if base Zuma.exe already exists in .\base ---
-if exist "%BASE_DIR%\Zuma.exe" goto BaseFound
-
-echo.
-echo ===================================================================
-echo  [PREREQUISITE NOTICE]
-echo  Please provide your Zuma.exe to populate the 'base' folder.
-echo ===================================================================
-echo.
-
-echo [PROMPT] Enter path to Zuma.exe or folder containing it (or press Enter to cancel):
-set /p USER_INPUT_PATH="> "
-if "!USER_INPUT_PATH!"=="" (
-    echo [CANCELLED] Operation cancelled. Please place Zuma.exe into .\base\Zuma.exe manually.
-    pause
-    exit /b 1
+REM Check CLI argument first
+if not "!CLI_ZUMA_DIR!"=="" (
+    if exist "!CLI_ZUMA_DIR!\*" (
+        set "TARGET_ZUMA_DIR=!CLI_ZUMA_DIR!"
+    ) else if exist "!CLI_ZUMA_DIR!" (
+        REM If user passed path directly to Zuma.exe
+        for %%F in ("!CLI_ZUMA_DIR!") do set "TARGET_ZUMA_DIR=%%~dpF"
+    )
 )
 
-REM Strip surrounding quotes if entered
-set "USER_INPUT_PATH=!USER_INPUT_PATH:"=!"
-
-REM Strip trailing backslash/slash if present
-if "!USER_INPUT_PATH:~-1!"=="\" set "USER_INPUT_PATH=!USER_INPUT_PATH:~0,-1!"
-if "!USER_INPUT_PATH:~-1!"=="/" set "USER_INPUT_PATH=!USER_INPUT_PATH:~0,-1!"
-
-set "SRC_FILE="
-
-REM 1. Check if USER_INPUT_PATH is a directory
-if exist "!USER_INPUT_PATH!\*" (
-    if exist "!USER_INPUT_PATH!\Zuma.exe" (
-        set "SRC_FILE=!USER_INPUT_PATH!\Zuma.exe"
-    ) else if exist "!USER_INPUT_PATH!\Zuma800x600.exe" (
-        set "SRC_FILE=!USER_INPUT_PATH!\Zuma800x600.exe"
-    ) else (
-        for %%f in ("!USER_INPUT_PATH!\*.exe") do (
-            if "!SRC_FILE!"=="" set "SRC_FILE=%%~ff"
+REM If not provided via CLI, launch modern File Explorer dialog with "Patch Folder" button
+if "!TARGET_ZUMA_DIR!"=="" (
+    echo [PROMPT] Opening folder selection dialog...
+    echo Please select your Zuma Deluxe installation folder in File Explorer and click "Patch Folder".
+    echo.
+    if exist ".builder\select_folder.ps1" (
+        for /f "usebackq delims=" %%f in (`powershell -NoProfile -ExecutionPolicy Bypass -File ".builder\select_folder.ps1"`) do (
+            set "TARGET_ZUMA_DIR=%%f"
+        )
+    ) else if exist ".builder\select_folder.py" (
+        for /f "usebackq delims=" %%f in (`python ".builder\select_folder.py"`) do (
+            set "TARGET_ZUMA_DIR=%%f"
         )
     )
-) else if exist "!USER_INPUT_PATH!" (
-    REM 2. Check if USER_INPUT_PATH is a direct file
-    set "SRC_FILE=!USER_INPUT_PATH!"
 )
 
-if "!SRC_FILE!"=="" (
+if not "!TARGET_ZUMA_DIR!"=="" goto HaveTargetDir
+
+REM Fallback prompt if GUI was closed or cancelled
+if "!NON_INTERACTIVE!"=="1" (
+    echo [ERROR] No Zuma directory specified in non-interactive mode.
+    exit /b 1
+)
+echo [PROMPT] Enter Zuma Deluxe installation folder path (or press Enter to cancel):
+set /p USER_INPUT_PATH="> "
+if "!USER_INPUT_PATH!"=="" (
+    echo [CANCELLED] Operation cancelled by user.
+    pause
+    exit /b 1
+)
+set "USER_INPUT_PATH=!USER_INPUT_PATH:"=!"
+if "!USER_INPUT_PATH:~-1!"=="\" set "USER_INPUT_PATH=!USER_INPUT_PATH:~0,-1!"
+if "!USER_INPUT_PATH:~-1!"=="/" set "USER_INPUT_PATH=!USER_INPUT_PATH:~0,-1!"
+set "TARGET_ZUMA_DIR=!USER_INPUT_PATH!"
+
+:HaveTargetDir
+REM Strip trailing slashes safely
+if "!TARGET_ZUMA_DIR:~-1!"=="\" set "TARGET_ZUMA_DIR=!TARGET_ZUMA_DIR:~0,-1!"
+if "!TARGET_ZUMA_DIR:~-1!"=="/" set "TARGET_ZUMA_DIR=!TARGET_ZUMA_DIR:~0,-1!"
+
+if not exist "!TARGET_ZUMA_DIR!\*" (
     echo.
     echo ===================================================================
-    echo  [ERROR] Zuma executable not found at specified path:
-    echo  "!USER_INPUT_PATH!"
-    echo.
-    echo  Please ensure the path points directly to an .exe or folder containing it.
+    echo  [ERROR] Invalid folder or path not found:
+    echo  "!TARGET_ZUMA_DIR!"
     echo ===================================================================
     echo.
     pause
     exit /b 1
 )
 
-echo [COPY] Staging executable from: "!SRC_FILE!" ...
-copy /y "!SRC_FILE!" "%BASE_DIR%\Zuma.exe" >nul
 
-if not exist "%BASE_DIR%\Zuma.exe" (
-    echo [ERROR] Failed to stage Zuma.exe into .\base\Zuma.exe!
-    pause
-    exit /b 1
-)
-
-:BaseFound
-for %%A in ("%BASE_DIR%\Zuma.exe") do set "ZUMA_SIZE=%%~zA"
-echo [INFO] Target base\Zuma.exe staged (!ZUMA_SIZE! bytes). Proceeding to patch...
+echo [OK] Target Folder : "!TARGET_ZUMA_DIR!"
 echo.
-goto ContinueBuild
 
-:ContinueBuild
+REM Validate or create original Zuma.exe backup in modules\bak\Zuma.exe
+set "BAK_DIR=!TARGET_ZUMA_DIR!\modules\bak"
+if not exist "!BAK_DIR!" mkdir "!BAK_DIR!"
+
+REM Migrate legacy Zuma.exe.bak if present
+if exist "!TARGET_ZUMA_DIR!\Zuma.exe.bak" (
+    if not exist "!BAK_DIR!\Zuma.exe" move /y "!TARGET_ZUMA_DIR!\Zuma.exe.bak" "!BAK_DIR!\Zuma.exe" >nul
+    if exist "!TARGET_ZUMA_DIR!\Zuma.exe.bak" del /f /q "!TARGET_ZUMA_DIR!\Zuma.exe.bak" >nul
+)
+
+set "SRC_VANILLA="
+if exist "!BAK_DIR!\Zuma.exe" (
+    echo [BACKUP] Using existing original backup: modules\bak\Zuma.exe
+    set "SRC_VANILLA=!BAK_DIR!\Zuma.exe"
+) else if exist "!TARGET_ZUMA_DIR!\Zuma.exe" (
+    echo [BACKUP] Creating original backup: Zuma.exe -^> modules\bak\Zuma.exe ...
+    copy /y "!TARGET_ZUMA_DIR!\Zuma.exe" "!BAK_DIR!\Zuma.exe" >nul
+    set "SRC_VANILLA=!BAK_DIR!\Zuma.exe"
+) else (
+    echo.
+    echo ===================================================================
+    echo  [ERROR] Zuma.exe not found in folder:
+    echo  "!TARGET_ZUMA_DIR!"
+    echo ===================================================================
+    echo.
+    pause
+    exit /b 1
+)
+
+for %%A in ("!SRC_VANILLA!") do set "ZUMA_SIZE=%%~zA"
+echo [INFO] Original executable confirmed (!ZUMA_SIZE! bytes).
+echo.
 
 REM =======================================================================
 REM [PRIORITY 1] Check Computer Specs & Active Drives
@@ -136,7 +182,6 @@ set "VCVARS_BAT="
 echo [INFO] Detecting active drives on this system...
 set "ACTIVE_DRIVES="
 
-REM 1. Try fsutil fsinfo drives (fast built-in Windows NT)
 for /f "tokens=1*" %%a in ('fsutil fsinfo drives 2^>nul') do (
     for %%d in (%%b) do (
         set "drv=%%d"
@@ -147,7 +192,6 @@ for /f "tokens=1*" %%a in ('fsutil fsinfo drives 2^>nul') do (
     )
 )
 
-REM 2. Fallback if fsutil is restricted: drive letter loop
 if "%ACTIVE_DRIVES%"=="" (
     for %%d in (C D E F G H I J K L M N O P Q R S T U V W X Y Z A B) do (
         if exist "%%d:\" set "ACTIVE_DRIVES=!ACTIVE_DRIVES! %%d:"
@@ -228,7 +272,6 @@ if "!COMPILER_TYPE!"=="" (
                 )
             )
 
-            REM Check 1-level subfolder - WinLibs / Qt Tools
             if "!COMPILER_TYPE!"=="" (
                 for /d %%w in ("%%d\winlibs*" "%%d\Qt\Tools\mingw*") do (
                     if exist "%%w\bin\gcc.exe" if "!COMPILER_TYPE!"=="" (
@@ -367,7 +410,6 @@ if "!PYTHON_BIN!"=="" (
                 )
             )
 
-            REM Check LocalAppData Programs Python
             if "!PYTHON_BIN!"=="" (
                 if exist "%LocalAppData%\Programs\Python" (
                     for /d %%w in ("%LocalAppData%\Programs\Python\Python3*") do (
@@ -412,7 +454,6 @@ if not "!PKG_MGR!"=="" (
             scoop install python
         )
 
-        REM Rescan after package manager install
         for /f "delims=" %%p in ('where python.exe py.exe 2^>nul') do (
             if "!PYTHON_BIN!"=="" (
                 echo "%%p" | findstr /i "WindowsApps" >nul
@@ -476,164 +517,211 @@ exit /b 1
 echo.
 
 REM =======================================================================
-REM [PRIORITY 3] Initialize .\binary Directory
+REM [PRIORITY 3] Initialize Staging & Target Modules Directory
 REM =======================================================================
-set "BIN_DIR=binary"
-if not exist "!BIN_DIR!" (
-    echo [INFO] Creating directory: .\binary
-    mkdir "!BIN_DIR!"
+set "BUILD_TMP=.build"
+if not exist "!BUILD_TMP!" mkdir "!BUILD_TMP!"
+
+if not exist "!TARGET_ZUMA_DIR!\modules" (
+    echo [INFO] Creating directory: "!TARGET_ZUMA_DIR!\modules"
+    mkdir "!TARGET_ZUMA_DIR!\modules"
 )
-echo [OK] Output folder ready : !BIN_DIR!
-echo.
 
-REM =======================================================================
-REM [PRIORITY 4] Building 4 Target Mod Files in .\binary
-REM 1. zumawebp.dll (animated WebP sidecar)
-REM 2. zumaextrapath.dll (extra path 4..10 sidecar)
-REM 3. zumaextracolor.dll (11-ball color sidecar)
-REM 4. Zuma.exe (patched game executable)
-REM =======================================================================
-
-REM Clean up any old files in .\binary
-del /f /q "!BIN_DIR!\zumares.dll" >nul 2>&1
-del /f /q "!BIN_DIR!\bass.dll" >nul 2>&1
-
-echo -------------------------------------------------------
-echo  [FILE 1/4] Building binary\zumawebp.dll (animated WebP sidecar) ...
-echo -------------------------------------------------------
-set "BUILD_ANIM_SUCCESS=0"
-del /f /q "!BIN_DIR!\zuma_anim.dll" >nul 2>&1
-del /f /q "!BIN_DIR!\zumawebp.dll" >nul 2>&1
 set "GCC32="
 if exist "C:\msys64\mingw32\bin\gcc.exe" set "GCC32=C:\msys64\mingw32\bin\gcc.exe"
 if "!GCC32!"=="" if not "!COMPILER_BIN!"=="" set "GCC32=!COMPILER_BIN!"
+if not "!GCC32!"=="" for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
+
+REM =======================================================================
+REM =======================================================================
+REM [PRIORITY 4] Building Sidecar DLLs
+REM =======================================================================
+
+if not exist "!TARGET_ZUMA_DIR!\modules" mkdir "!TARGET_ZUMA_DIR!\modules" >nul 2>&1
+for %%D in (zumawebp.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll) do (
+    if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
+)
+
+echo -------------------------------------------------------
+echo  [FILE 1/6] Building zumawebp.dll (animated WebP sidecar) ...
+echo -------------------------------------------------------
+set "BUILD_ANIM_SUCCESS=0"
+del /f /q "!BUILD_TMP!\zumawebp.dll" >nul 2>&1
 if "!GCC32!"=="" (
-    echo [ERROR] 32-bit gcc not found. Install MSYS2: pacman -S mingw-w64-i686-gcc mingw-w64-i686-libwebp
+    echo [ERROR] 32-bit gcc not found for zumawebp.dll
 ) else (
-    for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
     echo [COMPILING] zumawebp.dll using !GCC32!
-    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumawebp.dll" src\zumawebp.dll.c src\zumawebp_player.c -static -lwebpdemux -lwebp -lsharpyuv -lm -Wl,--no-insert-timestamp >nul 2>&1
+    "!GCC32!" -m32 -O2 -s -shared -o "!BUILD_TMP!\zumawebp.dll" src\zumawebp.dll.c src\zumawebp_player.c -static -lwebpdemux -lwebp -lsharpyuv -lm -Wl,--no-insert-timestamp >nul 2>&1
     if !ERRORLEVEL! neq 0 (
         echo [ERROR] Compile zumawebp.dll failed
-        del /f /q "!BIN_DIR!\zumawebp.dll" >nul 2>&1
     ) else (
-        findstr /c:"Anim_LoadImage" "!BIN_DIR!\zumawebp.dll" >nul
+        findstr /c:"Anim_LoadImage" "!BUILD_TMP!\zumawebp.dll" >nul
         if !ERRORLEVEL! equ 0 (
             set "BUILD_ANIM_SUCCESS=1"
             echo [OK] zumawebp.dll compiled, export Anim_LoadImage verified
+            copy /y "!BUILD_TMP!\zumawebp.dll" "!TARGET_ZUMA_DIR!\modules\zumawebp.dll" >nul
         ) else (
             echo [ERROR] DLL generated but export Anim_LoadImage is missing
-            del /f /q "!BIN_DIR!\zumawebp.dll" >nul 2>&1
         )
     )
-)
-
-if exist "!BIN_DIR!\zumawebp.dll" (
-    for %%A in ("!BIN_DIR!\zumawebp.dll") do echo [READY] binary\zumawebp.dll - %%~zA bytes
-) else (
-    echo [ERROR] Failed to produce binary\zumawebp.dll
 )
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/4] Building binary\zumaextrapath.dll (extra path sidecar) ...
+echo  [FILE 2/6] Building zumaextrapath.dll (extra path sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_EXTRA_SUCCESS=0"
-del /f /q "!BIN_DIR!\zumaextrapath.dll" >nul 2>&1
+del /f /q "!BUILD_TMP!\zumaextrapath.dll" >nul 2>&1
 if "!GCC32!"=="" (
-    echo [ERROR] 32-bit gcc not found. Install MSYS2: pacman -S mingw-w64-i686-gcc
+    echo [ERROR] 32-bit gcc not found
 ) else (
     echo [COMPILING] zumaextrapath.dll using !GCC32!
-    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextrapath.dll" src\zumaextrapath.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
+    "!GCC32!" -m32 -O2 -s -shared -o "!BUILD_TMP!\zumaextrapath.dll" src\zumaextrapath.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
     if !ERRORLEVEL! neq 0 (
         echo [ERROR] Compile zumaextrapath.dll failed
-        del /f /q "!BIN_DIR!\zumaextrapath.dll" >nul 2>&1
     ) else (
-        findstr /c:"ZEP_LevelStart" "!BIN_DIR!\zumaextrapath.dll" >nul
+        findstr /c:"ZEP_LevelStart" "!BUILD_TMP!\zumaextrapath.dll" >nul
         if !ERRORLEVEL! equ 0 (
             set "BUILD_EXTRA_SUCCESS=1"
             echo [OK] zumaextrapath.dll compiled, export ZEP_LevelStart verified
+            copy /y "!BUILD_TMP!\zumaextrapath.dll" "!TARGET_ZUMA_DIR!\modules\zumaextrapath.dll" >nul
         ) else (
             echo [ERROR] DLL generated but export ZEP_LevelStart is missing
-            del /f /q "!BIN_DIR!\zumaextrapath.dll" >nul 2>&1
         )
     )
-)
-if exist "!BIN_DIR!\zumaextrapath.dll" (
-    for %%A in ("!BIN_DIR!\zumaextrapath.dll") do echo [READY] binary\zumaextrapath.dll - %%~zA bytes
-) else (
-    echo [ERROR] Failed to produce binary\zumaextrapath.dll
 )
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/4] Building binary\zumaextracolor.dll (11-color sidecar) ...
+echo  [FILE 3/6] Building zumaextracolor.dll (11-color sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_COLOR_SUCCESS=0"
-del /f /q "!BIN_DIR!\zumaextracolor.dll" >nul 2>&1
+del /f /q "!BUILD_TMP!\zumaextracolor.dll" >nul 2>&1
 if not "!GCC32!"=="" (
     echo [COMPILING] zumaextracolor.dll using !GCC32!
-    for %%F in ("!GCC32!") do set "PATH=%%~dpF;!PATH!"
-    "!GCC32!" -m32 -O2 -s -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
+    "!GCC32!" -m32 -O2 -s -shared -o "!BUILD_TMP!\zumaextracolor.dll" src\zumaextracolor.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
 ) else (
     echo [COMPILING] zumaextracolor.dll using zig cc
-    "!PYTHON_BIN!" -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BIN_DIR!\zumaextracolor.dll" src\zumaextracolor.dll.c >nul 2>&1
+    "!PYTHON_BIN!" -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BUILD_TMP!\zumaextracolor.dll" src\zumaextracolor.dll.c >nul 2>&1
 )
-if exist "!BIN_DIR!\zumaextracolor.dll" (
-    findstr /c:"ZEC_ExtractAll" "!BIN_DIR!\zumaextracolor.dll" >nul
+if exist "!BUILD_TMP!\zumaextracolor.dll" (
+    findstr /c:"ZEC_ExtractAll" "!BUILD_TMP!\zumaextracolor.dll" >nul
     if !ERRORLEVEL! equ 0 (
         set "BUILD_COLOR_SUCCESS=1"
         echo [OK] zumaextracolor.dll compiled, export ZEC_ExtractAll verified
+        copy /y "!BUILD_TMP!\zumaextracolor.dll" "!TARGET_ZUMA_DIR!\modules\zumaextracolor.dll" >nul
     ) else (
         echo [ERROR] DLL generated but export ZEC_ExtractAll is missing
-        del /f /q "!BIN_DIR!\zumaextracolor.dll" >nul 2>&1
     )
 ) else (
     echo [ERROR] Compile zumaextracolor.dll failed
 )
+echo.
 
-if exist "!BIN_DIR!\zumaextracolor.dll" (
-    for %%A in ("!BIN_DIR!\zumaextracolor.dll") do echo [READY] binary\zumaextracolor.dll - %%~zA bytes
+echo -------------------------------------------------------
+echo  [FILE 4/6] Building zumacustommap.dll (Gauntlet custom map sidecar) ...
+echo -------------------------------------------------------
+set "BUILD_CUSTOMMAP_SUCCESS=0"
+del /f /q "!BUILD_TMP!\zumacustommap.dll" >nul 2>&1
+if not "!GCC32!"=="" (
+    echo [COMPILING] zumacustommap.dll using !GCC32!
+    "!GCC32!" -m32 -O2 -s -shared -o "!BUILD_TMP!\zumacustommap.dll" src\zumacustommap.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
 ) else (
-    echo [ERROR] Failed to produce binary\zumaextracolor.dll
+    echo [COMPILING] zumacustommap.dll using zig cc
+    "!PYTHON_BIN!" -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BUILD_TMP!\zumacustommap.dll" src\zumacustommap.dll.c >nul 2>&1
+)
+if exist "!BUILD_TMP!\zumacustommap.dll" (
+    findstr /c:"zcm_AdjustCount" "!BUILD_TMP!\zumacustommap.dll" >nul
+    if !ERRORLEVEL! equ 0 (
+        set "BUILD_CUSTOMMAP_SUCCESS=1"
+        echo [OK] zumacustommap.dll compiled, export zcm_AdjustCount verified
+        copy /y "!BUILD_TMP!\zumacustommap.dll" "!TARGET_ZUMA_DIR!\modules\zumacustommap.dll" >nul
+    ) else (
+        echo [ERROR] DLL generated but export zcm_AdjustCount is missing
+    )
+) else (
+    echo [ERROR] Compile zumacustommap.dll failed
 )
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/4] Compiling and Building binary\Zuma.exe ...
+echo  [FILE 5/6] Building zumacplxcredit.dll (Developer Credits sidecar) ...
 echo -------------------------------------------------------
-set "SRC_ZUMA_VANILLA="
-if exist "%BASE_DIR%\Zuma.exe" set "SRC_ZUMA_VANILLA=%BASE_DIR%\Zuma.exe"
-
-set "BUILD_SUCCESS=0"
-del /f /q "!BIN_DIR!\Zuma.exe" >nul 2>&1
-if "!SRC_ZUMA_VANILLA!"=="" (
-    echo.
-    echo =======================================================
-    echo  [ERROR] File .\base\Zuma.exe was not found!
-    echo =======================================================
-    echo.
-    set "ALL_OK=0"
-    goto BuildSummary
+set "BUILD_ZCCREDIT_SUCCESS=0"
+del /f /q "!BUILD_TMP!\zumacplxcredit.dll" >nul 2>&1
+if not "!GCC32!"=="" (
+    echo [COMPILING] zumacplxcredit.dll using !GCC32!
+    "!GCC32!" -m32 -O2 -s -shared -o "!BUILD_TMP!\zumacplxcredit.dll" src\zumacplxcredit.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
+) else (
+    echo [COMPILING] zumacplxcredit.dll using zig cc
+    "!PYTHON_BIN!" -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BUILD_TMP!\zumacplxcredit.dll" src\zumacplxcredit.dll.c >nul 2>&1
 )
+if exist "!BUILD_TMP!\zumacplxcredit.dll" (
+    findstr /c:"ZCC_GetCreditsTable" "!BUILD_TMP!\zumacplxcredit.dll" >nul
+    if !ERRORLEVEL! equ 0 (
+        set "BUILD_ZCCREDIT_SUCCESS=1"
+        echo [OK] zumacplxcredit.dll compiled, export ZCC_GetCreditsTable verified
+        copy /y "!BUILD_TMP!\zumacplxcredit.dll" "!TARGET_ZUMA_DIR!\modules\zumacplxcredit.dll" >nul
+    ) else (
+        echo [ERROR] DLL generated but export ZCC_GetCreditsTable is missing
+    )
+) else (
+    echo [ERROR] Compile zumacplxcredit.dll failed
+)
+echo.
 
-REM 1. Inject static sidecar imports into .zdata (zumaextrapath.dll, zumawebp.dll, zumaextracolor.dll)
+echo -------------------------------------------------------
+echo  [FILE 6/6] Building zumatestingkit.dll (Developer Testing Kit sidecar) ...
+echo -------------------------------------------------------
+set "BUILD_ZTK_SUCCESS=0"
+del /f /q "!BUILD_TMP!\zumatestingkit.dll" >nul 2>&1
+if not "!GCC32!"=="" (
+    echo [COMPILING] zumatestingkit.dll using !GCC32!
+    "!GCC32!" -m32 -O2 -s -shared -o "!BUILD_TMP!\zumatestingkit.dll" src\zumatestingkit.dll.c -static -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
+) else (
+    echo [COMPILING] zumatestingkit.dll using zig cc
+    "!PYTHON_BIN!" -m ziglang cc -target x86-windows-gnu -O2 -shared -o "!BUILD_TMP!\zumatestingkit.dll" src\zumatestingkit.dll.c >nul 2>&1
+)
+if exist "!BUILD_TMP!\zumatestingkit.dll" (
+    findstr /c:"ZTK_IsActive" "!BUILD_TMP!\zumatestingkit.dll" >nul
+    if !ERRORLEVEL! equ 0 (
+        set "BUILD_ZTK_SUCCESS=1"
+        echo [OK] zumatestingkit.dll compiled, export ZTK_IsActive verified
+        copy /y "!BUILD_TMP!\zumatestingkit.dll" "!TARGET_ZUMA_DIR!\modules\zumatestingkit.dll" >nul
+    ) else (
+        echo [ERROR] DLL generated but export ZTK_IsActive is missing
+    )
+) else (
+    echo [ERROR] Compile zumatestingkit.dll failed
+)
+echo.
+
+REM =======================================================================
+REM [PRIORITY 5] Synthesizing and Patching Zuma.exe
+REM =======================================================================
+echo -------------------------------------------------------
+echo  Patching Zuma.exe into "!TARGET_ZUMA_DIR!\Zuma.exe" ...
+echo -------------------------------------------------------
+set "BUILD_SUCCESS=0"
+del /f /q "!BUILD_TMP!\Zuma.exe" >nul 2>&1
+
+REM 1. Inject static sidecar imports into .zdata
 if exist ".builder\patch_imports.py" (
     echo [PATCHING] Injecting static sidecar imports into .zdata...
-    "!PYTHON_BIN!" ".builder\patch_imports.py" "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe"
+    "!PYTHON_BIN!" ".builder\patch_imports.py" "!SRC_VANILLA!" "!BUILD_TMP!\Zuma.exe"
     if !ERRORLEVEL! neq 0 (
         echo [ERROR] patch_imports.py failed
         goto PatchFailed
     )
 ) else (
-    copy /y "!SRC_ZUMA_VANILLA!" "!BIN_DIR!\Zuma.exe" >nul
+    copy /y "!SRC_VANILLA!" "!BUILD_TMP!\Zuma.exe" >nul
 )
 
 REM 2. Automated Mod Binary Synthesis (apply 11-ball colors mod via .zcol and zumaextracolor.dll)
-if exist "!BIN_DIR!\Zuma.exe" (
+if exist "!BUILD_TMP!\Zuma.exe" (
     if exist ".builder\patch_extracolor.py" (
         echo [PATCHING] Applying 11-ball colors mod via .zcol and zumaextracolor.dll...
-        "!PYTHON_BIN!" ".builder\patch_extracolor.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        "!PYTHON_BIN!" ".builder\patch_extracolor.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             set "BUILD_SUCCESS=1"
             echo [OK] Extra colors mod applied
@@ -652,7 +740,7 @@ set "PATCH_OK=0"
 if "!BUILD_SUCCESS!"=="1" (
     if exist ".builder\patch_anim_hook.py" (
         echo [PATCHING] Applying animated WebP hook...
-        "!PYTHON_BIN!" ".builder\patch_anim_hook.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        "!PYTHON_BIN!" ".builder\patch_anim_hook.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             set "PATCH_OK=1"
             echo [OK] Anim hook applied
@@ -670,7 +758,7 @@ REM 4. Extra paths STAGE 1: Board curve heap array expansion
 if "!PATCH_OK!"=="1" (
     if exist ".builder\patch_extrapath.py" (
         echo [PATCHING] Applying extra-path stage 1 - Board curve arrays...
-        "!PYTHON_BIN!" ".builder\patch_extrapath.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        "!PYTHON_BIN!" ".builder\patch_extrapath.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Extra-path stage 1 applied
         ) else (
@@ -687,7 +775,7 @@ REM 5. Extra paths STAGE 2: Curve4..10 runtime activation via zumaextrapath.dll
 if "!PATCH_OK!"=="1" (
     if exist ".builder\patch_extrapath_stage2.py" (
         echo [PATCHING] Applying extra-path stage 2 - Curve4..10 runtime activation...
-        "!PYTHON_BIN!" ".builder\patch_extrapath_stage2.py" "!BIN_DIR!\Zuma.exe" "!BIN_DIR!\Zuma.exe"
+        "!PYTHON_BIN!" ".builder\patch_extrapath_stage2.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Extra-path stage 2 applied
         ) else (
@@ -700,33 +788,99 @@ if "!PATCH_OK!"=="1" (
     )
 )
 
-goto PostPatch
+REM 6. Custom Map Gauntlet support via .zcm and zumacustommap.dll
+if "!PATCH_OK!"=="1" (
+    if exist ".builder\patch_custommap.py" (
+        echo [PATCHING] Applying Custom Map Gauntlet support via .zcm and zumacustommap.dll...
+        "!PYTHON_BIN!" ".builder\patch_custommap.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        if !ERRORLEVEL! equ 0 (
+            echo [OK] Custom Map Gauntlet support applied
+        ) else (
+            echo [ERROR] .builder\patch_custommap.py failed
+            goto PatchFailed
+        )
+    ) else (
+        echo [ERROR] .builder\patch_custommap.py not found
+        goto PatchFailed
+    )
+)
+
+REM 7. Developer Credits via .zcc and zumacplxcredit.dll
+if "!PATCH_OK!"=="1" (
+    if exist ".builder\patch_zccredit.py" (
+        echo [PATCHING] Applying Developer Credits support via .zcc and zumacplxcredit.dll...
+        "!PYTHON_BIN!" ".builder\patch_zccredit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        if !ERRORLEVEL! equ 0 (
+            echo [OK] Developer Credits support applied
+        ) else (
+            echo [ERROR] .builder\patch_zccredit.py failed
+            goto PatchFailed
+        )
+    ) else (
+        echo [ERROR] .builder\patch_zccredit.py not found
+        goto PatchFailed
+    )
+)
+
+REM 8. Developer Testing Kit via .ztk and zumatestingkit.dll
+if "!PATCH_OK!"=="1" (
+    if exist ".builder\patch_testingkit.py" (
+        echo [PATCHING] Applying Developer Testing Kit support via .ztk and zumatestingkit.dll...
+        "!PYTHON_BIN!" ".builder\patch_testingkit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        if !ERRORLEVEL! equ 0 (
+            echo [OK] Developer Testing Kit support applied
+        ) else (
+            echo [ERROR] .builder\patch_testingkit.py failed
+            goto PatchFailed
+        )
+    ) else (
+        echo [ERROR] .builder\patch_testingkit.py not found
+        goto PatchFailed
+    )
+)
+
+REM Copy final patched Zuma.exe into target installation directory
+copy /y "!BUILD_TMP!\Zuma.exe" "!TARGET_ZUMA_DIR!\Zuma.exe" >nul
+if !ERRORLEVEL! equ 0 (
+    echo [OK] Patched Zuma.exe successfully deployed to "!TARGET_ZUMA_DIR!\Zuma.exe"
+) else (
+    echo [ERROR] Failed to deploy Zuma.exe to "!TARGET_ZUMA_DIR!\Zuma.exe"
+    goto PatchFailed
+)
+echo.
+
+goto PatchAssets
 
 :PatchFailed
-del /f /q "!BIN_DIR!\Zuma.exe" >nul 2>&1
 echo.
 echo ===================================================================
 echo  [COMPATIBILITY WARNING]
 echo  Failed to apply patch to the provided executable.
-echo  Please provide a compatible Zuma.exe binary.
-echo.
-echo  (RECOMMENDED: Zuma Deluxe v1.0.0.1 GameHouse / PopCap Retail)
+echo  Please ensure Zuma.exe is compatible and not write-protected.
 echo ===================================================================
 echo.
 set "ALL_OK=0"
 goto BuildSummary
 
-:PostPatch
-
-if exist "!BIN_DIR!\Zuma.exe" (
-    for %%A in ("!BIN_DIR!\Zuma.exe") do echo [READY] binary\Zuma.exe - %%~zA bytes
+:PatchAssets
+REM =======================================================================
+REM [PRIORITY 6] Patching Assets, Colors & XML Definitions
+REM =======================================================================
+echo -------------------------------------------------------
+echo  Patching Game XMLs and Generating 11-Color Assets ...
+echo -------------------------------------------------------
+if exist ".builder\patch_assets.py" (
+    "!PYTHON_BIN!" ".builder\patch_assets.py" "!TARGET_ZUMA_DIR!"
+    if !ERRORLEVEL! neq 0 (
+        echo [WARNING] Some asset patches returned errors.
+    )
 ) else (
-    echo [ERROR] Failed to produce binary\Zuma.exe
+    echo [ERROR] .builder\patch_assets.py not found!
 )
 echo.
 
 REM =======================================================================
-REM [PRIORITY 5] Verification Summary & Integrity Check
+REM [PRIORITY 7] Verification Summary & Integrity Check
 REM =======================================================================
 :BuildSummary
 echo =======================================================
@@ -734,56 +888,75 @@ echo    BUILD VERIFICATION SUMMARY
 echo =======================================================
 if not defined ALL_OK set "ALL_OK=1"
 
-if exist "!BIN_DIR!\Zuma.exe" (
-    for %%A in ("!BIN_DIR!\Zuma.exe") do echo  [OK] .\binary\Zuma.exe          - %%~zA bytes
+if exist "!TARGET_ZUMA_DIR!\Zuma.exe" (
+    for %%A in ("!TARGET_ZUMA_DIR!\Zuma.exe") do echo  [OK] Zuma.exe                  - %%~zA bytes
 ) else (
-    echo  [MISSING] .\binary\Zuma.exe
+    echo  [MISSING] Zuma.exe
     set "ALL_OK=0"
 )
 
-if exist "!BIN_DIR!\zumawebp.dll" (
-    for %%A in ("!BIN_DIR!\zumawebp.dll") do echo  [OK] .\binary\zumawebp.dll       - %%~zA bytes
+if exist "!TARGET_ZUMA_DIR!\modules\zumawebp.dll" (
+    for %%A in ("!TARGET_ZUMA_DIR!\modules\zumawebp.dll") do echo  [OK] modules\zumawebp.dll       - %%~zA bytes
 ) else (
-    echo  [MISSING] .\binary\zumawebp.dll
+    echo  [MISSING] modules\zumawebp.dll
     set "ALL_OK=0"
 )
 
-if exist "!BIN_DIR!\zumaextrapath.dll" (
-    for %%A in ("!BIN_DIR!\zumaextrapath.dll") do echo  [OK] .\binary\zumaextrapath.dll  - %%~zA bytes
+if exist "!TARGET_ZUMA_DIR!\modules\zumaextrapath.dll" (
+    for %%A in ("!TARGET_ZUMA_DIR!\modules\zumaextrapath.dll") do echo  [OK] modules\zumaextrapath.dll  - %%~zA bytes
 ) else (
-    echo  [MISSING] .\binary\zumaextrapath.dll
+    echo  [MISSING] modules\zumaextrapath.dll
     set "ALL_OK=0"
 )
 
-if exist "!BIN_DIR!\zumaextracolor.dll" (
-    for %%A in ("!BIN_DIR!\zumaextracolor.dll") do echo  [OK] .\binary\zumaextracolor.dll - %%~zA bytes
+if exist "!TARGET_ZUMA_DIR!\modules\zumaextracolor.dll" (
+    for %%A in ("!TARGET_ZUMA_DIR!\modules\zumaextracolor.dll") do echo  [OK] modules\zumaextracolor.dll - %%~zA bytes
 ) else (
-    echo  [MISSING] .\binary\zumaextracolor.dll
+    echo  [MISSING] modules\zumaextracolor.dll
     set "ALL_OK=0"
 )
 
-if not "!PATCH_OK!"=="1" (
-    echo  [MISSING] anim hook not installed in Zuma.exe
+if exist "!TARGET_ZUMA_DIR!\modules\zumacustommap.dll" (
+    for %%A in ("!TARGET_ZUMA_DIR!\modules\zumacustommap.dll") do echo  [OK] modules\zumacustommap.dll  - %%~zA bytes
+) else (
+    echo  [MISSING] modules\zumacustommap.dll
     set "ALL_OK=0"
 )
 
-if exist "!BIN_DIR!\Zuma.exe" if exist ".builder\verify_pe.py" (
+if exist "!TARGET_ZUMA_DIR!\modules\zumacplxcredit.dll" (
+    for %%A in ("!TARGET_ZUMA_DIR!\modules\zumacplxcredit.dll") do echo  [OK] modules\zumacplxcredit.dll - %%~zA bytes
+) else (
+    echo  [MISSING] modules\zumacplxcredit.dll
+    set "ALL_OK=0"
+)
+
+if exist "!TARGET_ZUMA_DIR!\modules\zumatestingkit.dll" (
+    for %%A in ("!TARGET_ZUMA_DIR!\modules\zumatestingkit.dll") do echo  [OK] modules\zumatestingkit.dll - %%~zA bytes
+) else (
+    echo  [MISSING] modules\zumatestingkit.dll
+    set "ALL_OK=0"
+)
+
+if exist "!TARGET_ZUMA_DIR!\Zuma.exe" if exist ".builder\verify_pe.py" (
     echo.
-    "!PYTHON_BIN!" ".builder\verify_pe.py" "!BIN_DIR!\Zuma.exe" "%BASE_DIR%\Zuma.exe" "!BIN_DIR!"
+    "!PYTHON_BIN!" ".builder\verify_pe.py" "!TARGET_ZUMA_DIR!\Zuma.exe" "!SRC_VANILLA!" "!TARGET_ZUMA_DIR!"
     if !ERRORLEVEL! neq 0 (
         set "ALL_OK=0"
     )
 )
 
+if exist "!BUILD_TMP!" rmdir /s /q "!BUILD_TMP!" >nul 2>&1
+
 echo =======================================================
 
 if "!ALL_OK!"=="1" (
     echo.
-    echo  [SUCCESS] All 4 mod binaries are ready in .\binary!
+    echo  [SUCCESS] Zuma Deluxe successfully patched in:
+    echo          "!TARGET_ZUMA_DIR!"
     echo.
 ) else (
     echo.
-    echo  [WARNING] Some files could not be generated. Check log above.
+    echo  [WARNING] Some files or checks failed. Check log above.
     echo.
 )
 
