@@ -46,6 +46,7 @@ AOB_SITE_K  = bytes.fromhex("A32C805400837DEC10")
 AOB_SITE_L  = bytes.fromhex("8B87CC0100006A00508BCE")
 AOB_SITE_M  = bytes.fromhex("8BF83BBEBC010000")
 AOB_SITE_N  = bytes.fromhex("85C07C333B86B8010000")
+AOB_SITE_O  = bytes.fromhex("C78554FFFFFF381A50000F8C")
 
 def resolve_ztk_sites(pe_raw):
     p = pefile.PE(data=pe_raw)
@@ -217,6 +218,15 @@ def resolve_ztk_sites(pe_raw):
     skip_target_n = (site_n + 4) + disp_n
     continue_target_n = site_n + 10
 
+    # 16. Resolve Site O: MapScreen::Draw Banner Hook (0x0043653A)
+    idx_o = text_data.find(AOB_SITE_O)
+    if idx_o == -1:
+        raise RuntimeError("Could not locate Site O (MapScreen::Draw Banner Hook) signature")
+    site_o = text_va + idx_o + 10
+    disp_o = struct.unpack('<i', text_data[idx_o + 12 : idx_o + 16])[0]
+    continue_target_skip_o = (site_o + 6) + disp_o
+    continue_target_vanilla_o = site_o + 6
+
     return {
         'site_a': site_a,
         'site_a2': site_a2,
@@ -246,7 +256,10 @@ def resolve_ztk_sites(pe_raw):
         'continue_target_m': continue_target_m,
         'site_n': site_n,
         'skip_target_n': skip_target_n,
-        'continue_target_n': continue_target_n
+        'continue_target_n': continue_target_n,
+        'site_o': site_o,
+        'continue_target_skip_o': continue_target_skip_o,
+        'continue_target_vanilla_o': continue_target_vanilla_o
     }
 
 def find_ztk_iat_entries(pe_raw):
@@ -268,7 +281,8 @@ def find_ztk_iat_entries(pe_raw):
         'ZTK_OnRegisterResources',
         'ZTK_DrawTemple5',
         'ZTK_CheckDoor5Hit',
-        'ZTK_CheckDoor5Click'
+        'ZTK_CheckDoor5Click',
+        'ZTK_DrawStage13Banner'
     ]
     target_funcs = {fn: ztk_dict.get(fn) for fn in expected}
     missing = [k for k, v in target_funcs.items() if v is None]
@@ -677,6 +691,43 @@ def patch_testingkit(src_path, dst_path):
     a.jmp(sites['continue_target_n'])                                   # jmp 0x004356A6
     emit(a)
 
+    # Cave O: va_cave_o (Hooked from Site O @ 0x0043653A)
+    # At entry: edi = MapScreen*, esi = Graphics*
+    # eax = [edi + 0x1B8] (tested right before Site O)
+    # Replaces: jl 0x00436781 (6 bytes: 0F 8C disp32)
+    a = Asm(); va_cave_o = a.start
+    a.raw(b"\x85\xC0")                                                  # test eax, eax
+    pos_jns = len(a.b)
+    a.raw(b"\x0F\x89\x00\x00\x00\x00")                                  # jns vanilla_banner_o placeholder
+
+    # If eax < 0 (Door 5 selected):
+    # cmp dword ptr [iat['ZTK_DrawStage13Banner']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_DrawStage13Banner']) + b"\x00")
+    pos_jz = len(a.b)
+    a.raw(b"\x0F\x84\x00\x00\x00\x00")                                  # jz skip_banner_o placeholder
+
+    a.raw(b"\x51")                                                      # push ecx
+    a.raw(b"\x52")                                                      # push edx
+    a.raw(b"\x56")                                                      # push esi (Graphics*)
+    a.raw(b"\x57")                                                      # push edi (MapScreen*)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_DrawStage13Banner']))# call [ZTK_DrawStage13Banner]
+    a.raw(b"\x83\xC4\x08")                                              # add esp, 8
+    a.raw(b"\x5A")                                                      # pop edx
+    a.raw(b"\x59")                                                      # pop ecx
+
+    # skip_banner_o:
+    lbl_skip_o_va = a.va()
+    disp_jz = lbl_skip_o_va - (a.start + pos_jz + 6)
+    a.b[pos_jz + 2 : pos_jz + 6] = struct.pack("<i", disp_jz)
+    a.jmp(sites['continue_target_skip_o'])                              # jmp 0x00436781
+
+    # vanilla_banner_o:
+    lbl_vanilla_o_va = a.va()
+    disp_jns = lbl_vanilla_o_va - (a.start + pos_jns + 6)
+    a.b[pos_jns + 2 : pos_jns + 6] = struct.pack("<i", disp_jns)
+    a.jmp(sites['continue_target_vanilla_o'])                           # jmp 0x00436540
+    emit(a)
+
     print(f"[OK] Section .ztk built ({len(blob)} bytes at RVA 0x{new_rva:08X}, VA 0x{new_va:08X})")
 
     # 5. Add section .ztk to PE
@@ -794,6 +845,14 @@ def patch_testingkit(src_path, dst_path):
     assert len(patch_n) == 10
     pe.data[off_n : off_n + 10] = patch_n
     print(f"[PATCH] Site N  @ 0x{sites['site_n']:08X} -> jmp 0x{va_cave_n:08X} + 5 nops")
+
+    # Patch Site O: jmp va_cave_o + 1 NOP (6 bytes)
+    off_o = pe.rva_to_offset(sites['site_o'] - pe.image_base)
+    rel_o = va_cave_o - (sites['site_o'] + 5)
+    patch_o = b"\xE9" + struct.pack("<i", rel_o) + b"\x90"
+    assert len(patch_o) == 6
+    pe.data[off_o : off_o + 6] = patch_o
+    print(f"[PATCH] Site O  @ 0x{sites['site_o']:08X} -> jmp 0x{va_cave_o:08X} + 1 nop")
 
     # Patch DialogButton::Update @ 0x00433840 (NOP 2 bytes: je 0x43384d -> nop nop)
     # Ensures DialogButton always calls MarkDirty() every tick so selection changes update immediately

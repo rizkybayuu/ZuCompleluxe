@@ -72,7 +72,8 @@ NEW_DLLS = [
         'ZTK_OnRegisterResources',
         'ZTK_DrawTemple5',
         'ZTK_CheckDoor5Hit',
-        'ZTK_CheckDoor5Click'
+        'ZTK_CheckDoor5Click',
+        'ZTK_DrawStage13Banner'
     ])
 ]
 

@@ -92,6 +92,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fixed a conditional jump displacement (`\x74\x06` -> dynamic `+7` bytes over 6-byte `call [ZCC_GetCreditsTable]` + 1-byte `ret`) in `.builder/patch_zccredit.py`, ensuring `mov eax, orig_table` executes properly when `zumacplxcredit.dll` is absent.
 - **Missing Skulls When `zumaextrapath.dll` is Removed**:
   - Added Cave M (`va_cave_hole_bg_end`) at `STAGE2_HOLE_BG_END` (`0x0040727C`) and updated Cave L (`va_draw_static_board`) in `.builder/patch_extrapath_stage2.py` so that when `ZEP_CheckHolePriority` is null, `FUN_00407250` executes its native hole rendering loop instead of jumping unconditionally to the function epilogue.
+- **Stage 13 Banner Occlusion by Foreground Temple 1 (`0x0043653A` Hook Site O)**:
+  - In vanilla Zuma's `MapScreen::Draw`, foreground Temple 1 and lower scenery are rendered after Temple 4 (`0x00436499`), and the banner text is drawn at `0x00436540`..`0x00436780` only when `[MapScreen + 0x1B8] >= 0`. Drawing the Stage 13 banner at Site L (`0x00436432`) caused Temple 1 to paint over the banner, while setting `[MapScreen + 0x1B8] = -1` caused vanilla to skip banner drawing (`jl 0x00436781`).
+  - Added Site O (`0x0043653A`) with Cave O (`va_cave_o`) replacing `jl 0x00436781` (6 bytes). When `[MapScreen + 0x1B8] < 0` and Door 5 is selected, Cave O invokes `ZTK_DrawStage13Banner` on top of Temple 1 to render the authentic `STAGE 13` stone badge (`IMAGE_ADVSTAGE` + `"13"` in `FONT_MAIN14`), `"THE VOID"` in `FONT_TITLE32` (`#FFFFFF`), and `"THE PLACE OF NO ENDING"` in `FONT_BROWSER` (`#FFEA01`).
+  - Automatically initializes selection to Door 5 upon entering Adventure mode as `DevTester` (`[MapScreen + 0x1B8] >= 12`), matching vanilla's behavior of selecting the highest unlocked stage.
 
 ---
 

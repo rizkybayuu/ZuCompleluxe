@@ -648,8 +648,17 @@ __declspec(dllexport) void __cdecl ZTK_DrawTemple5(void *mapScreen, void *graphi
         return;
     }
 
-    /* If player clicked a vanilla door, vanilla set [mapScreen + 0x1B8] >= 0, deselect Door 5 */
-    if (*(int*)((char*)mapScreen + 0x1B8) != -1) {
+    /* If entering Adventure mode with mMaxStage >= 12, vanilla set [mapScreen + 0x1B8] >= 12.
+     * Auto-select Door 5, keep [0x1B8] = -1 to avoid vanilla stack buffer overrun, and target stage = 12.
+     */
+    int cur_sel = *(int*)((char*)mapScreen + 0x1B8);
+    if (cur_sel >= 12) {
+        g_Door5Selected = 1;
+        *(int*)((char*)mapScreen + 0x1B8) = -1;
+        *(int*)((char*)mapScreen + 0x160) = 12;
+        ztk_log("DevTester entered MapScreen: Auto-selected Door 5 (Stage 13)");
+    } else if (cur_sel != -1) {
+        /* Player explicitly clicked a vanilla door 0..11 */
         g_Door5Selected = 0;
     }
 
@@ -695,45 +704,49 @@ __declspec(dllexport) void __cdecl ZTK_DrawTemple5(void *mapScreen, void *graphi
         drawImage(graphics, advmiddle, 0, 72);
         setColorize(graphics, 0);
     }
+}
 
-    /* 4. If Door 5 is selected, draw custom Stage 13 banner */
-    if (g_Door5Selected) {
-        void *stageBadge = *(void**)0x00548080; /* IMAGE_ADVSTAGE */
-        if (stageBadge) {
-            drawImage(graphics, stageBadge, 0x121, 0x17E); /* (289, 382) */
-        }
+__declspec(dllexport) void __cdecl ZTK_DrawStage13Banner(void *mapScreen, void *graphics)
+{
+    (void)mapScreen;
+    if (!is_current_user_dev_tester() || !g_Door5Selected || !graphics) return;
 
-        void *fontMain14 = *(void**)0x00547EF8;
-        void *fontTitle32 = *(void**)0x00547F50;
-        void *fontBrowser = *(void**)0x00547FE0;
+    fn_DrawImage drawImage = (fn_DrawImage)0x0044D470;
+    fn_SetFont setFont = (fn_SetFont)0x00447840;
+    fn_SetColor setColor = (fn_SetColor)0x00447850;
+    fn_DrawString drawStr = (fn_DrawString)0x00447DF0;
 
-        PopCapColor colorWhite = { 255, 255, 255, 255 };
-        PopCapColor colorGold  = { 255, 234, 1, 255 };     /* 0xFFEA01 */
-        PopCapColor colorCyan  = { 0, 229, 255, 255 };     /* 0x00E5FF */
+    void *stageBadge = *(void**)0x00548080;  /* IMAGE_ADVSTAGE */
+    void *fontMain14 = *(void**)0x00547EF8;  /* FONT_MAIN14 */
+    void *fontTitle32 = *(void**)0x00547F50; /* FONT_TITLE32 */
+    void *fontBrowser = *(void**)0x00547FE0; /* FONT_BROWSER */
 
-        /* Stage number "13-1" beside STAGE badge */
-        if (fontMain14) {
-            fn_SetFont setFont = (fn_SetFont)0x00447840;
-            fn_SetColor setCol = (fn_SetColor)0x00447850;
-            fn_DrawString drawStr = (fn_DrawString)0x00447DF0;
+    PopCapColor colorWhite = { 255, 255, 255, 255 };
+    PopCapColor colorGold  = { 255, 234, 1, 255 }; /* 0xFFEA01 matching vanilla description color */
 
-            char str_num[32];
-            ztk_init_string(str_num, "13-1");
-            setFont(graphics, fontMain14);
-            setCol(graphics, &colorWhite);
-            drawStr(graphics, str_num, 0x158, 0x18C); /* (344, 396) */
-            ztk_free_string(str_num);
-        }
+    /* 1. Stage Badge: IMAGE_ADVSTAGE at (289, 382) -> (0x121, 0x17E) */
+    if (stageBadge) {
+        drawImage(graphics, stageBadge, 0x121, 0x17E);
+    }
 
-        /* Temple Title: "THE VOID" */
-        if (fontTitle32) {
-            ztk_draw_text_centered(graphics, fontTitle32, "THE VOID", 326, 422, &colorGold);
-        }
+    /* 2. Stage number "13" beside STAGE badge at (344, 396) -> (0x158, 0x18C) */
+    if (fontMain14) {
+        char str_num[32];
+        ztk_init_string(str_num, "13");
+        setFont(graphics, fontMain14);
+        setColor(graphics, &colorWhite);
+        drawStr(graphics, str_num, 0x158, 0x18C);
+        ztk_free_string(str_num);
+    }
 
-        /* Door Description: "THE PLACE OF NO ENDING" */
-        if (fontBrowser) {
-            ztk_draw_text_centered(graphics, fontBrowser, "THE PLACE OF NO ENDING", 326, 456, &colorCyan);
-        }
+    /* 3. Temple Title: "THE VOID" centered at (326, 422) in white (matches vanilla Title style) */
+    if (fontTitle32) {
+        ztk_draw_text_centered(graphics, fontTitle32, "THE VOID", 326, 422, &colorWhite);
+    }
+
+    /* 4. Door Description: "THE PLACE OF NO ENDING" centered at (326, 456) in gold 0xFFEA01 */
+    if (fontBrowser) {
+        ztk_draw_text_centered(graphics, fontBrowser, "THE PLACE OF NO ENDING", 326, 456, &colorGold);
     }
 }
 
