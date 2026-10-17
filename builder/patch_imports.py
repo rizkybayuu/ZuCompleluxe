@@ -22,6 +22,9 @@ from pe_util import PEFile, align
 from site_resolver import resolve_all_sites, HOLEMGR_MAX_HOLES
 
 NEW_DLLS = [
+    ('zumadllchecker.dll', [
+        'ZDC_RunChecker'
+    ]),
     ('zumaextrapath.dll', [
         'ZEP_BindExtras',
         'ZEP_AddHole',
@@ -75,7 +78,8 @@ NEW_DLLS = [
         'ZTK_CheckDoor5Click',
         'ZTK_DrawStage13Banner',
         'ZTK_GetSelectedStage',
-        'ZTK_UpdateDevCheat'
+        'ZTK_UpdateDevCheat',
+        'ZTK_DrawHelpScreen'
     ])
 ]
 
@@ -250,8 +254,10 @@ def patch_imports(src_path, dst_path):
     # 6. Build section .zldr for dynamic loading from modules/
     iat_loadlib = pe.find_iat('kernel32.dll', 'LoadLibraryA')
     iat_getproc = pe.find_iat('kernel32.dll', 'GetProcAddress')
-    if not iat_loadlib or not iat_getproc:
-        raise RuntimeError("Could not dynamically resolve LoadLibraryA or GetProcAddress from kernel32.dll IAT")
+    iat_exitproc = pe.find_iat('kernel32.dll', 'ExitProcess')
+    iat_msgbox = pe.find_iat('user32.dll', 'MessageBoxA')
+    if not iat_loadlib or not iat_getproc or not iat_exitproc:
+        raise RuntimeError("Could not dynamically resolve LoadLibraryA, GetProcAddress, or ExitProcess from kernel32.dll IAT")
 
     ep_rva = pe.entry_point_rva
     ep_va = pe.image_base + ep_rva
@@ -270,6 +276,10 @@ def patch_imports(src_path, dst_path):
     str_kernel32 = zldr_va + len(raw_zldr); raw_zldr.extend(b"kernel32.dll\x00")
     str_setdlldir = zldr_va + len(raw_zldr); raw_zldr.extend(b"SetDllDirectoryA\x00")
     str_modules = zldr_va + len(raw_zldr); raw_zldr.extend(b"modules\x00")
+    str_checker_dll = zldr_va + len(raw_zldr); raw_zldr.extend(b"modules\\zumadllchecker.dll\x00")
+    str_checker_func = zldr_va + len(raw_zldr); raw_zldr.extend(b"ZDC_RunChecker\x00")
+    str_checker_err_title = zldr_va + len(raw_zldr); raw_zldr.extend(b"ZuCompleluxe Integrity Error\x00")
+    str_checker_err_msg = zldr_va + len(raw_zldr); raw_zldr.extend(b"Fatal Error: modules\\zumadllchecker.dll is missing or corrupt!\nZuma Deluxe (ZuCompleluxe) cannot run without this required core module.\x00")
 
     dll_str_vas = {}
     func_str_vas = {}
@@ -302,7 +312,7 @@ def patch_imports(src_path, dst_path):
     # pushad
     code_b.append(0x60)
 
-    # Call SetDllDirectoryA("modules")
+    # 1. Call SetDllDirectoryA("modules")
     code_b += b"\x68" + struct.pack("<I", str_kernel32)
     code_b += b"\xFF\x15" + struct.pack("<I", iat_loadlib)
     code_b += b"\x68" + struct.pack("<I", str_setdlldir)
@@ -314,6 +324,24 @@ def patch_imports(src_path, dst_path):
     code_b += b"\xFF\xD0"  # call eax (SetDllDirectoryA("modules"))
     code_b[jz_skip_set + 1] = len(code_b) - (jz_skip_set + 2)
 
+    # 2. Hard Gatekeeper: modules\zumadllchecker.dll MUST exist and succeed!
+    code_b += b"\x68" + struct.pack("<I", str_checker_dll)
+    code_b += b"\xFF\x15" + struct.pack("<I", iat_loadlib)
+    code_b += b"\x85\xC0"  # test eax, eax
+    jz_fatal_checker = len(code_b); code_b += b"\x0F\x84\x00\x00\x00\x00"  # jz .fatal_checker
+
+    code_b += b"\x89\xC3"  # mov ebx, eax (hChecker)
+    code_b += b"\x68" + struct.pack("<I", str_checker_func)
+    code_b += b"\x53"      # push ebx
+    code_b += b"\xFF\x15" + struct.pack("<I", iat_getproc)
+    code_b += b"\x85\xC0"  # test eax, eax
+    jz_fatal_proc = len(code_b); code_b += b"\x0F\x84\x00\x00\x00\x00"     # jz .fatal_checker
+
+    code_b += b"\xFF\xD0"  # call eax (ZDC_RunChecker())
+    code_b += b"\x85\xC0"  # test eax, eax
+    jz_user_quit = len(code_b); code_b += b"\x0F\x84\x00\x00\x00\x00"      # jz .user_quit
+
+    # 3. User chose RUN! Proceed with module table loading
     # mov esi, offset table_va
     code_b += b"\xBE" + struct.pack("<I", table_va)
 
@@ -362,6 +390,30 @@ def patch_imports(src_path, dst_path):
     # jmp ep_va + 5:
     rel_back = (ep_va + 5) - (code_start_va + len(code_b) + 5)
     code_b += b"\xE9" + struct.pack("<i", rel_back)
+
+    # .fatal_checker target
+    off_fatal_checker = len(code_b)
+    struct.pack_into('<i', code_b, jz_fatal_checker + 2, off_fatal_checker - (jz_fatal_checker + 6))
+    struct.pack_into('<i', code_b, jz_fatal_proc + 2, off_fatal_checker - (jz_fatal_proc + 6))
+
+    if iat_msgbox:
+        # MessageBoxA(NULL, str_checker_err_msg, str_checker_err_title, MB_ICONERROR | MB_OK = 0x10)
+        code_b += b"\x6A\x10"                                         # push 0x10
+        code_b += b"\x68" + struct.pack("<I", str_checker_err_title)  # push title
+        code_b += b"\x68" + struct.pack("<I", str_checker_err_msg)    # push msg
+        code_b += b"\x6A\x00"                                         # push 0 (hWnd)
+        code_b += b"\xFF\x15" + struct.pack("<I", iat_msgbox)        # call MessageBoxA
+
+    # ExitProcess(1)
+    code_b += b"\x6A\x01"                                             # push 1
+    code_b += b"\xFF\x15" + struct.pack("<I", iat_exitproc)          # call ExitProcess
+
+    # .user_quit target
+    off_user_quit = len(code_b)
+    struct.pack_into('<i', code_b, jz_user_quit + 2, off_user_quit - (jz_user_quit + 6))
+    # ExitProcess(0)
+    code_b += b"\x6A\x00"                                             # push 0
+    code_b += b"\xFF\x15" + struct.pack("<I", iat_exitproc)          # call ExitProcess
 
     raw_zldr.extend(code_b)
     pe.add_section('.zldr', bytes(raw_zldr), 0x60000020)

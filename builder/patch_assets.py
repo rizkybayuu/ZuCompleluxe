@@ -222,9 +222,14 @@ def patch_resources_file(zuma_dir):
             changed = True
 
     # 3. Register ADVTEMPLE5 and ADVDOOR5 under AdventureScreen
-    if 'ADVTEMPLE5' not in text:
+    if 'ADVTEMPLE5' in text:
+        m_t5 = re.search(r'<Image\s+id="ADVTEMPLE5"[^>]*/>', text)
+        if m_t5 and 'alphaimage=' not in m_t5.group(0):
+            text = re.sub(r'(<Image\s+id="ADVTEMPLE5"[^/]*)(/>)', r'\g<1>alphaimage="_advtemple5" \g<2>', text)
+            changed = True
+    else:
         def insert_temple5(m):
-            return m.group(0) + '\n<Image id="ADVTEMPLE5"\t\t\t\t\tpath="advtemple5" />'
+            return m.group(0) + '\n<Image id="ADVTEMPLE5"\t\t\t\t\tpath="advtemple5" alphaimage="_advtemple5" />'
         new_text = re.sub(r'<Image\s+id="ADVTEMPLE4"[^>]*/>', insert_temple5, text)
         if new_text != text:
             text = new_text
@@ -237,6 +242,59 @@ def patch_resources_file(zuma_dir):
         if new_text != text:
             text = new_text
             changed = True
+
+    # 4. Register HELP_FRONT_DEV, HELP_BACK_DEV, TUT_MOUSE_M, TUT_TEMPLE5, and 0.75x scaled titles
+    if 'HELP_FRONT_DEV' not in text:
+        def insert_help_dev(m):
+            return (
+                m.group(0) + '\n'
+                '<Image id="HELP_FRONT_DEV"\t\t\t\t\tpath="helpfront_dev" />\n'
+                '<Image id="HELP_BACK_DEV"\t\t\t\t\tpath="helpback_dev" />\n'
+                '<Image id="TUT_MOUSE_M"\t\t\t\t\t\tpath="tut_mouse_m" cols="2" />\n'
+                '<Image id="TUT_TEMPLE5"\t\t\t\t\tpath="advtemple5_tut" />\n'
+                '<Image id="TUT_TITLE_ADV"\t\t\t\t\tpath="tut_title_adv" />\n'
+                '<Image id="TUT_TITLE_GAUNT"\t\t\t\tpath="tut_title_gaunt" />\n'
+                '<Image id="TUT_TITLE_MMB"\t\t\t\t\tpath="tut_title_mmb" />'
+            )
+        new_text = re.sub(r'<Image\s+id="HELP_BACK"[^>]*/>', insert_help_dev, text)
+        if new_text != text:
+            text = new_text
+            changed = True
+    elif 'TUT_TITLE_ADV' not in text:
+        def insert_tut_titles(m):
+            return (
+                m.group(0) + '\n'
+                '<Image id="TUT_TITLE_ADV"\t\t\t\t\tpath="tut_title_adv" />\n'
+                '<Image id="TUT_TITLE_GAUNT"\t\t\t\tpath="tut_title_gaunt" />\n'
+                '<Image id="TUT_TITLE_MMB"\t\t\t\t\tpath="tut_title_mmb" />'
+            )
+        new_text = re.sub(r'<Image\s+id="TUT_TEMPLE5"[^>]*/>', insert_tut_titles, text)
+        if new_text != text:
+            text = new_text
+            changed = True
+
+    if 'TUT_BALL_RED' not in text:
+        def insert_tut_balls(m):
+            return (
+                m.group(0) + '\n'
+                '<Image id="TUT_BALL_RED"\t\t\t\t\tpath="tut_ball_red" alphagrid="_ballalpha" rows="50" />\n'
+                '<Image id="TUT_BALL_YELLOW"\t\t\t\tpath="tut_ball_yellow" alphagrid="_ballalpha" rows="50" />\n'
+                '<Image id="TUT_BALL_GREEN"\t\t\t\tpath="tut_ball_green" alphagrid="_ballalpha" rows="50" />\n'
+                '<Image id="TUT_BALL_BLUE"\t\t\t\tpath="tut_ball_blue" alphagrid="_ballalpha" rows="47" />\n'
+                '<Image id="TUT_BALL_PURPLE"\t\t\t\tpath="tut_ball_purple" alphagrid="_ballalpha" rows="51" />'
+            )
+        anchor_match = re.search(r'<Image\s+id="TUT_TITLE_MMB"[^>]*/>', text)
+        if not anchor_match:
+            anchor_match = re.search(r'<Image\s+id="TUT_TEMPLE5"[^>]*/>', text)
+        if anchor_match:
+            new_text = re.sub(re.escape(anchor_match.group(0)), insert_tut_balls, text)
+            if new_text != text:
+                text = new_text
+                changed = True
+
+    if 'cols=2' in text:
+        text = text.replace('cols=2', 'cols="2"')
+        changed = True
 
     if changed:
         if not os.path.exists(bak_res):
@@ -379,11 +437,25 @@ def patch_temple5_media(zuma_dir):
     t5_jpg = os.path.join(src_media, 'advtemple5.jpg')
     t5_gif = os.path.join(src_media, '_advtemple5.gif')
     if os.path.exists(t5_jpg):
-        shutil.copyfile(t5_jpg, os.path.join(img_dir, 'advtemple5.jpg'))
-        print("  [OK] Copied advtemple5.jpg to images/")
+        im_t5 = Image.open(t5_jpg)
+        dst_t5 = os.path.join(img_dir, 'advtemple5.jpg')
+        if im_t5.size != (391, 100):
+            im_t5 = im_t5.resize((391, 100), Image.Resampling.LANCZOS)
+            im_t5.save(dst_t5, format='JPEG', quality=95)
+            print("  [OK] Normalized and saved advtemple5.jpg (391x100) to images/")
+        else:
+            shutil.copyfile(t5_jpg, dst_t5)
+            print("  [OK] Copied advtemple5.jpg (391x100) to images/")
     if os.path.exists(t5_gif):
-        shutil.copyfile(t5_gif, os.path.join(img_dir, '_advtemple5.gif'))
-        print("  [OK] Copied _advtemple5.gif to images/")
+        im_t5g = Image.open(t5_gif)
+        dst_t5g = os.path.join(img_dir, '_advtemple5.gif')
+        if im_t5g.size != (391, 100):
+            im_t5g = im_t5g.resize((391, 100), Image.Resampling.NEAREST)
+            im_t5g.save(dst_t5g, format='GIF')
+            print("  [OK] Normalized and saved _advtemple5.gif (391x100) to images/")
+        else:
+            shutil.copyfile(t5_gif, dst_t5g)
+            print("  [OK] Copied _advtemple5.gif (391x100) to images/")
 
     # 2. advdoor5.jpg (normalized to 192x50 with cols=3)
     d5_jpg = os.path.join(src_media, 'advdoor5.jpg')
@@ -397,6 +469,210 @@ def patch_temple5_media(zuma_dir):
         else:
             shutil.copyfile(d5_jpg, dst_d5)
             print("  [OK] Copied advdoor5.jpg to images/")
+
+
+def patch_dev_media(zuma_dir):
+    src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
+    if not os.path.isdir(src_media):
+        return
+    img_dir = os.path.join(zuma_dir, 'images')
+    if not os.path.isdir(img_dir):
+        return
+
+    print(f"[ASSET] Patching DevTester HelpScreen media into: {img_dir}")
+
+    # 1. helpfront_dev.jpg (normalized to 640x480) & _helpfront_dev.gif
+    hf_jpg = os.path.join(src_media, 'helpfront_dev.jpg')
+    dst_hf = os.path.join(img_dir, 'helpfront_dev.jpg')
+    if os.path.exists(hf_jpg):
+        im = Image.open(hf_jpg)
+        if im.width != 640 or im.height != 480:
+            im = im.crop((0, 0, 640, 480))
+            im.save(dst_hf, format='JPEG', quality=95)
+            print("  [OK] Normalized and saved helpfront_dev.jpg (640x480) to images/")
+        else:
+            shutil.copyfile(hf_jpg, dst_hf)
+            print("  [OK] Copied helpfront_dev.jpg to images/")
+
+    hf_gif = os.path.join(src_media, '_helpfront_dev.gif')
+    if os.path.exists(hf_gif):
+        shutil.copyfile(hf_gif, os.path.join(img_dir, '_helpfront_dev.gif'))
+        print("  [OK] Copied _helpfront_dev.gif to images/")
+
+    # 2. helpback_dev.jpg (normalized to 618x363)
+    hb_jpg = os.path.join(src_media, 'helpback_dev.jpg')
+    dst_hb = os.path.join(img_dir, 'helpback_dev.jpg')
+    if os.path.exists(hb_jpg):
+        im = Image.open(hb_jpg)
+        if im.width != 618 or im.height != 363:
+            im = im.crop((0, 0, 618, 363))
+            im.save(dst_hb, format='JPEG', quality=95)
+            print("  [OK] Normalized and saved helpback_dev.jpg (618x363) to images/")
+        else:
+            shutil.copyfile(hb_jpg, dst_hb)
+            print("  [OK] Copied helpback_dev.jpg to images/")
+
+    # 3. tut_mouse_m.jpg (40x29) & tut_mouse_m_.jpg (alpha mask from tut_mouse_r_.jpg)
+    mm_jpg = os.path.join(src_media, 'tut_mouse_m.jpg')
+    if os.path.exists(mm_jpg):
+        shutil.copyfile(mm_jpg, os.path.join(img_dir, 'tut_mouse_m.jpg'))
+        print("  [OK] Copied tut_mouse_m.jpg to images/")
+
+    mr_mask = os.path.join(img_dir, 'tut_mouse_r_.jpg')
+    dst_mm_mask = os.path.join(img_dir, 'tut_mouse_m_.jpg')
+    if os.path.exists(mr_mask):
+        shutil.copyfile(mr_mask, dst_mm_mask)
+        print("  [OK] Created tut_mouse_m_.jpg from tut_mouse_r_.jpg")
+
+    # 4. advtemple5_tut.jpg (190x75) preview of Stage 13 with radiant green glowing portal
+    src_temple = os.path.join(img_dir, 'advtemple5.jpg')
+    src_door = os.path.join(img_dir, 'advdoor5.jpg')
+    dst_tut_temple = os.path.join(img_dir, 'advtemple5_tut.jpg')
+    if os.path.exists(src_temple) and os.path.exists(src_door):
+        from PIL import ImageFilter
+        temple = Image.open(src_temple).convert('RGB')
+        door = Image.open(src_door).convert('RGB')
+        frame1 = door.crop((64, 0, 128, 50))  # Frame 1: glowing green eye
+        comp = temple.copy()
+        comp.paste(frame1, (165, 28))
+        glow_layer = Image.new('RGBA', comp.size, (0, 0, 0, 0))
+        bloom = Image.new('RGBA', (140, 90), (0, 255, 120, 160))
+        glow_layer.paste(bloom, (197 - 70, 53 - 45))
+        glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(15))
+        comp_final = Image.alpha_composite(comp.convert('RGBA'), glow_layer)
+        comp_final.paste(frame1.convert('RGBA'), (165, 28))
+        crop_x1 = 197 - 110
+        crop_x2 = 197 + 110
+        cropped = comp_final.crop((crop_x1, 0, crop_x2, 99))
+        resized = cropped.resize((190, 75), Image.Resampling.LANCZOS)
+        resized.convert('RGB').save(dst_tut_temple, format='JPEG', quality=95)
+        print("  [OK] Generated and saved advtemple5_tut.jpg (190x75) with green glow to images/")
+
+    # 5. Scaled 0.75x Section Titles generated from CancunFloat14 (tut_title_adv, tut_title_gaunt, tut_title_mmb)
+    fonts_dir = os.path.join(zuma_dir, 'fonts')
+    txt_path = os.path.join(fonts_dir, 'CancunFloat14.txt')
+    f_gif_path = os.path.join(fonts_dir, 'CancunFloat14.gif')
+    mask_path = os.path.join(fonts_dir, '_CancunFloat14.gif')
+
+    if os.path.exists(txt_path) and os.path.exists(f_gif_path) and os.path.exists(mask_path):
+        with open(txt_path, 'r', encoding='utf-8', errors='ignore') as f:
+            content = f.read()
+
+        char_m = re.search(r'Define CharList\s*\((.*?)\);', content, re.DOTALL)
+        chars = [c.strip().strip("'") for c in char_m.group(1).split(',')]
+
+        width_m = re.search(r'Define WidthList\s*\((.*?)\);', content, re.DOTALL)
+        widths = [int(w.strip()) for w in width_m.group(1).split(',')]
+
+        rect_m = re.search(r'Define RectList\s*\((.*?)\);', content, re.DOTALL)
+        rects = [tuple(map(int, r.strip(' ()').split(','))) for r in re.findall(r'\(\s*\d+,\s*\d+,\s*\d+,\s*\d+\s*\)', rect_m.group(1))]
+
+        off_m = re.search(r'Define OffsetList\s*\((.*?)\);', content, re.DOTALL)
+        offsets = [tuple(map(int, r.strip(' ()').split(','))) for r in re.findall(r'\(\s*-?\d+,\s*-?\d+\s*\)', off_m.group(1))]
+
+        char_data = {}
+        for i, c in enumerate(chars):
+            char_data[c] = {
+                'width': widths[i],
+                'rect': rects[i],
+                'offset': offsets[i]
+            }
+        char_data[' '] = {'width': 6, 'rect': (0,0,0,0), 'offset': (0,0)}
+
+        pairs_m = re.search(r'Define KerningPairs\s*\((.*?)\);', content, re.DOTALL)
+        kern_dict = {}
+        if pairs_m:
+            pairs = [p.strip().strip('"') for p in pairs_m.group(1).split(',')]
+            vals_m = re.search(r'Define KerningValues\s*\((.*?)\);', content, re.DOTALL)
+            vals = [int(v.strip()) for v in vals_m.group(1).split(',')]
+            kern_dict = dict(zip(pairs, vals))
+
+        rgb_im = Image.open(f_gif_path).convert('RGB')
+        mask_im = Image.open(mask_path).convert('L')
+        font_rgba = Image.merge('RGBA', (*rgb_im.split(), mask_im))
+
+        def render_text(text, color_rgb):
+            total_w = 0
+            for i, c in enumerate(text):
+                if c in char_data:
+                    total_w += char_data[c]['width']
+                    if i + 1 < len(text):
+                        pair = text[i:i+2]
+                        total_w += kern_dict.get(pair, 0)
+                else:
+                    total_w += 6
+            h = 24
+            out_img = Image.new('RGBA', (total_w + 10, h), (0, 0, 0, 0))
+            cur_x = 0
+            for i, c in enumerate(text):
+                if c in char_data and c != ' ':
+                    cd = char_data[c]
+                    rx, ry, rw, rh = cd['rect']
+                    ox, oy = cd['offset']
+                    glyph = font_rgba.crop((rx, ry, rx + rw, ry + rh))
+                    r, g, b, a = glyph.split()
+                    colored = Image.new('RGBA', (rw, rh), color_rgb)
+                    colored.putalpha(a)
+                    out_img.paste(colored, (cur_x + ox, oy), colored)
+                    cur_x += cd['width']
+                else:
+                    cur_x += char_data.get(c, {}).get('width', 6)
+                if i + 1 < len(text):
+                    pair = text[i:i+2]
+                    cur_x += kern_dict.get(pair, 0)
+
+            bbox = out_img.getbbox()
+            if bbox:
+                out_img = out_img.crop((0, 0, bbox[2] + 2, h))
+            return out_img
+
+        titles = [
+            ("tut_title_adv", "ADVENTURE MODE", (255, 234, 1)),
+            ("tut_title_gaunt", "GAUNTLET MODE", (255, 234, 1)),
+            ("tut_title_mmb", "MIDDLE MOUSE BUTTON - INSTANT WIN", (0, 229, 255))
+        ]
+
+        for filename, text, color in titles:
+            raw_img = render_text(text, color)
+            scaled_w = int(round(raw_img.width * 0.75))
+            scaled_h = int(round(raw_img.height * 0.75))
+            scaled_rgba = raw_img.resize((scaled_w, scaled_h), Image.Resampling.LANCZOS)
+
+            rgb = scaled_rgba.convert('RGB')
+            gif_out = rgb.convert('P', palette=Image.ADAPTIVE, colors=256)
+            gif_dst = os.path.join(img_dir, f"{filename}.gif")
+            gif_out.save(gif_dst, format='GIF')
+
+            alpha = scaled_rgba.split()[3]
+            mask_dst = os.path.join(img_dir, f"_{filename}.gif")
+            alpha.save(mask_dst, format='GIF')
+            print(f"  [OK] Generated and saved {filename}.gif and _{filename}.gif ({scaled_w}x{scaled_h})")
+
+    # 6. Rotated 90-degree CCW balls for tutorial display
+    balls = [
+        ('baBallRed.gif', 'tut_ball_red.gif'),
+        ('baBallYellow.gif', 'tut_ball_yellow.gif'),
+        ('baBallGreen.gif', 'tut_ball_green.gif'),
+        ('baBallBlue.gif', 'tut_ball_blue.gif'),
+        ('baBallPurple.gif', 'tut_ball_purple.gif')
+    ]
+    for src_name, dst_name in balls:
+        src_p = os.path.join(img_dir, src_name)
+        dst_p = os.path.join(img_dir, dst_name)
+        if os.path.exists(src_p):
+            im = Image.open(src_p)
+            w, h = im.size
+            frames = h // 32
+            out_im = Image.new(im.mode, (w, h))
+            if im.mode == 'P':
+                out_im.putpalette(im.getpalette())
+            for f in range(frames):
+                cr = im.crop((0, f * 32, 32, (f + 1) * 32))
+                rot = cr.transpose(Image.Transpose.ROTATE_90)
+                out_im.paste(rot, (0, f * 32))
+            out_im.save(dst_p, format='GIF')
+            print(f"  [OK] Generated and saved rotated ball {dst_name} ({w}x{h})")
+
 
 
 if __name__ == '__main__':
@@ -415,5 +691,6 @@ if __name__ == '__main__':
     patch_images(z_dir, tbls)
     patch_dialog_button(z_dir, tbls)
     patch_temple5_media(z_dir)
+    patch_dev_media(z_dir)
     print("[DONE] Assets and XML patched successfully.")
 

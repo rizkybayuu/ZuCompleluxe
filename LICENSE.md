@@ -28,25 +28,29 @@ This repository and its contents are created strictly for **non-commercial, educ
   - Original textures, sprites, UI graphics, and font sheets.
   - Original audio tracks, music files (`.mo3`, `.ogg`, `.wav`), and sound effects.
   - Original commercial game binaries (`Zuma.exe`, `bass.dll`) or retail installers.
-- **Requirement of Legitimate Copy**: To build, execute, or utilize the patches and enhancements in this project, users **must independently own a legally acquired, authentic copy of *Zuma Deluxe* (v1.0.0.1)** obtained from authorized retail channels (e.g., GameHouse, PopCap, EA, or Steam). The automated `setup.bat` script copies and verifies these files locally into the uncommitted `vanilla/` folder.
+- **Requirement of Legitimate Copy**: To build, execute, or utilize the patches and enhancements in this project, users **must independently own a legally acquired, authentic copy of *Zuma Deluxe* (v1.0.0.1)** obtained from authorized retail channels (e.g., GameHouse, PopCap, EA, or Steam). The automated `build.bat` patcher backs up and modifies these files directly in the user's local installation directory.
 
 ---
 
 ## 4. License for Original Contributions
 
 The original code, scripts, and documentation authored specifically as part of the *ZuCompleluxe* project—namely:
-- PE binary patchers and code cave injector scripts in `.builder/`
-- Sidecar runtime library source files:
-  - `zumaextrapath.dll.c` (dynamic curve & HoleMgr hook engine)
-  - `zumawebp.dll.c` and `zumawebp_player.c` / `.h` (WebP background & sprite runtime)
-  - Registration helper implementation for `zumares.dll` (`zumares.dll.helper.c`, `zumares.dll.def`)
+- PE binary patchers, AOB signature resolvers, asset synthesizers, and code cave injector scripts in `builder/`
+- Sidecar runtime library source files in `src/`:
+  - `zumadllchecker.dll.c` (mandatory pre-launch gatekeeper, PE metadata reader & dependency checker)
+  - `zumawebp.dll.c` and `zumawebp_player.c` / `.h` (animated WebP background & sprite runtime)
+  - `zumaextrapath.dll.c` (dynamic 10-curve & 10-hole HoleMgr hook engine)
+  - `zumaextracolor.dll.c` (11-color ball pipeline & dynamic progression engine)
+  - `zumacustommap.dll.c` (Gauntlet custom map extender & rank progression)
+  - `zumacplxcredit.dll.c` (standalone developer credits & interactive GitHub button)
+  - `zumatestingkit.dll.c` (virtual DevTester profile, Secret Temple 5, MMB cheat & DevTester Guide)
 - Reverse engineering documentation and memory maps in `docs/`
-- Master automated build and setup scripts (`build_binary.bat`, `setup.bat`)
+- Master automated 1-click patcher and build script (`build.bat`)
 
 are distributed under the terms of the **MIT License**:
 
 ```text
-Copyright (c) 2026 ZuCompleluxe Project Contributors
+Copyright (c) 2026 Rizky Bayuu (ZuCompleluxe Project)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

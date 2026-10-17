@@ -301,7 +301,7 @@ static void ztk_show_dev_access_dialog(void)
     char str_btn[32];
 
     const char *title = "DEVELOPER ACCESS";
-    const char *msg = "DevTester profile active. Special developer privileges enabled:\n\n- All Adventure Stages Unlocked (1-12)\n- All Gauntlet Temples Set to Sun God Rank\n- Volatile Session (Disk Writes Disabled)";
+    const char *msg = "DevTester profile active. Special developer privileges enabled:\n\n- All Adventure Stages Unlocked (1-13)\n- All Gauntlet Temples Set to Sun God Rank\n- Volatile Session (Disk Writes Disabled)";
 
     ztk_init_string(str_title, title);
     ztk_init_string(str_lines, msg);
@@ -560,12 +560,189 @@ typedef void (__thiscall *fn_SetFont)(void *g, void *font);
 typedef void (__thiscall *fn_DrawString)(void *g, void *str, int x, int y);
 typedef int (__thiscall *fn_StringWidth)(void *font, void *str);
 
+static void *g_fn_DrawImage = NULL;
+static void *g_fn_DrawImageCel = NULL;
+static void *g_fn_SetFont = NULL;
+static void *g_fn_SetColor = NULL;
+static void *g_fn_DrawString = NULL;
+static void **g_ppFontBrownTitle = NULL;
+static void **g_ppFontDialog = NULL;
+static void **g_ppFontPlain = NULL;
+static void **g_ppFontCancun10 = NULL;
+static void **g_ppFontCancun14 = NULL;
+static void **g_ppImageHelpBack = NULL;
+static void *g_ImageBallBlue = NULL;
+static void *g_ImageBallYellow = NULL;
+static void *g_ImageBallRed = NULL;
+static void *g_ImageBallGreen = NULL;
+static void *g_ImageBallPurple = NULL;
+static void *g_ImageExplosion = NULL;
+static int g_help_resolved = 0;
+
+static void *ztk_memmem(const void *haystack, size_t haystacklen, const void *needle, size_t needlelen)
+{
+    if (!haystack || !needle || needlelen == 0 || haystacklen < needlelen) return NULL;
+    const unsigned char *h = (const unsigned char*)haystack;
+    const unsigned char *n = (const unsigned char*)needle;
+    for (size_t i = 0; i <= haystacklen - needlelen; i++) {
+        if (h[i] == n[0] && memcmp(&h[i], n, needlelen) == 0) {
+            return (void*)&h[i];
+        }
+    }
+    return NULL;
+}
+
+static void **ztk_resolve_res_global_ptr(const unsigned char *text_ptr, size_t text_size,
+                                         const unsigned char *rdata_ptr, size_t rdata_size,
+                                         const char *res_id)
+{
+    if (!text_ptr || !rdata_ptr || !res_id) return NULL;
+    size_t id_len = strlen(res_id) + 1;
+    const unsigned char *s_hit = (const unsigned char*)ztk_memmem(rdata_ptr, rdata_size, res_id, id_len);
+    if (!s_hit) return NULL;
+    uint32_t s_va = (uint32_t)(uintptr_t)s_hit;
+
+    unsigned char pat_push[5];
+    pat_push[0] = 0x68;
+    memcpy(&pat_push[1], &s_va, 4);
+
+    const unsigned char *p_hit = (const unsigned char*)ztk_memmem(text_ptr, text_size, pat_push, sizeof(pat_push));
+    if (!p_hit) return NULL;
+
+    for (size_t i = 0; i < 50 && (p_hit + i + 5) <= (text_ptr + text_size); i++) {
+        if (p_hit[i] == 0xA3) {
+            uint32_t g_va = *(const uint32_t*)&p_hit[i + 1];
+            return (void**)(uintptr_t)g_va;
+        }
+    }
+    return NULL;
+}
+
+static void ztk_resolve_help_signatures(void)
+{
+    if (g_help_resolved) return;
+    g_help_resolved = 1;
+
+    unsigned char *base = (unsigned char*)GetModuleHandleA(NULL);
+    if (!base) return;
+
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER*)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return;
+
+    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    unsigned char *text_ptr = NULL;
+    size_t text_size = 0;
+    unsigned char *rdata_ptr = NULL;
+    size_t rdata_size = 0;
+
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
+        if (memcmp(sec[i].Name, ".text", 5) == 0) {
+            text_ptr = base + sec[i].VirtualAddress;
+            text_size = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        } else if (memcmp(sec[i].Name, ".rdata", 6) == 0) {
+            rdata_ptr = base + sec[i].VirtualAddress;
+            rdata_size = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        }
+    }
+
+    if (!text_ptr || text_size == 0 || !rdata_ptr || rdata_size == 0) return;
+
+    /* 1. Global resource font & image pointers */
+    g_ppFontBrownTitle = ztk_resolve_res_global_ptr(text_ptr, text_size, rdata_ptr, rdata_size, "FONT_BROWNTITLE");
+    g_ppFontDialog     = ztk_resolve_res_global_ptr(text_ptr, text_size, rdata_ptr, rdata_size, "FONT_DIALOG");
+    g_ppFontPlain      = ztk_resolve_res_global_ptr(text_ptr, text_size, rdata_ptr, rdata_size, "FONT_PLAIN");
+    g_ppFontCancun10   = ztk_resolve_res_global_ptr(text_ptr, text_size, rdata_ptr, rdata_size, "FONT_MAIN10");
+    g_ppFontCancun14   = ztk_resolve_res_global_ptr(text_ptr, text_size, rdata_ptr, rdata_size, "FONT_FLOAT");
+    g_ppImageHelpBack  = ztk_resolve_res_global_ptr(text_ptr, text_size, rdata_ptr, rdata_size, "IMAGE_HELP_BACK");
+
+    /* 2. Resolve DrawImage via IMAGE_HELP_BACK draw widget (0x00434443) which is never patched:
+     *    A1 <g_ppImageHelpBack> 8B 4D 08 6A 33 6A 0B 50 E8 <rel32>
+     */
+    if (g_ppImageHelpBack) {
+        uint32_t va_hb = (uint32_t)(uintptr_t)g_ppImageHelpBack;
+        unsigned char pat_mov_hb[5];
+        pat_mov_hb[0] = 0xA1;
+        memcpy(&pat_mov_hb[1], &va_hb, 4);
+
+        const unsigned char *hit_hb = (const unsigned char*)ztk_memmem(text_ptr, text_size, pat_mov_hb, sizeof(pat_mov_hb));
+        if (hit_hb && (hit_hb + 18) <= (text_ptr + text_size)) {
+            if (hit_hb[13] == 0xE8) {
+                int rel_draw = *(const int*)(hit_hb + 14);
+                g_fn_DrawImage = (void*)((hit_hb + 13) + 5 + rel_draw);
+            }
+        }
+    }
+
+    /* 3. SetFont, SetColor via "Don't show this screen at startup." string in .rdata */
+    const char str_dont[] = "Don't show this screen at startup.";
+    const unsigned char *s_dont = (const unsigned char*)ztk_memmem(rdata_ptr, rdata_size, str_dont, sizeof(str_dont));
+    if (s_dont) {
+        uint32_t va_dont = (uint32_t)(uintptr_t)s_dont;
+        unsigned char pat_mov[5];
+        pat_mov[0] = 0xB8;
+        memcpy(&pat_mov[1], &va_dont, 4);
+
+        const unsigned char *hit_dont = (const unsigned char*)ztk_memmem(text_ptr, text_size, pat_mov, sizeof(pat_mov));
+        if (hit_dont && hit_dont >= (text_ptr + 30)) {
+            if (hit_dont[-29] == 0xE8) {
+                int rel_font = *(const int*)(hit_dont - 28);
+                g_fn_SetFont = (void*)((hit_dont - 29) + 5 + rel_font);
+            }
+            if (hit_dont[-5] == 0xE8) {
+                int rel_col = *(const int*)(hit_dont - 4);
+                g_fn_SetColor = (void*)((hit_dont - 5) + 5 + rel_col);
+            }
+        }
+    }
+
+    /* 4. DrawString, DrawImageCel via "Right mouse button will swap the balls." string in .rdata */
+    const char str_rmouse[] = "Right mouse button will swap the balls.";
+    const unsigned char *s_rmouse = (const unsigned char*)ztk_memmem(rdata_ptr, rdata_size, str_rmouse, sizeof(str_rmouse));
+    if (s_rmouse) {
+        uint32_t va_rmouse = (uint32_t)(uintptr_t)s_rmouse;
+        unsigned char pat_mov_r[5];
+        pat_mov_r[0] = 0xB8;
+        memcpy(&pat_mov_r[1], &va_rmouse, 4);
+
+        const unsigned char *hit_rmouse = (const unsigned char*)ztk_memmem(text_ptr, text_size, pat_mov_r, sizeof(pat_mov_r));
+        if (hit_rmouse && hit_rmouse >= (text_ptr + 95)) {
+            if (hit_rmouse[-92] == 0xE8) {
+                int rel_str = *(const int*)(hit_rmouse - 91);
+                g_fn_DrawString = (void*)((hit_rmouse - 92) + 5 + rel_str);
+            }
+            if (hit_rmouse[-29] == 0xE8) {
+                int rel_cel = *(const int*)(hit_rmouse - 28);
+                g_fn_DrawImageCel = (void*)((hit_rmouse - 29) + 5 + rel_cel);
+            }
+        }
+    }
+
+    ztk_log("Help Signatures Resolved (zero hardcoded addresses):");
+    ztk_log("  DrawImage      = %p", g_fn_DrawImage);
+    ztk_log("  DrawImageCel   = %p", g_fn_DrawImageCel);
+    ztk_log("  SetFont        = %p", g_fn_SetFont);
+    ztk_log("  SetColor       = %p", g_fn_SetColor);
+    ztk_log("  DrawString     = %p", g_fn_DrawString);
+    ztk_log("  FontBrownTitle = %p (%p)", g_ppFontBrownTitle, g_ppFontBrownTitle ? *g_ppFontBrownTitle : NULL);
+    ztk_log("  FontDialog     = %p (%p)", g_ppFontDialog, g_ppFontDialog ? *g_ppFontDialog : NULL);
+    ztk_log("  FontPlain      = %p (%p)", g_ppFontPlain, g_ppFontPlain ? *g_ppFontPlain : NULL);
+    ztk_log("  ImageHelpBack  = %p (%p)", g_ppImageHelpBack, g_ppImageHelpBack ? *g_ppImageHelpBack : NULL);
+}
+
 static void ztk_draw_text_centered(void *g, void *font, const char *text, int center_x, int y, const PopCapColor *color)
 {
     if (!g || !font || !text) return;
-    fn_SetFont setFont = (fn_SetFont)0x00447840;
-    fn_SetColor setColor = (fn_SetColor)0x00447850;
-    fn_DrawString drawStr = (fn_DrawString)0x00447DF0;
+    if (!g_fn_SetFont || !g_fn_SetColor || !g_fn_DrawString) {
+        ztk_resolve_help_signatures();
+    }
+    if (!g_fn_SetFont || !g_fn_SetColor || !g_fn_DrawString) return;
+
+    fn_SetFont setFont = (fn_SetFont)g_fn_SetFont;
+    fn_SetColor setColor = (fn_SetColor)g_fn_SetColor;
+    fn_DrawString drawStr = (fn_DrawString)g_fn_DrawString;
     void **font_vt = *(void***)font;
     fn_StringWidth strWidth = (fn_StringWidth)font_vt[0x1C / 4];
 
@@ -578,6 +755,74 @@ static void ztk_draw_text_centered(void *g, void *font, const char *text, int ce
     drawStr(g, str_obj, center_x - (w / 2), y);
 
     ztk_free_string(str_obj);
+}
+
+static void ztk_draw_text_left(void *g, void *font, const char *text, int x, int y, const PopCapColor *color)
+{
+    if (!g || !font || !text) return;
+    if (!g_fn_SetFont || !g_fn_SetColor || !g_fn_DrawString) {
+        ztk_resolve_help_signatures();
+    }
+    if (!g_fn_SetFont || !g_fn_SetColor || !g_fn_DrawString) return;
+
+    fn_SetFont setFont = (fn_SetFont)g_fn_SetFont;
+    fn_SetColor setColor = (fn_SetColor)g_fn_SetColor;
+    fn_DrawString drawStr = (fn_DrawString)g_fn_DrawString;
+
+    char str_obj[32];
+    ztk_init_string(str_obj, text);
+
+    setFont(g, font);
+    setColor(g, color);
+    drawStr(g, str_obj, x, y);
+
+    ztk_free_string(str_obj);
+}
+
+static void ztk_draw_text_sandy_glow(void *g, void *font, const char *text, int center_x, int y)
+{
+    if (!g || !font || !text) return;
+
+    /* Stippled sandy grain shadow/glow offsets and colors:
+     * Simulates rough sandstone carving with granular particles around the text
+     */
+    static const struct {
+        int dx;
+        int dy;
+        int r, g_col, b, a;
+    } s_sand_grains[] = {
+        /* Distant sand dust */
+        { -3, -1, 140,  95, 30, 140 },
+        {  3, -1, 140,  95, 30, 140 },
+        { -2,  2, 140,  95, 30, 140 },
+        {  2,  2, 140,  95, 30, 140 },
+        /* Mid-grain sandstone particles */
+        { -2, -2, 185, 135, 45, 180 },
+        {  2, -2, 185, 135, 45, 180 },
+        { -3,  1, 185, 135, 45, 180 },
+        {  3,  1, 185, 135, 45, 180 },
+        {  0, -2, 210, 160, 60, 200 },
+        {  0,  2, 120,  80, 25, 200 },
+        /* Inner warm sand highlight */
+        { -1, -1, 235, 195, 90, 220 },
+        {  1, -1, 235, 195, 90, 220 },
+        { -1,  1, 160, 110, 35, 220 },
+        {  1,  1, 160, 110, 35, 220 },
+    };
+
+    for (size_t i = 0; i < sizeof(s_sand_grains)/sizeof(s_sand_grains[0]); i++) {
+        PopCapColor grainCol = {
+            s_sand_grains[i].r,
+            s_sand_grains[i].g_col,
+            s_sand_grains[i].b,
+            s_sand_grains[i].a
+        };
+        ztk_draw_text_centered(g, font, text, center_x + s_sand_grains[i].dx, y + s_sand_grains[i].dy, &grainCol);
+    }
+
+    /* Solid sharp core text in vibrant luminous cyan */
+    PopCapColor coreCol = { 0, 229, 255, 255 };
+    ztk_draw_text_centered(g, font, text, center_x, y, &coreCol);
 }
 
 __declspec(dllexport) int __cdecl ZTK_CheckDoor5Hit(void *mapScreen, int mouseX, int mouseY, int vanilla_hit)
@@ -771,19 +1016,6 @@ static void *g_fn_FT_Dtor = NULL;
 static void *g_fn_free = NULL;
 static int g_cheat_resolved = 0;
 
-static void *ztk_memmem(const void *haystack, size_t haystacklen, const void *needle, size_t needlelen)
-{
-    if (!haystack || !needle || needlelen == 0 || haystacklen < needlelen) return NULL;
-    const unsigned char *h = (const unsigned char*)haystack;
-    const unsigned char *n = (const unsigned char*)needle;
-    for (size_t i = 0; i <= haystacklen - needlelen; i++) {
-        if (h[i] == n[0] && memcmp(&h[i], n, needlelen) == 0) {
-            return (void*)&h[i];
-        }
-    }
-    return NULL;
-}
-
 static void ztk_resolve_cheat_signatures(void)
 {
     if (g_cheat_resolved) return;
@@ -975,6 +1207,232 @@ __declspec(dllexport) void __cdecl ZTK_UpdateDevCheat(void *board)
             diff, cur_score + (diff > 0 ? diff : 0), target_score);
 }
 
+__declspec(dllexport) int __cdecl ZTK_DrawHelpScreen(void *helpScreen, void *graphics, void *fnDrawImage)
+{
+    if (fnDrawImage) {
+        g_fn_DrawImage = fnDrawImage;
+    }
+
+    if (!ZTK_IsActive() || !is_current_user_dev_tester() || !helpScreen || !graphics) {
+        return 0; /* Vanilla fallback */
+    }
+
+    if (!g_help_resolved) {
+        ztk_resolve_help_signatures();
+    }
+    if (fnDrawImage) {
+        g_fn_DrawImage = fnDrawImage;
+    }
+    if (!g_fn_DrawImage || !g_fn_DrawImageCel || !g_fn_SetFont || !g_fn_SetColor || !g_fn_DrawString) {
+        return 0;
+    }
+
+    /* 1. Sembunyikan keempat sibling widget tutorial vanilla (+0x60, +0x64, +0x68, +0x6C)
+     *    dengan mengatur field mVisible (+0x19) = 0.
+     *    Biarkan Checkbox (+0x70) dan tombol OK (+0x74) tetap aktif dan terlihat. */
+    for (int off = 0x60; off <= 0x6C; off += 4) {
+        void *w = *(void**)((char*)helpScreen + off);
+        if (w) {
+            *(char*)((char*)w + 0x19) = 0; /* mVisible = false */
+        }
+    }
+
+    /* 2. Ambil pointer image dari ResourceManager */
+    void *imgHelpBackDev  = ztk_get_res_image(g_ResMgr, "IMAGE_HELP_BACK_DEV");
+    void *imgHelpFrontDev = ztk_get_res_image(g_ResMgr, "IMAGE_HELP_FRONT_DEV");
+    void *imgTutMouseM    = ztk_get_res_image(g_ResMgr, "IMAGE_TUT_MOUSE_M");
+    void *imgTutTemple5   = ztk_get_res_image(g_ResMgr, "IMAGE_TUT_TEMPLE5");
+
+    void *imgTutBallRed    = ztk_get_res_image(g_ResMgr, "IMAGE_TUT_BALL_RED");
+    void *imgTutBallYellow = ztk_get_res_image(g_ResMgr, "IMAGE_TUT_BALL_YELLOW");
+    void *imgTutBallGreen  = ztk_get_res_image(g_ResMgr, "IMAGE_TUT_BALL_GREEN");
+    void *imgTutBallBlue   = ztk_get_res_image(g_ResMgr, "IMAGE_TUT_BALL_BLUE");
+    void *imgTutBallPurple = ztk_get_res_image(g_ResMgr, "IMAGE_TUT_BALL_PURPLE");
+
+    if (!imgTutBallRed)    imgTutBallRed    = ztk_get_res_image(g_ResMgr, "IMAGE_RED_BALL");
+    if (!imgTutBallYellow) imgTutBallYellow = ztk_get_res_image(g_ResMgr, "IMAGE_YELLOW_BALL");
+    if (!imgTutBallGreen)  imgTutBallGreen  = ztk_get_res_image(g_ResMgr, "IMAGE_GREEN_BALL");
+    if (!imgTutBallBlue)   imgTutBallBlue   = ztk_get_res_image(g_ResMgr, "IMAGE_BLUE_BALL");
+    if (!imgTutBallPurple) imgTutBallPurple = ztk_get_res_image(g_ResMgr, "IMAGE_PURPLE_BALL");
+    if (!g_ImageExplosion) g_ImageExplosion  = ztk_get_res_image(g_ResMgr, "IMAGE_EXPLOSION");
+
+    if (!imgHelpBackDev && g_ppImageHelpBack) {
+        imgHelpBackDev = *g_ppImageHelpBack;
+    }
+    if (!imgHelpFrontDev) {
+        return 0; /* Fallback jika aset belum termuat */
+    }
+
+    fn_DrawImage drawImage       = (fn_DrawImage)g_fn_DrawImage;
+    fn_DrawImageCel drawImageCel = (fn_DrawImageCel)g_fn_DrawImageCel;
+
+    /* 3. Render latar batu utuh (11, 51) dan bingkai emas ber-mask (0, 0) */
+    if (imgHelpBackDev) {
+        drawImage(graphics, imgHelpBackDev, 11, 51);
+    }
+    drawImage(graphics, imgHelpFrontDev, 0, 0);
+
+    /* 4. Font PopCap Native:
+     *    fontTitle: FONT_BROWNTITLE (NativeAlienExtended16) dengan Sandy Aztec Glow
+     *    fontHeading: FONT_FLOAT (CancunFloat14) asli PopCap
+     *    fontBody: FONT_MAIN10 (Cancun10) untuk teks penjelasan
+     *    fontPlain: FONT_PLAIN (Arial12Bold) khusus untuk CLICK!
+     */
+    void *fontTitle   = g_ppFontBrownTitle ? *g_ppFontBrownTitle : NULL;
+    void *fontHeading = (g_ppFontCancun14 && *g_ppFontCancun14) ? *g_ppFontCancun14 : (g_ppFontDialog ? *g_ppFontDialog : fontTitle);
+    void *fontBody    = (g_ppFontCancun10 && *g_ppFontCancun10) ? *g_ppFontCancun10 : (g_ppFontPlain ? *g_ppFontPlain : fontHeading);
+    void *fontPlain   = (g_ppFontPlain && *g_ppFontPlain) ? *g_ppFontPlain : fontBody;
+
+    PopCapColor colCyan   = {   0, 229, 255, 255 }; /* 0x00E5FF - DevTester Neon Cyan */
+    PopCapColor colGold   = { 255, 234,   1, 255 }; /* 0xFFEA01 - Aztec Gold */
+    PopCapColor colYellow = { 255, 255,   0, 255 }; /* 0xFFFF00 - Highlight Yellow */
+    PopCapColor colAmber  = { 255, 185,  45, 255 }; /* 0xFFB92D - Aztec Warm Amber */
+    PopCapColor colWhite  = { 255, 255, 255, 255 }; /* 0xFFFFFF - Crisp White */
+
+    /* =========================================================================
+     * HEADER: "DEVELOPER MODE" seimbang di tengah antara batas window & bingkai (Y = 32)
+     * Efek: Sandy Grain Glow (tekstur granular pasir Aztec)
+     * ========================================================================= */
+    if (fontTitle) {
+        ztk_draw_text_sandy_glow(graphics, fontTitle, "DEVELOPER MODE", 320, 28);
+    }
+    if (fontBody) {
+        ztk_draw_text_centered(graphics, fontBody,
+            "Special Testing Profile  -  Unrestricted Game Access", 320, 78, &colGold);
+    }
+
+    /* =========================================================================
+     * SECTION 1 (KIRI): ADVENTURE MODE (X: 45 .. 315)
+     * ========================================================================= */
+    if (fontHeading) {
+        ztk_draw_text_centered(graphics, fontHeading, "ADVENTURE MODE", 162, 108, &colYellow);
+    }
+
+    /* Gambar preview Temple 5 dengan pintu hijau bersinar (190x75) */
+    if (imgTutTemple5) {
+        drawImage(graphics, imgTutTemple5, 69, 114);
+    }
+
+    if (fontBody) {
+        ztk_draw_text_left(graphics, fontBody, "* All 13 Stages Unlocked From Start", 30, 206, &colWhite);
+        ztk_draw_text_left(graphics, fontBody, "* Direct Temple 5 Access to Secret", 30, 224, &colWhite);
+        ztk_draw_text_left(graphics, fontBody, "  Stage 13 (\"The Void\")", 30, 242, &colCyan);
+    }
+
+    /* =========================================================================
+     * SECTION 2 (KANAN): GAUNTLET MODE (X: 325 .. 595)
+     * ========================================================================= */
+    if (fontHeading) {
+        ztk_draw_text_centered(graphics, fontHeading, "GAUNTLET MODE", 450, 108, &colYellow);
+    }
+
+    if (fontBody) {
+        /* Jarak judul ke kalimat pertama lebih jauh (Y = 132, gap 36px) */
+        ztk_draw_text_left(graphics, fontBody, "* All Levels Unlocked in Gauntlet", 327, 132, &colWhite);
+
+        /* Tiga baris berikutnya dibuat lebih berdekatan per barisnya (gap 19px) */
+        ztk_draw_text_left(graphics, fontBody, "* Practice & Survival Modes Active", 327, 153, &colWhite);
+        ztk_draw_text_left(graphics, fontBody, "* Full Sun God Rank Access Unlocked", 327, 172, &colGold);
+        ztk_draw_text_left(graphics, fontBody, "* Jump to Any Difficulty Tier or Map", 327, 191, &colAmber);
+    }
+
+    /* =========================================================================
+     * SECTION 3 (BAWAH): MIDDLE MOUSE BUTTON CHEAT
+     * ========================================================================= */
+    if (fontHeading) {
+        ztk_draw_text_centered(graphics, fontHeading,
+            "MIDDLE MOUSE BUTTON", 190, 282, &colCyan);
+    }
+
+    if (fontBody) {
+        /* Penjelasan instruksi di sebelah kiri (X = 55 .. 360) */
+        ztk_draw_text_left(graphics, fontBody,
+            "Just play normally, or click Middle Mouse", 30, 304, &colWhite);
+        ztk_draw_text_left(graphics, fontBody,
+            "Button at any time to end it all and advance!", 30, 322, &colWhite);
+        ztk_draw_text_left(graphics, fontBody,
+            "* Instantly awards full target score", 30, 344, &colGold);
+        ztk_draw_text_left(graphics, fontBody,
+            "* Triggers Zuma DestroyAll & clears all balls", 30, 362, &colGold);
+        ztk_draw_text_left(graphics, fontBody,
+            "* Automatically completes the current stage", 30, 380, &colAmber);
+    }
+
+    /* =========================================================================
+     * DEMO INTERAKTIF: 5 BOLA + ANIMASI KLIK TENGAH DESTROYALL
+     * ========================================================================= */
+    int update_cnt = *(int*)((char*)helpScreen + 0x4C);
+    int cycle = update_cnt % 180;
+    int is_clicking = (cycle >= 100 && cycle <= 145);
+
+    /* 5 Bola Zuma berjejer rapat 32px */
+    int ball_x[5] = { 430, 462, 494, 526, 558 };
+    int ball_y = 295;
+
+    /* Putaran bola ke arah kanan dengan tempo lambat */
+    int ball_cel = (50 - ((update_cnt / 3) % 50)) % 50;
+
+    void *ball_imgs[5] = {
+        imgTutBallRed,
+        imgTutBallYellow,
+        imgTutBallGreen,
+        imgTutBallBlue,
+        imgTutBallPurple
+    };
+
+    if (cycle < 100) {
+        /* FASE 1: 5 Bola berputar */
+        for (int i = 0; i < 5; i++) {
+            if (ball_imgs[i]) {
+                drawImageCel(graphics, ball_imgs[i], ball_x[i], ball_y, ball_cel);
+            }
+        }
+    } else if (cycle <= 145) {
+        /* FASE 2: Middle Click terpicu -> Animasi ledakan DestroyAll dengan Additive Blending (mDrawMode=1) */
+        int exp_frame = (cycle - 100) / 3; /* 0 .. 15 */
+        if (exp_frame > 16) exp_frame = 16;
+
+        if (g_ImageExplosion) {
+            int old_draw_mode = *(int*)((char*)graphics + 0x44);
+            *(int*)((char*)graphics + 0x44) = 1; /* PopCap Additive Blending: hilangkan kotak hitam */
+            for (int i = 0; i < 5; i++) {
+                drawImageCel(graphics, g_ImageExplosion, ball_x[i] - 26, ball_y - 27, exp_frame);
+            }
+            *(int*)((char*)graphics + 0x44) = old_draw_mode; /* Kembalikan ke mode normal */
+        }
+
+        /* Skor floating bonus (+100) melayang naik ke atas khas DestroyAll Zuma */
+        int float_offset = (cycle - 100) / 2;
+        if (fontBody) {
+            for (int i = 0; i < 5; i++) {
+                ztk_draw_text_centered(graphics, fontBody, "+100", ball_x[i] + 16, ball_y - 6 - float_offset, &colGold);
+            }
+        }
+    } else {
+        /* FASE 3: Bola telah hancur sepenuhnya (Clear!) */
+        if (fontBody) {
+            ztk_draw_text_centered(graphics, fontBody, "STAGE CLEARED!", 495, ball_y + 8, &colGold);
+        }
+    }
+
+    /* Ikon Animasi Mouse terpusat di bawah 5 bola (Center X = 495) */
+    if (imgTutMouseM) {
+        int cel = is_clicking ? 1 : 0;
+        int mouse_x = 540;
+        int mouse_y = 350;
+
+        /* Label status animasi di atas mouse: Arial CLICK! saat tombol tengah ditekan */
+        if (is_clicking && fontPlain) {
+            ztk_draw_text_centered(graphics, fontPlain, "CLICK!", mouse_x - 48, mouse_y + 12, &colWhite);
+        }
+
+        /* Sprite tut_mouse_m (40x29) */
+        drawImageCel(graphics, imgTutMouseM, mouse_x, mouse_y, cel);
+    }
+
+    return 1;
+}
+
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
     (void)h; (void)r;
@@ -982,6 +1440,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         ztk_check_active();
         ztk_init_dev_profile();
         ztk_resolve_cheat_signatures();
+        ztk_resolve_help_signatures();
         ztk_log("zumatestingkit.dll loaded (Active: %d)", g_active);
     }
     return TRUE;

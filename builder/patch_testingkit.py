@@ -245,6 +245,33 @@ def resolve_ztk_sites(pe_raw):
     site_q = text_va + idx_q
     continue_target_q = site_q + 6  # 0x0040D336
 
+    # 19. Resolve Site R: HelpScreen::Draw background & content hook
+    # Anchor: "Don't show this screen at startup.\x00" in .rdata
+    str_dont_show = rdata_data.find(b"Don't show this screen at startup.\x00")
+    if str_dont_show == -1:
+        raise RuntimeError("Could not locate 'Don't show this screen at startup.' string in .rdata")
+    str_dont_show_va = rdata_va + str_dont_show
+
+    # Find 'mov eax, str_dont_show_va' (B8 <va>) in .text
+    mov_dont_show = text_data.find(b"\xB8" + struct.pack("<I", str_dont_show_va))
+    if mov_dont_show == -1:
+        raise RuntimeError("Could not locate xref to 'Don't show this screen at startup.' in .text")
+
+    # 55 bytes before mov_dont_show is:
+    #   +00: A1 <ptr_help_front>       mov eax, [g_ImageHelpFront] (5 bytes)
+    #   +05: 6A 00 6A 00 50 8B CE      push 0; push 0; push eax; mov ecx, esi (7 bytes)
+    #   +12: E8 <rel32_draw_image>     call Graphics::DrawImage (5 bytes)
+    # Total = 17 bytes
+    idx_r = mov_dont_show - 55
+    if text_data[idx_r] != 0xA1 or text_data[idx_r + 12] != 0xE8:
+        raise RuntimeError("Unexpected instruction pattern at Site R (HelpScreen::Draw)")
+
+    site_r = text_va + idx_r
+    ptr_help_front_r = struct.unpack_from("<I", text_data, idx_r + 1)[0]
+    rel_draw_img_r = struct.unpack_from("<i", text_data, idx_r + 13)[0]
+    fn_draw_image_r = (site_r + 12) + 5 + rel_draw_img_r
+    continue_target_r = site_r + 17
+
     return {
         'site_a': site_a,
         'site_a2': site_a2,
@@ -282,7 +309,11 @@ def resolve_ztk_sites(pe_raw):
         'continue_target_p': continue_target_p,
         'skip_target_p': skip_target_p,
         'site_q': site_q,
-        'continue_target_q': continue_target_q
+        'continue_target_q': continue_target_q,
+        'site_r': site_r,
+        'ptr_help_front_r': ptr_help_front_r,
+        'fn_draw_image_r': fn_draw_image_r,
+        'continue_target_r': continue_target_r
     }
 
 def find_ztk_iat_entries(pe_raw):
@@ -307,7 +338,8 @@ def find_ztk_iat_entries(pe_raw):
         'ZTK_CheckDoor5Click',
         'ZTK_DrawStage13Banner',
         'ZTK_GetSelectedStage',
-        'ZTK_UpdateDevCheat'
+        'ZTK_UpdateDevCheat',
+        'ZTK_DrawHelpScreen'
     ]
     target_funcs = {fn: ztk_dict.get(fn) for fn in expected}
     missing = [k for k, v in target_funcs.items() if v is None]
@@ -822,6 +854,39 @@ def patch_testingkit(src_path, dst_path):
     a.jmp(sites['continue_target_q'])                                   # jmp 0x0040D336
     emit(a)
 
+    # Cave R: va_cave_r (Hooked from Site R in HelpScreen::Draw)
+    # At entry: edi = HelpScreen* this, esi = Graphics* g
+    # Replaces 17 bytes: mov eax, [g_ImageHelpFront]; push 0; push 0; push eax; mov ecx, esi; call DrawImage
+    a = Asm(); va_cave_r = a.start
+
+    # cmp dword ptr [iat['ZTK_DrawHelpScreen']], 0
+    a.raw(b"\x83\x3D" + struct.pack("<I", iat['ZTK_DrawHelpScreen']) + b"\x00")
+    pos_jz_r = len(a.b)
+    a.raw(b"\x0F\x84\x00\x00\x00\x00")                                  # jz fallback_r placeholder
+
+    # Call ZTK_DrawHelpScreen(helpScreen = edi, graphics = esi, fnDrawImage = sites['fn_draw_image_r']):
+    a.raw(b"\x68" + struct.pack("<I", sites['fn_draw_image_r']))        # push fn_draw_image_r
+    a.raw(b"\x56")                                                      # push esi (graphics)
+    a.raw(b"\x57")                                                      # push edi (helpScreen)
+    a.raw(b"\xFF\x15" + struct.pack("<I", iat['ZTK_DrawHelpScreen']))   # call [ZTK_DrawHelpScreen]
+    a.raw(b"\x83\xC4\x0C")                                              # add esp, 12
+    a.raw(b"\x85\xC0")                                                  # test eax, eax
+    a.jnz(sites['continue_target_r'])                                   # if handled (eax != 0) -> jmp continue_target_r
+
+    # fallback_r (vanilla player):
+    lbl_fallback_r_va = a.va()
+    disp_jz_r = lbl_fallback_r_va - (a.start + pos_jz_r + 6)
+    a.b[pos_jz_r + 2 : pos_jz_r + 6] = struct.pack("<i", disp_jz_r)
+
+    a.raw(b"\xA1" + struct.pack("<I", sites['ptr_help_front_r']))       # mov eax, dword ptr [g_ImageHelpFront]
+    a.raw(b"\x6A\x00")                                                  # push 0
+    a.raw(b"\x6A\x00")                                                  # push 0
+    a.raw(b"\x50")                                                      # push eax
+    a.raw(b"\x8B\xCE")                                                  # mov ecx, esi
+    a.call(sites['fn_draw_image_r'])                                    # call Graphics::DrawImage
+    a.jmp(sites['continue_target_r'])                                   # jmp continue_target_r
+    emit(a)
+
     print(f"[OK] Section .ztk built ({len(blob)} bytes at RVA 0x{new_rva:08X}, VA 0x{new_va:08X})")
 
     # 5. Add section .ztk to PE
@@ -963,6 +1028,14 @@ def patch_testingkit(src_path, dst_path):
     assert len(patch_q) == 6
     pe.data[off_q : off_q + 6] = patch_q
     print(f"[PATCH] Site Q  @ 0x{sites['site_q']:08X} -> jmp 0x{va_cave_q:08X} + 1 nop")
+
+    # Patch Site R: jmp va_cave_r + 12 NOPs (17 bytes: HelpScreen::Draw)
+    off_r = pe.rva_to_offset(sites['site_r'] - pe.image_base)
+    rel_r = va_cave_r - (sites['site_r'] + 5)
+    patch_r = b"\xE9" + struct.pack("<i", rel_r) + (b"\x90" * 12)
+    assert len(patch_r) == 17
+    pe.data[off_r : off_r + 17] = patch_r
+    print(f"[PATCH] Site R  @ 0x{sites['site_r']:08X} -> jmp 0x{va_cave_r:08X} + 12 nops")
 
     # Patch DialogButton::Update @ 0x00433840 (NOP 2 bytes: je 0x43384d -> nop nop)
     # Ensures DialogButton always calls MarkDirty() every tick so selection changes update immediately

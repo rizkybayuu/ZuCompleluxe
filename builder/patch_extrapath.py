@@ -91,7 +91,7 @@ def build_ctor_cave(va, back_va, opnew_va):
 ZEP_CHARS = 0x60000020  # IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ
 
 
-def patch_extrapath(src, dst):
+def patch_extrapath(src, dst, base_exe=None):
     pe = PEFile(src)
 
     if pe.find_section_by_name('.zep'):
@@ -101,8 +101,16 @@ def patch_extrapath(src, dst):
         return []
 
     # 1. Resolve all sites from baseline binary
-    base_exe = os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
-    if not os.path.isfile(base_exe):
+    if not base_exe or not os.path.isfile(base_exe):
+        for cand in [
+            os.path.join(os.path.dirname(__file__), "..", ".base", "Zuma.exe"),
+            os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe"),
+            src
+        ]:
+            if os.path.isfile(cand):
+                base_exe = cand
+                break
+    if not base_exe or not os.path.isfile(base_exe):
         sys.exit(f"[ABORT] Base vanilla executable not found at: {base_exe}")
     sites = resolve_all_sites(base_exe, enforce_hash=False)
 
@@ -205,10 +213,10 @@ def patch_extrapath(src, dst):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     try:
-        patch_extrapath(sys.argv[1], sys.argv[2])
+        patch_extrapath(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None)
     except Exception as e:
         print("\n" + "=" * 67)
         print(" [COMPATIBILITY ERROR] Failed to detect required Stage 1 curve array structures.")

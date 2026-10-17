@@ -75,12 +75,12 @@ if "!TARGET_ZUMA_DIR!"=="" (
     echo [PROMPT] Opening folder selection dialog...
     echo Please select your Zuma Deluxe installation folder in File Explorer and click "Patch Folder".
     echo.
-    if exist ".builder\select_folder.ps1" (
-        for /f "usebackq delims=" %%f in (`powershell -NoProfile -ExecutionPolicy Bypass -File ".builder\select_folder.ps1"`) do (
+    if exist "builder\select_folder.ps1" (
+        for /f "usebackq delims=" %%f in (`powershell -NoProfile -ExecutionPolicy Bypass -File "builder\select_folder.ps1"`) do (
             set "TARGET_ZUMA_DIR=%%f"
         )
-    ) else if exist ".builder\select_folder.py" (
-        for /f "usebackq delims=" %%f in (`python ".builder\select_folder.py"`) do (
+    ) else if exist "builder\select_folder.py" (
+        for /f "usebackq delims=" %%f in (`python "builder\select_folder.py"`) do (
             set "TARGET_ZUMA_DIR=%%f"
         )
     )
@@ -538,12 +538,37 @@ REM [PRIORITY 4] Building Sidecar DLLs
 REM =======================================================================
 
 if not exist "!TARGET_ZUMA_DIR!\modules" mkdir "!TARGET_ZUMA_DIR!\modules" >nul 2>&1
-for %%D in (zumawebp.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll) do (
+for %%D in (zumadllchecker.dll zumawebp.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
 echo -------------------------------------------------------
-echo  [FILE 1/6] Building zumawebp.dll (animated WebP sidecar) ...
+echo  [FILE 1/7] Building zumadllchecker.dll (Module ^& Dependency Checker) ...
+echo -------------------------------------------------------
+set "BUILD_CHECKER_SUCCESS=0"
+del /f /q "!BUILD_TMP!\zumadllchecker.dll" >nul 2>&1
+if "!GCC32!"=="" (
+    echo [ERROR] 32-bit gcc not found for zumadllchecker.dll
+) else (
+    echo [COMPILING] zumadllchecker.dll using !GCC32!
+    "!GCC32!" -m32 -O2 -s -shared -o "!BUILD_TMP!\zumadllchecker.dll" src\zumadllchecker.dll.c -static -lversion -luxtheme -ldwmapi -lgdi32 -luser32 -ladvapi32 -lshell32 -lkernel32 -Wl,--kill-at -Wl,--no-insert-timestamp >nul 2>&1
+    if !ERRORLEVEL! neq 0 (
+        echo [ERROR] Compile zumadllchecker.dll failed
+    ) else (
+        findstr /c:"ZDC_RunChecker" "!BUILD_TMP!\zumadllchecker.dll" >nul
+        if !ERRORLEVEL! equ 0 (
+            set "BUILD_CHECKER_SUCCESS=1"
+            echo [OK] zumadllchecker.dll compiled, export ZDC_RunChecker verified
+            copy /y "!BUILD_TMP!\zumadllchecker.dll" "!TARGET_ZUMA_DIR!\modules\zumadllchecker.dll" >nul
+        ) else (
+            echo [ERROR] DLL generated but export ZDC_RunChecker is missing
+        )
+    )
+)
+echo.
+
+echo -------------------------------------------------------
+echo  [FILE 2/7] Building zumawebp.dll (animated WebP sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_ANIM_SUCCESS=0"
 del /f /q "!BUILD_TMP!\zumawebp.dll" >nul 2>&1
@@ -568,7 +593,7 @@ if "!GCC32!"=="" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/6] Building zumaextrapath.dll (extra path sidecar) ...
+echo  [FILE 3/7] Building zumaextrapath.dll (extra path sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_EXTRA_SUCCESS=0"
 del /f /q "!BUILD_TMP!\zumaextrapath.dll" >nul 2>&1
@@ -593,7 +618,7 @@ if "!GCC32!"=="" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/6] Building zumaextracolor.dll (11-color sidecar) ...
+echo  [FILE 4/7] Building zumaextracolor.dll (11-color sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_COLOR_SUCCESS=0"
 del /f /q "!BUILD_TMP!\zumaextracolor.dll" >nul 2>&1
@@ -619,7 +644,7 @@ if exist "!BUILD_TMP!\zumaextracolor.dll" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/6] Building zumacustommap.dll (Gauntlet custom map sidecar) ...
+echo  [FILE 5/7] Building zumacustommap.dll (Gauntlet custom map sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_CUSTOMMAP_SUCCESS=0"
 del /f /q "!BUILD_TMP!\zumacustommap.dll" >nul 2>&1
@@ -645,7 +670,7 @@ if exist "!BUILD_TMP!\zumacustommap.dll" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/6] Building zumacplxcredit.dll (Developer Credits sidecar) ...
+echo  [FILE 6/7] Building zumacplxcredit.dll (Developer Credits sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_ZCCREDIT_SUCCESS=0"
 del /f /q "!BUILD_TMP!\zumacplxcredit.dll" >nul 2>&1
@@ -671,7 +696,7 @@ if exist "!BUILD_TMP!\zumacplxcredit.dll" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 6/6] Building zumatestingkit.dll (Developer Testing Kit sidecar) ...
+echo  [FILE 7/7] Building zumatestingkit.dll (Developer Testing Kit sidecar) ...
 echo -------------------------------------------------------
 set "BUILD_ZTK_SUCCESS=0"
 del /f /q "!BUILD_TMP!\zumatestingkit.dll" >nul 2>&1
@@ -706,9 +731,9 @@ set "BUILD_SUCCESS=0"
 del /f /q "!BUILD_TMP!\Zuma.exe" >nul 2>&1
 
 REM 1. Inject static sidecar imports into .zdata
-if exist ".builder\patch_imports.py" (
+if exist "builder\patch_imports.py" (
     echo [PATCHING] Injecting static sidecar imports into .zdata...
-    "!PYTHON_BIN!" ".builder\patch_imports.py" "!SRC_VANILLA!" "!BUILD_TMP!\Zuma.exe"
+    "!PYTHON_BIN!" "builder\patch_imports.py" "!SRC_VANILLA!" "!BUILD_TMP!\Zuma.exe"
     if !ERRORLEVEL! neq 0 (
         echo [ERROR] patch_imports.py failed
         goto PatchFailed
@@ -719,9 +744,9 @@ if exist ".builder\patch_imports.py" (
 
 REM 2. Automated Mod Binary Synthesis (apply 11-ball colors mod via .zcol and zumaextracolor.dll)
 if exist "!BUILD_TMP!\Zuma.exe" (
-    if exist ".builder\patch_extracolor.py" (
+    if exist "builder\patch_extracolor.py" (
         echo [PATCHING] Applying 11-ball colors mod via .zcol and zumaextracolor.dll...
-        "!PYTHON_BIN!" ".builder\patch_extracolor.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        "!PYTHON_BIN!" "builder\patch_extracolor.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             set "BUILD_SUCCESS=1"
             echo [OK] Extra colors mod applied
@@ -730,7 +755,7 @@ if exist "!BUILD_TMP!\Zuma.exe" (
             goto PatchFailed
         )
     ) else (
-        echo [ERROR] .builder\patch_extracolor.py not found
+        echo [ERROR] builder\patch_extracolor.py not found
         goto PatchFailed
     )
 )
@@ -738,9 +763,9 @@ if exist "!BUILD_TMP!\Zuma.exe" (
 REM 3. Install animated WebP hooks into Zuma.exe
 set "PATCH_OK=0"
 if "!BUILD_SUCCESS!"=="1" (
-    if exist ".builder\patch_anim_hook.py" (
+    if exist "builder\patch_anim_hook.py" (
         echo [PATCHING] Applying animated WebP hook...
-        "!PYTHON_BIN!" ".builder\patch_anim_hook.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        "!PYTHON_BIN!" "builder\patch_anim_hook.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             set "PATCH_OK=1"
             echo [OK] Anim hook applied
@@ -749,92 +774,92 @@ if "!BUILD_SUCCESS!"=="1" (
             goto PatchFailed
         )
     ) else (
-        echo [ERROR] .builder\patch_anim_hook.py not found
+        echo [ERROR] builder\patch_anim_hook.py not found
         goto PatchFailed
     )
 )
 
 REM 4. Extra paths STAGE 1: Board curve heap array expansion
 if "!PATCH_OK!"=="1" (
-    if exist ".builder\patch_extrapath.py" (
+    if exist "builder\patch_extrapath.py" (
         echo [PATCHING] Applying extra-path stage 1 - Board curve arrays...
-        "!PYTHON_BIN!" ".builder\patch_extrapath.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        "!PYTHON_BIN!" "builder\patch_extrapath.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" "!SRC_VANILLA!"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Extra-path stage 1 applied
         ) else (
-            echo [ERROR] .builder\patch_extrapath.py failed
+            echo [ERROR] builder\patch_extrapath.py failed
             goto PatchFailed
         )
     ) else (
-        echo [ERROR] .builder\patch_extrapath.py not found
+        echo [ERROR] builder\patch_extrapath.py not found
         goto PatchFailed
     )
 )
 
 REM 5. Extra paths STAGE 2: Curve4..10 runtime activation via zumaextrapath.dll
 if "!PATCH_OK!"=="1" (
-    if exist ".builder\patch_extrapath_stage2.py" (
+    if exist "builder\patch_extrapath_stage2.py" (
         echo [PATCHING] Applying extra-path stage 2 - Curve4..10 runtime activation...
-        "!PYTHON_BIN!" ".builder\patch_extrapath_stage2.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        "!PYTHON_BIN!" "builder\patch_extrapath_stage2.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" "!SRC_VANILLA!"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Extra-path stage 2 applied
         ) else (
-            echo [ERROR] .builder\patch_extrapath_stage2.py failed
+            echo [ERROR] builder\patch_extrapath_stage2.py failed
             goto PatchFailed
         )
     ) else (
-        echo [ERROR] .builder\patch_extrapath_stage2.py not found
+        echo [ERROR] builder\patch_extrapath_stage2.py not found
         goto PatchFailed
     )
 )
 
 REM 6. Custom Map Gauntlet support via .zcm and zumacustommap.dll
 if "!PATCH_OK!"=="1" (
-    if exist ".builder\patch_custommap.py" (
+    if exist "builder\patch_custommap.py" (
         echo [PATCHING] Applying Custom Map Gauntlet support via .zcm and zumacustommap.dll...
-        "!PYTHON_BIN!" ".builder\patch_custommap.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        "!PYTHON_BIN!" "builder\patch_custommap.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Custom Map Gauntlet support applied
         ) else (
-            echo [ERROR] .builder\patch_custommap.py failed
+            echo [ERROR] builder\patch_custommap.py failed
             goto PatchFailed
         )
     ) else (
-        echo [ERROR] .builder\patch_custommap.py not found
+        echo [ERROR] builder\patch_custommap.py not found
         goto PatchFailed
     )
 )
 
 REM 7. Developer Credits via .zcc and zumacplxcredit.dll
 if "!PATCH_OK!"=="1" (
-    if exist ".builder\patch_zccredit.py" (
+    if exist "builder\patch_zccredit.py" (
         echo [PATCHING] Applying Developer Credits support via .zcc and zumacplxcredit.dll...
-        "!PYTHON_BIN!" ".builder\patch_zccredit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        "!PYTHON_BIN!" "builder\patch_zccredit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Developer Credits support applied
         ) else (
-            echo [ERROR] .builder\patch_zccredit.py failed
+            echo [ERROR] builder\patch_zccredit.py failed
             goto PatchFailed
         )
     ) else (
-        echo [ERROR] .builder\patch_zccredit.py not found
+        echo [ERROR] builder\patch_zccredit.py not found
         goto PatchFailed
     )
 )
 
 REM 8. Developer Testing Kit via .ztk and zumatestingkit.dll
 if "!PATCH_OK!"=="1" (
-    if exist ".builder\patch_testingkit.py" (
+    if exist "builder\patch_testingkit.py" (
         echo [PATCHING] Applying Developer Testing Kit support via .ztk and zumatestingkit.dll...
-        "!PYTHON_BIN!" ".builder\patch_testingkit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
+        "!PYTHON_BIN!" "builder\patch_testingkit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe"
         if !ERRORLEVEL! equ 0 (
             echo [OK] Developer Testing Kit support applied
         ) else (
-            echo [ERROR] .builder\patch_testingkit.py failed
+            echo [ERROR] builder\patch_testingkit.py failed
             goto PatchFailed
         )
     ) else (
-        echo [ERROR] .builder\patch_testingkit.py not found
+        echo [ERROR] builder\patch_testingkit.py not found
         goto PatchFailed
     )
 )
@@ -869,13 +894,13 @@ REM =======================================================================
 echo -------------------------------------------------------
 echo  Patching Game XMLs and Generating 11-Color Assets ...
 echo -------------------------------------------------------
-if exist ".builder\patch_assets.py" (
-    "!PYTHON_BIN!" ".builder\patch_assets.py" "!TARGET_ZUMA_DIR!"
+if exist "builder\patch_assets.py" (
+    "!PYTHON_BIN!" "builder\patch_assets.py" "!TARGET_ZUMA_DIR!"
     if !ERRORLEVEL! neq 0 (
         echo [WARNING] Some asset patches returned errors.
     )
 ) else (
-    echo [ERROR] .builder\patch_assets.py not found!
+    echo [ERROR] builder\patch_assets.py not found!
 )
 echo.
 
@@ -892,6 +917,13 @@ if exist "!TARGET_ZUMA_DIR!\Zuma.exe" (
     for %%A in ("!TARGET_ZUMA_DIR!\Zuma.exe") do echo  [OK] Zuma.exe                  - %%~zA bytes
 ) else (
     echo  [MISSING] Zuma.exe
+    set "ALL_OK=0"
+)
+
+if exist "!TARGET_ZUMA_DIR!\modules\zumadllchecker.dll" (
+    for %%A in ("!TARGET_ZUMA_DIR!\modules\zumadllchecker.dll") do echo  [OK] modules\zumadllchecker.dll - %%~zA bytes
+) else (
+    echo  [MISSING] modules\zumadllchecker.dll
     set "ALL_OK=0"
 )
 
@@ -937,9 +969,9 @@ if exist "!TARGET_ZUMA_DIR!\modules\zumatestingkit.dll" (
     set "ALL_OK=0"
 )
 
-if exist "!TARGET_ZUMA_DIR!\Zuma.exe" if exist ".builder\verify_pe.py" (
+if exist "!TARGET_ZUMA_DIR!\Zuma.exe" if exist "builder\verify_pe.py" (
     echo.
-    "!PYTHON_BIN!" ".builder\verify_pe.py" "!TARGET_ZUMA_DIR!\Zuma.exe" "!SRC_VANILLA!" "!TARGET_ZUMA_DIR!"
+    "!PYTHON_BIN!" "builder\verify_pe.py" "!TARGET_ZUMA_DIR!\Zuma.exe" "!SRC_VANILLA!" "!TARGET_ZUMA_DIR!"
     if !ERRORLEVEL! neq 0 (
         set "ALL_OK=0"
     )

@@ -466,7 +466,10 @@ def resolve_all_sites(pe_or_path, enforce_hash=False):
 
 
 if __name__ == '__main__':
-    target = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
+    default_base = os.path.join(os.path.dirname(__file__), "..", ".base", "Zuma.exe")
+    if not os.path.isfile(default_base):
+        default_base = os.path.join(os.path.dirname(__file__), "..", "base", "Zuma.exe")
+    target = sys.argv[1] if len(sys.argv) > 1 else default_base
     print(f"Resolving all 79 sites from: {target}")
     res = resolve_all_sites(target, enforce_hash=False)
     print(f"[OK] Successfully resolved {len(res)} sites:\n")

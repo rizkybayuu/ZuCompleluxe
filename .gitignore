@@ -32,12 +32,16 @@ binary/
 # Local vanilla game assets (never commit commercial game binaries)
 vanilla/
 base/
+.base/
 
 # Decompiled source dumps & raw vanilla dumps (kept local for analysis, not distributed)
+.*
+!.gitignore
 Zuma.exe.c
 Zuma.exe.h
 bass.dll.c
 zumares.dll.c
+src/.*
 # Local tools cache
 tools/
 .tools/
@@ -47,11 +51,11 @@ tools/
 .strings.txt
 
 # Scratch investigation & one-off audit scripts
-.builder/audit_*.py
-.builder/tugas_*.py
-.builder/analyze_*.py
-.builder/find_*.py
-.builder/test_new_ball_ops.py
+builder/audit_*.py
+builder/tugas_*.py
+builder/analyze_*.py
+builder/find_*.py
+builder/test_new_ball_ops.py
 *.tmp
 err.txt
 
