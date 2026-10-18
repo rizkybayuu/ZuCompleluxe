@@ -110,7 +110,6 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **Universal Zig Cross-Compiler**: Full support for 32-bit x86 sidecar compilation (`ziglang cc -target x86-windows-gnu`) for clean machines lacking native MinGW.
 - **Compiler Safety & GUI Popup Suppression (`builder/probe_compiler.py`)**: Automatic probing for 32-bit multilib support with kernel-level error suppression (`SetErrorMode(0x8003)`), preventing broken compiler DLL modals.
 - **Asset Patcher Dependency Verification**: Resolved `ModuleNotFoundError: No module named 'numpy'` by enforcing prioritized dependency verification before asset generation.
-- **Prebuilt Animated WebP Sidecar (`prebuilt/zumawebp.dll`)**: Shipped prebuilt static `zumawebp.dll` with cryptographic freshness tracking (`prebuilt/zumawebp.sha256`) when local libwebp headers are missing.
 - **Git Line Ending Hardening (`.gitattributes`)**: Mandated `eol=crlf` for all batch scripts across checkouts and zip downloads.
 
 ### 2. Independent Sidecar Fallback & Displacement Bugs (Resolved in v0.4.0.1)
@@ -151,9 +150,6 @@ ZuCompleluxe/
 │   ├── select_folder.py          # Tkinter folder picker fallback
 │   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver
 │   └── verify_pe.py              # Automated PE security, section, and export audit
-├── prebuilt/                    # Precompiled static sidecar fallbacks (Full Edition)
-│   ├── zumawebp.dll             # Prebuilt animated WebP engine fallback
-│   └── zumawebp.sha256          # Cryptographic hash guard against stale prebuilt binaries
 ├── assets/
 │   └── media/                    # Custom textures & masks for Secret Temple 5 and DevTester HelpScreen
 ├── docs/                         # Reverse engineering audits, memory maps, and struct notes
@@ -195,7 +191,6 @@ ZuCompleluxe/
    - **Python 3.11+ / Embedded Fallback**: Automatically discovers host Python 3.11+ or downloads self-contained portable embedded Python 3.11.9 amd64 with SHA-256 verification and automated `pip` bootstrapping.
    - **Pinned Build Dependencies (`builder/requirements.txt`)**: Build dependencies are strictly pinned to tested, deterministic versions (`capstone==5.0.9`, `numpy==2.4.6`, `pefile==2024.8.26`, `pillow==13.0.0`, `ziglang==0.16.0`) to avoid upstream package incompatibilities.
    - **C Compiler / Zig Cross-Compiler Tier**: Discovers local 32-bit GCC/Clang or automatically leverages the bundled Python Zig cross-compiler (`ziglang cc -target x86-windows-gnu`).
-   - **Prebuilt Sidecars**: Standalone prebuilt `zumawebp.dll` automatically deployed if local libwebp development libraries are absent.
 
 ### 1-Click Direct Folder Patching (`build_full.bat` - Full Edition)
 Double-click `build_full.bat` or run it from the terminal:

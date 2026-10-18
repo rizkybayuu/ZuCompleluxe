@@ -231,17 +231,17 @@ set "SRC=src\zumawebp.dll.c src\zumawebp_player.c"
 set "EXPORT=Anim_LoadImage"
 set "XFLAGS="
 set "LIBS=-lwebpdemux -lwebp -lsharpyuv -lm"
-set "PREBUILT_PATH=prebuilt\zumawebp.dll"
 
 call builder\bootstrap.bat probe_webp
 if "!WEBP_OK!"=="1" (
     call builder\bootstrap.bat compile_dll
     if errorlevel 1 (
-        echo [WARNING] GCC compilation of zumawebp.dll failed, falling back to prebuilt...
-        call builder\bootstrap.bat deploy_prebuilt
+        echo [WARNING] Compilation of zumawebp.dll failed, skipping optional sidecar...
+        set "DLL_STATUS_zumawebp.dll=failed"
     )
 ) else (
-    call builder\bootstrap.bat deploy_prebuilt
+    echo [SKIP] zumawebp.dll omitted - compiler missing 32-bit libwebp development libraries.
+    set "DLL_STATUS_zumawebp.dll=skipped (no libwebp)"
 )
 echo.
 

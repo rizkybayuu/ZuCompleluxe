@@ -16,9 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Automated pip bootstrapping and package pinning (`builder/requirements.txt`: capstone, numpy, packaging, pefile, pillow, ziglang).
   - Multi-tier 32-bit compiler probing (`builder/probe_compiler.py`) with kernel-level GUI error dialog suppression (`SetErrorMode(0x8003)`).
   - Universal Zig cross-compiler fallback targeting `x86-windows-gnu` for clean machines without native MinGW.
-- **Prebuilt WebP Sidecar (`prebuilt/zumawebp.dll`) & Stale Detection**:
-  - Standalone statically-linked `zumawebp.dll` fallback deployed when local libwebp headers/libraries are missing.
-  - Cryptographic hash tracking (`prebuilt/zumawebp.sha256`) alerting developers if source code is modified without re-building the prebuilt binary.
 - **Git CRLF Line Ending Enforcement (`.gitattributes`)**:
   - Mandated `eol=crlf` for all `.bat` and `.cmd` files to ensure stability across git checkouts and zip releases.
 
