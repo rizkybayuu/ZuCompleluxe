@@ -14,7 +14,7 @@ import os
 sys.path.append(os.path.dirname(__file__))
 from pe_util import PEFile
 
-def verify_pe(target_exe_path, vanilla_exe_path, binary_dir):
+def verify_pe(target_exe_path, vanilla_exe_path, binary_dir, is_lite=False):
     print("=======================================================")
     print("          PE ARCHITECTURE & INTEGRITY VERIFIER         ")
     print("=======================================================")
@@ -61,7 +61,11 @@ def verify_pe(target_exe_path, vanilla_exe_path, binary_dir):
 
     # 4. Check import resolution against built DLLs
     target_imports = pe.get_imports()
+    lite_excluded = {'zumaextrapath.dll', 'zumawebp.dll', 'zumaextracolor.dll'}
     for dll_name in ['zumadllchecker.dll', 'zumaextrapath.dll', 'zumawebp.dll', 'zumaextracolor.dll', 'zumacustommap.dll', 'zumacplxcredit.dll', 'zumatestingkit.dll']:
+        if is_lite and dll_name in lite_excluded:
+            continue
+
         dll_path = os.path.join(binary_dir, "modules", dll_name)
         if not os.path.exists(dll_path):
             dll_path = os.path.join(binary_dir, dll_name)
@@ -99,6 +103,8 @@ def verify_pe(target_exe_path, vanilla_exe_path, binary_dir):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("Usage: python verify_pe.py <target_exe> <vanilla_exe> <binary_dir>")
-    verify_pe(sys.argv[1], sys.argv[2], sys.argv[3])
+    if len(sys.argv) < 4:
+        sys.exit("Usage: python verify_pe.py <target_exe> <vanilla_exe> <binary_dir> [--lite]")
+    is_lite = "--lite" in sys.argv
+    args = [a for a in sys.argv[1:] if a != "--lite"]
+    verify_pe(args[0], args[1], args[2], is_lite=is_lite)

@@ -19,16 +19,17 @@ typedef struct {
     const char *desc;
     bool is_mandatory;
     bool exists;
+    bool is_lite_excluded;
 } ModuleDep;
 
 static ModuleDep g_modules[] = {
-    { "zumadllchecker.dll", "zumadllchecker.dll", "Core Gatekeeper & Integrity Checker", true,  false },
-    { "zumacplxcredit.dll", "zumacplxcredit.dll", "Developer Credits Screen Mod",        false, false },
-    { "zumacustommap.dll",  "zumacustommap.dll",  "Gauntlet Custom Map Extender",        false, false },
-    { "zumatestingkit.dll", "zumatestingkit.dll", "Dev Testing Kit & Secret Temple 5",   false, false },
-    { "zumawebp.dll",       "zumawebp.dll",       "Animated WebP Asset Loader",          false, false },
-    { "zumaextrapath.dll",  "zumaextrapath.dll",  "Multi-Path Curve Engine (4-10)",      false, false },
-    { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false }
+    { "zumadllchecker.dll", "zumadllchecker.dll", "Core Gatekeeper & Integrity Checker", true,  false, false },
+    { "zumacplxcredit.dll", "zumacplxcredit.dll", "Developer Credits Screen Mod",        false, false, false },
+    { "zumacustommap.dll",  "zumacustommap.dll",  "Gauntlet Custom Map Extender",        false, false, false },
+    { "zumatestingkit.dll", "zumatestingkit.dll", "Dev Testing Kit & Secret Temple 5",   false, false, false },
+    { "zumawebp.dll",       "zumawebp.dll",       "Animated WebP Asset Loader",          false, false, true  },
+    { "zumaextrapath.dll",  "zumaextrapath.dll",  "Multi-Path Curve Engine (4-10)",      false, false, true  },
+    { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false, true  }
 };
 
 #define MODULE_COUNT ((int)(sizeof(g_modules) / sizeof(g_modules[0])))
@@ -156,6 +157,13 @@ static void LoadZumaMetadata(void) {
 /* Check existence of all sidecar DLLs in modules/ */
 static void CheckModules(void) {
     for (int i = 0; i < MODULE_COUNT; i++) {
+#ifdef ZUCOMPLELUXE_LITE
+        if (g_modules[i].is_lite_excluded) {
+            /* In Lite Edition, excluded sidecars are always disabled regardless of files on disk */
+            g_modules[i].exists = false;
+            continue;
+        }
+#endif
         char path[MAX_PATH];
         snprintf(path, sizeof(path), "modules\\%s", g_modules[i].filename);
         DWORD attr = GetFileAttributesA(path);
@@ -372,7 +380,11 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
         SetTextColor(hdc, colTextPri);
         char patchBuf[64];
+#ifdef ZUCOMPLELUXE_LITE
+        snprintf(patchBuf, sizeof(patchBuf), "ZuCompleluxe %s Lite", ZUCOMPLELUXE_VERSION);
+#else
         snprintf(patchBuf, sizeof(patchBuf), "ZuCompleluxe %s", ZUCOMPLELUXE_VERSION);
+#endif
         TextOutA(hdc, 432, 28, patchBuf, (int)strlen(patchBuf));
 
         /* Interactive Hyperlink: Rizky Bayuu */
@@ -402,7 +414,11 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
         /* --- 2. Sidecar Module Dependencies GroupBox --- */
         RECT rcGroup2 = { 16, 120, 630, 314 };
+#ifdef ZUCOMPLELUXE_LITE
+        DrawClassicGroupBox(hdc, &rcGroup2, " Sidecar Module Dependencies (modules\\) [Lite Edition] ", colBorder, colBg, colTextPri, hFontSemibold);
+#else
         DrawClassicGroupBox(hdc, &rcGroup2, " Sidecar Module Dependencies (modules\\) ", colBorder, colBg, colTextPri, hFontSemibold);
+#endif
 
         /* Table Column Headers */
         SelectObject(hdc, hFontSemibold);
@@ -435,6 +451,13 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
             /* Column 3: Status */
             SelectObject(hdc, hFontSemibold);
+#ifdef ZUCOMPLELUXE_LITE
+            if (g_modules[i].is_lite_excluded) {
+                COLORREF colDisabled = g_isDarkMode ? RGB(140, 149, 159) : RGB(110, 119, 129);
+                SetTextColor(hdc, colDisabled);
+                TextOutA(hdc, 485, rowY, "[DISABLED]", 10);
+            } else
+#endif
             if (g_modules[i].exists) {
                 SetTextColor(hdc, colSuccess);
                 if (g_modules[i].is_mandatory) {
@@ -453,7 +476,12 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         /* --- 3. Bottom Footer Note --- */
         SelectObject(hdc, hFontNote);
         SetTextColor(hdc, colTextSec);
+#ifdef ZUCOMPLELUXE_LITE
+        TextOutA(hdc, 20, 320, "Lite Edition: Core mods only. WebP, Multi-Path & 11-Colors disabled.", 68);
+        TextOutA(hdc, 20, 336, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
+#else
         TextOutA(hdc, 20, 329, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
+#endif
 
         DeleteObject(hFontSemibold);
         DeleteObject(hFontNormal);
@@ -550,6 +578,47 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
     }
 }
 
+#ifdef ZUCOMPLELUXE_LITE
+/* Neutralize excluded sidecar DLL strings inside the loaded Zuma.exe executable.
+   This guarantees that the in-executable .zldr stub cannot load them even if
+   physical DLL files exist in modules\ */
+static void DisableLiteExcludedModules(void) {
+    HMODULE hExe = GetModuleHandleA(NULL);
+    if (!hExe) return;
+
+    PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)hExe;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+    PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)((BYTE*)hExe + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return;
+
+    const char *targets[] = {
+        "modules\\zumawebp.dll",
+        "modules\\zumaextrapath.dll",
+        "modules\\zumaextracolor.dll"
+    };
+
+    PIMAGE_SECTION_HEADER sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+        DWORD secSize = sec->Misc.VirtualSize ? sec->Misc.VirtualSize : sec->SizeOfRawData;
+        BYTE *secStart = (BYTE*)hExe + sec->VirtualAddress;
+
+        for (int t = 0; t < 3; t++) {
+            size_t tlen = strlen(targets[t]);
+            if (secSize < tlen) continue;
+            for (DWORD j = 0; j <= secSize - tlen; j++) {
+                if (memcmp(secStart + j, targets[t], tlen) == 0) {
+                    DWORD oldProt;
+                    if (VirtualProtect(secStart + j, 4, PAGE_READWRITE, &oldProt)) {
+                        secStart[j] = '\0'; /* Neutralize string so LoadLibraryA("") returns NULL safely */
+                        VirtualProtect(secStart + j, 4, oldProt, &oldProt);
+                    }
+                }
+            }
+        }
+    }
+}
+#endif
+
 /* Exported main entry point called by Zuma's module loader (.zldr) */
 __declspec(dllexport) int __cdecl ZDC_RunChecker(void) {
     g_dialogResult = 0;
@@ -586,7 +655,11 @@ __declspec(dllexport) int __cdecl ZDC_RunChecker(void) {
     HWND hwnd = CreateWindowExA(
         dwExStyle,
         wc.lpszClassName,
+#ifdef ZUCOMPLELUXE_LITE
+        "ZuCompleluxe v0.4 Lite - Module & Dependency Checker",
+#else
         "ZuCompleluxe v0.4 - Module & Dependency Checker",
+#endif
         dwStyle | WS_VISIBLE,
         posX, posY, winW, winH,
         NULL, NULL, hInstance, NULL
@@ -621,6 +694,10 @@ __declspec(dllexport) int __cdecl ZDC_RunChecker(void) {
     if (g_dialogResult == 0) {
         ExitProcess(0);
     }
+
+#ifdef ZUCOMPLELUXE_LITE
+    DisableLiteExcludedModules();
+#endif
 
     return g_dialogResult;
 }

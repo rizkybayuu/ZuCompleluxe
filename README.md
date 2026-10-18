@@ -197,6 +197,20 @@ The builder pipeline will automatically:
 6. Generate all 30 extra ball/powerup GIF assets, 11-dot `baDotz.gif`, locked button textures, Secret Temple 5 media, DevTester HelpScreen assets, and updated XML definitions via `builder/patch_assets.py`.
 7. Execute `verify_pe.py` to confirm PE section permissions, entry point integrity, and export tables.
 
+### 1-Click Lite Edition Patching (`build_lite.bat`)
+For users or configurations desiring a lighter build without multi-path, extra colors, or WebP overrides:
+
+```cmd
+build_lite.bat
+```
+*(Or pass your directory directly: `build_lite.bat "D:\Games\Zuma Deluxe" /yes`)*.
+
+**Key differences in Lite Edition**:
+- **4 Core Modules Deployed**: Compiles strictly `zumadllchecker.dll` (Lite Edition), `zumacustommap.dll`, `zumacplxcredit.dll`, and `zumatestingkit.dll`.
+- **Excluded Sidecars Omitted**: `zumawebp.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll` are omitted from `modules\`.
+- **Pure Vanilla Gameplay Fallbacks**: Zuma Deluxe operates using PopCap's authentic vanilla image decoding, 3 native curves, and 6 original ball colors with zero crashes.
+- **Enforced Neutralization in Checker**: `zumadllchecker.dll` displays `ZuCompleluxe v0.4 Lite`, labels omitted sidecars as `[DISABLED]`, and actively neutralizes them in memory so they are never executed even if manually copied into `modules\`.
+
 ### Activating Developer Testing Mode (`DevTester`)
 To enable the built-in **`DevTester`** profile (unlocking all 12 Adventure stages, Secret Stage 13 / Temple 5, all Gauntlet maps at Sun God rank, Middle Mouse Button instant win, and the custom DevTester Guide without modifying your save files):
 - Create an empty file named `zumatest.log` in your Zuma Deluxe root folder.
