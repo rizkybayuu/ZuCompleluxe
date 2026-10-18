@@ -132,7 +132,11 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 ```text
 ZuCompleluxe/
 ├── builder/                     # Byte-level PE patchers, code cave generators, and asset tools
-│   ├── color_tables.json         # Exact RGB palette lookup tables for 11-color GIF synthesis
+│   ├── bootstrap.bat            # Multi-tier zero-dependency toolchain bootstrap engine
+│   ├── requirements.txt         # Pinned Python package dependencies for automated bootstrap
+│   ├── probe_compiler.py        # 32-bit compiler detector and runtime GUI dialog suppressor
+│   ├── prepare_embed.py         # Isolated-mode .pth patcher for embedded Python
+│   ├── color_tables.json        # Exact RGB palette lookup tables for 11-color GIF synthesis
 │   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage in .anim)
 │   ├── patch_assets.py           # Automated 11-color GIF synthesizer, Temple 5 & Dev Help media patcher
 │   ├── patch_custommap.py        # Gauntlet Custom Map hooks (.zcm RX section)
@@ -147,6 +151,9 @@ ZuCompleluxe/
 │   ├── select_folder.py          # Tkinter folder picker fallback
 │   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver
 │   └── verify_pe.py              # Automated PE security, section, and export audit
+├── prebuilt/                    # Precompiled static sidecar fallbacks (Full Edition)
+│   ├── zumawebp.dll             # Prebuilt animated WebP engine fallback
+│   └── zumawebp.sha256          # Cryptographic hash guard against stale prebuilt binaries
 ├── assets/
 │   └── media/                    # Custom textures & masks for Secret Temple 5 and DevTester HelpScreen
 ├── docs/                         # Reverse engineering audits, memory maps, and struct notes
@@ -169,6 +176,7 @@ ZuCompleluxe/
 │   └── zumawebp_player.c / .h    # libwebp demuxer and frame timer
 ├── build_full.bat                # 1-Click Direct Installation Folder Patcher & Builder (Full Edition)
 ├── build_lite.bat                # 1-Click Direct Installation Folder Patcher & Builder (Lite Edition)
+├── .gitattributes                # Line ending normalizations (*.bat eol=crlf)
 ├── .gitignore                    # Git exclusion rules
 ├── LICENSE.md                    # Legal notices and MIT license
 ├── CHANGELOG.md                  # Version release history
@@ -185,6 +193,7 @@ ZuCompleluxe/
 3. **Zero-Dependency Automated Toolchain**:
    - **Zero Manual Setup Required**: The pipeline automatically provisions all necessary build tools in an isolated directory (`tools\`) without polluting system PATH.
    - **Python 3.11+ / Embedded Fallback**: Automatically discovers host Python 3.11+ or downloads self-contained portable embedded Python 3.11.9 amd64 with SHA-256 verification and automated `pip` bootstrapping.
+   - **Pinned Build Dependencies (`builder/requirements.txt`)**: Build dependencies are strictly pinned to tested, deterministic versions (`capstone==5.0.9`, `numpy==2.4.6`, `pefile==2024.8.26`, `pillow==13.0.0`, `ziglang==0.16.0`) to avoid upstream package incompatibilities.
    - **C Compiler / Zig Cross-Compiler Tier**: Discovers local 32-bit GCC/Clang or automatically leverages the bundled Python Zig cross-compiler (`ziglang cc -target x86-windows-gnu`).
    - **Prebuilt Sidecars**: Standalone prebuilt `zumawebp.dll` automatically deployed if local libwebp development libraries are absent.
 
