@@ -11,6 +11,10 @@
 
 This framework represents the foundational engine layer (**v0.4.0**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
+> [!NOTE]
+> **Repository Status:**  
+> This Full Edition repository is currently maintained as **private** and will be released to the public simultaneously with the official launch of the **Zuma Compleluxe** mod. For the open-source, publicly accessible core edition, please see [ZuCompleluxe-lite](https://github.com/rizkybayuu/ZuCompleluxe-lite).
+
 ---
 
 ## Core Architecture & Engineering Philosophy
