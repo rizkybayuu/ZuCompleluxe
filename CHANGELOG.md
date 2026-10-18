@@ -98,9 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Role: `Developer` (`FONT_HEADER`).
     - Name: `Rizky Bayuu "Lamp?x"` (`FONT_NAME`).
     - Interactive Button: 3-state `GitHub` stone button (`DialogButton.jpg`, 120x48) with hover highlight, `IDC_HAND` cursor, press state, and `ShellExecuteA` click handler opening `https://github.com/rizkybayuu/ZuCompleluxe`.
-- **Direct Installation Folder Patcher (`build.bat`) & Automated Asset Synthesis (`patch_assets.py`)**:
-  - **Direct Game Folder Patching**: `build.bat` now operates directly on any target Zuma Deluxe installation folder.
-  - **Modern Folder Selection Dialog (`builder/select_folder.ps1`)**: Native Windows Explorer `IFileOpenDialog` (`FOS_PICKFOLDERS`) with a custom `"Patch Folder"` button, alongside CLI argument (`build.bat "<path>" /yes`) and console fallback support.
+- **Direct Installation Folder Patcher (`build_full.bat` & `build_lite.bat`) & Automated Asset Synthesis (`patch_assets.py`)**:
+  - **Direct Game Folder Patching**: `build_full.bat` (Full Edition) and `build_lite.bat` (Lite Edition) operate directly on any target Zuma Deluxe installation folder.
+  - **Modern Folder Selection Dialog (`builder/select_folder.ps1`)**: Native Windows Explorer `IFileOpenDialog` (`FOS_PICKFOLDERS`) with a custom `"Patch Folder"` button, alongside CLI argument (`build_full.bat "<path>" /yes`) and console fallback support.
   - **Centralized Backup Vault (`modules\bak\`)**: Automatically backs up original vanilla `Zuma.exe`, `resources.xml`, `levels.xml`, and `baDotz.gif` into `modules\bak\`, migrating any legacy `.bak` files cleanly.
   - **Automated 11-Color, Temple 5 & DevTester HelpScreen Asset Generator (`builder/patch_assets.py` & `color_tables.json`)**:
     - Synthesizes all 30 extra ball and powerup GIF sprites (`Orange`, `Navy`, `Cyan`, `Black`, `Cream` across `Accuracy`, `Backwards`, `Ball`, `Bomb`, `Light`, `Slow`) from vanilla GIFs using exact palette LUTs (`color_tables.json`) and affine RGB fallback transforms.

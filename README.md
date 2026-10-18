@@ -59,8 +59,8 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Mandatory gatekeeper dialog executed prior to engine initialization.
   - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.4` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
   - Verifies the status of all 7 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`) with `Run` and `Quit` controls.
-- **1-Click Direct Installation Folder Patcher (`build.bat`)**:
-  - Opens a modern Windows Explorer folder selection dialog (`builder/select_folder.ps1`) featuring a custom **"Patch Folder"** button (or accepts a target directory via CLI `build.bat "<path>" /yes`).
+- **1-Click Direct Installation Folder Patcher (`build_full.bat` & `build_lite.bat`)**:
+  - Opens a modern Windows Explorer folder selection dialog (`builder/select_folder.ps1`) featuring a custom **"Patch Folder"** button (or accepts a target directory via CLI `build_full.bat "<path>" /yes`).
   - Automatically backs up vanilla files (`Zuma.exe`, `resources.xml`, `levels.xml`, `baDotz.gif`) into `modules\bak\`.
   - Automatically synthesizes all 30 extra ball/powerup GIF assets, extends `baDotz.gif` to 11 dots, generates locked button textures, deploys Secret Temple 5 (`advtemple5.jpg`, `_advtemple5.gif`, `advdoor5.jpg`) and DevTester HelpScreen media, and patches `resources.xml` and `levels.xml` via `builder/patch_assets.py`.
 - **Gauntlet Custom Map Subsystem (`zumacustommap.dll` & `.zcm`)**:
@@ -173,13 +173,13 @@ ZuCompleluxe/
    - **C Compiler**: MinGW-w64 (GCC), MSVC, Zig (`zig cc`), or Clang. If missing, `build.bat` automatically bootstraps a portable toolchain.
    - **Python 3.8+**: With `pefile`, `capstone`, `Pillow`, and `numpy`.
 
-### 1-Click Direct Folder Patching (`build.bat`)
-Double-click `build.bat` or run it from the terminal:
+### 1-Click Direct Folder Patching (`build_full.bat` - Full Edition)
+Double-click `build_full.bat` or run it from the terminal:
 
 ```cmd
-build.bat
+build_full.bat
 ```
-*(Or pass your Zuma Deluxe installation directory directly in non-interactive mode: `build.bat "D:\Games\Zuma Deluxe" /yes`)*.
+*(Or pass your Zuma Deluxe installation directory directly in non-interactive mode: `build_full.bat "D:\Games\Zuma Deluxe" /yes`)*.
 
 The builder pipeline will automatically:
 1. Open the modern File Explorer folder selector (click **"Patch Folder"** on your Zuma Deluxe directory).
@@ -197,8 +197,8 @@ The builder pipeline will automatically:
 6. Generate all 30 extra ball/powerup GIF assets, 11-dot `baDotz.gif`, locked button textures, Secret Temple 5 media, DevTester HelpScreen assets, and updated XML definitions via `builder/patch_assets.py`.
 7. Execute `verify_pe.py` to confirm PE section permissions, entry point integrity, and export tables.
 
-### 1-Click Lite Edition Patching (`build_lite.bat`)
-For users or configurations desiring a lighter build without multi-path, extra colors, or WebP overrides:
+### 1-Click Lite Edition Patching (`build_lite.bat` - Lite Edition)
+For users desiring a lightweight installation focusing strictly on core additions without WebP, multi-path, or 11-ball colors:
 
 ```cmd
 build_lite.bat
@@ -210,6 +210,7 @@ build_lite.bat
 - **Excluded Sidecars Omitted**: `zumawebp.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll` are omitted from `modules\`.
 - **Pure Vanilla Gameplay Fallbacks**: Zuma Deluxe operates using PopCap's authentic vanilla image decoding, 3 native curves, and 6 original ball colors with zero crashes.
 - **Enforced Neutralization in Checker**: `zumadllchecker.dll` displays `ZuCompleluxe v0.4 Lite`, labels omitted sidecars as `[DISABLED]`, and actively neutralizes them in memory so they are never executed even if manually copied into `modules\`.
+- **Dedicated Lite Repository**: A standalone repository containing exclusively the Lite Edition source and pipeline is available at [ZuCompleluxe-lite](https://github.com/rizkybayuu/ZuCompleluxe-lite).
 
 ### Activating Developer Testing Mode (`DevTester`)
 To enable the built-in **`DevTester`** profile (unlocking all 12 Adventure stages, Secret Stage 13 / Temple 5, all Gauntlet maps at Sun God rank, Middle Mouse Button instant win, and the custom DevTester Guide without modifying your save files):

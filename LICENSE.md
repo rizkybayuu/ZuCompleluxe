@@ -28,7 +28,7 @@ This repository and its contents are created strictly for **non-commercial, educ
   - Original textures, sprites, UI graphics, and font sheets.
   - Original audio tracks, music files (`.mo3`, `.ogg`, `.wav`), and sound effects.
   - Original commercial game binaries (`Zuma.exe`, `bass.dll`) or retail installers.
-- **Requirement of Legitimate Copy**: To build, execute, or utilize the patches and enhancements in this project, users **must independently own a legally acquired, authentic copy of *Zuma Deluxe* (v1.0.0.1)** obtained from authorized retail channels (e.g., GameHouse, PopCap, EA, or Steam). The automated `build.bat` patcher backs up and modifies these files directly in the user's local installation directory.
+- **Requirement of Legitimate Copy**: To build, execute, or utilize the patches and enhancements in this project, users **must independently own a legally acquired, authentic copy of *Zuma Deluxe* (v1.0.0.1)** obtained from authorized retail channels (e.g., GameHouse, PopCap, EA, or Steam). The automated `build_full.bat` and `build_lite.bat` patchers back up and modify these files directly in the user's local installation directory.
 
 ---
 
@@ -45,7 +45,7 @@ The original code, scripts, and documentation authored specifically as part of t
   - `zumacplxcredit.dll.c` (standalone developer credits & interactive GitHub button)
   - `zumatestingkit.dll.c` (virtual DevTester profile, Secret Temple 5, MMB cheat & DevTester Guide)
 - Reverse engineering documentation and memory maps in `docs/`
-- Master automated 1-click patcher and build script (`build.bat`)
+- Master automated 1-click patcher and build scripts (`build_full.bat` and `build_lite.bat`)
 
 are distributed under the terms of the **MIT License**:
 
