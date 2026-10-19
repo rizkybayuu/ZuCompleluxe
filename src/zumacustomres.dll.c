@@ -704,6 +704,9 @@ static void *FindVTableSlot(void *func_ptr) {
     return NULL;
 }
 
+static float s_godhead_base_x = 130.0f;
+static float s_frog_temple_x  = 200.0f;
+
 static void ApplyUIPatches(void) {
     static int s_ui_patched = 0;
     if (s_ui_patched) return;
@@ -1248,6 +1251,86 @@ static void ApplyUIPatches(void) {
     if (pW1BallTarget) {
         VerifyAndPatchDword((char *)pW1BallTarget + 3, 160, (DWORD)(160.0f * h_sy + 0.5f), "HelpW1BallTargetY");
         VerifyAndPatchDword((char *)pW1BallTarget + 13, 240, (DWORD)(240.0f * h_sx + 0.5f), "HelpW1BallTargetX");
+    }
+
+    /* 9q. Stage Complete Cutscene Centering (Stage Text, Sparkles, Frog Waypoint, Complete Text) */
+    DWORD stage_complete_cx = (DWORD)(TARGET_W / 2);
+
+    /* "STAGE %d" Text Center X @ 0x428FA3 */
+    void *pStageTextCX = FindPattern("D1 F8 BF 40 01 00 00 2B F8");
+    if (pStageTextCX) {
+        VerifyAndPatchDword((char *)pStageTextCX + 3, 320, stage_complete_cx, "StageCompleteStageTextCX");
+    }
+
+    /* Frog Final Waypoint Destination X @ 0x4291A7 */
+    void *pFrogWaypoint = FindPattern("C7 45 E0 F4 01 00 00 C7 45 C4 40 01 00 00 E8");
+    if (pFrogWaypoint) {
+        VerifyAndPatchDword((char *)pFrogWaypoint + 10, 320, stage_complete_cx, "StageCompleteFrogWaypointX");
+    }
+
+    /* "COMPLETE" Sparkle X Center @ 0x429214 */
+    void *pSparkleCX = FindPattern("D1 F9 B8 40 01 00 00 2B C1 33 FF 89 45 EC");
+    if (pSparkleCX) {
+        VerifyAndPatchDword((char *)pSparkleCX + 3, 320, stage_complete_cx, "StageCompleteSparkleCX");
+    }
+
+    /* "COMPLETE" Text Draw Center X @ 0x426DC3 */
+    void *pCompleteTextCX = FindPattern("68 FA 00 00 00 BA 40 01 00 00 2B D0 52");
+    if (pCompleteTextCX) {
+        VerifyAndPatchDword((char *)pCompleteTextCX + 6, 320, stage_complete_cx, "StageCompleteCompleteTextCX");
+    }
+
+    /* 9r. Temple Cleared / Congratulations Dialog Centering (Godhead, Frog, Speeches, Button, FillRect) */
+    int delta_x = (TARGET_W - 640) / 2;
+    s_godhead_base_x = 50.0f + (float)delta_x;
+    s_frog_temple_x  = 120.0f + (float)delta_x;
+
+    /* Sun God Statue Base X @ 0x426F92 */
+    void *pGodheadBaseX = FindPattern("D8 0D D8 E3 4F 00 D8 05 70 E5 4F 00 E8");
+    if (pGodheadBaseX) {
+        VerifyAndPatchDword((char *)pGodheadBaseX + 8, 0x004FE570, (DWORD)&s_godhead_base_x, "TempleGodheadBaseXPtr");
+    }
+
+    /* Frog Base X @ 0x425D90 */
+    void *pFrogTempleX = FindPattern("D8 0D D8 E3 4F 00 D8 05 8C F2 4F 00 E8");
+    if (pFrogTempleX) {
+        VerifyAndPatchDword((char *)pFrogTempleX + 8, 0x004FF28C, (DWORD)&s_frog_temple_x, "TempleFrogBaseXPtr");
+    }
+
+    /* CONTINUE Button Position @ 0x4189DD */
+    void *pContinueBtn = FindPattern("57 68 9A 01 00 00 FF 52 34");
+    if (pContinueBtn) {
+        VerifyAndPatchDword((char *)pContinueBtn + 2, 410, (DWORD)(410 + delta_x), "TempleContinueBtnX");
+    }
+
+    /* Background Dark Blue FillRect @ 0x426EC9 */
+    void *pTempleFillRect = FindPattern("68 E0 01 00 00 68 80 02 00 00 53 53 8B CE E8");
+    if (pTempleFillRect) {
+        VerifyAndPatchDword((char *)pTempleFillRect + 1, 480, (DWORD)TARGET_H, "TempleFillRectH");
+        VerifyAndPatchDword((char *)pTempleFillRect + 6, 640, (DWORD)TARGET_W, "TempleFillRectW");
+    }
+
+    /* Temple Speech Texts in FUN_004284d0 */
+    void *pSpeechEntry = FindPattern("55 8B EC 6A FF 68 A0 6B 4F 00 64 A1 00 00 00 00");
+    if (pSpeechEntry) {
+        int statue_count = 0;
+        int frog_count = 0;
+        unsigned char *code = (unsigned char *)pSpeechEntry;
+        for (DWORD i = 0; i < 0x400; i++) {
+            if (code[i] == 0x68) {
+                DWORD val = *(DWORD *)(code + i + 1);
+                if (val == 220) {
+                    if (VerifyAndPatchDword(code + i + 1, 220, (DWORD)(220 + delta_x), "TempleStatueSpeechX")) {
+                        statue_count++;
+                    }
+                } else if (val == 200) {
+                    if (VerifyAndPatchDword(code + i + 1, 200, (DWORD)(200 + delta_x), "TempleFrogSpeechX")) {
+                        frog_count++;
+                    }
+                }
+            }
+        }
+        LogF("[ZRES] Temple Speeches patched: %d statue lines, %d frog lines (delta_x=%d)", statue_count, frog_count, delta_x);
     }
 
     LogF("[ZRES] Applied all UI layout patches dynamically for %dx%d (scale=%.2f)", TARGET_W, TARGET_H, scale);
