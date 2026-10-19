@@ -610,18 +610,18 @@ static void THISCALL hk_help_resize(void *this, int x, int y, int w, int h) {
 
     /* Resize OK Button and Checkbox */
     int btn_w = SDIM_VAL(150);
-    int btn_h = SDIM_VAL(48);
+    int btn_h = *(int *)((char *)mDoneBtn + 0x14); /* Keep native 48px height to prevent vertical texture distortion */
     int btn_x = SX_VAL(480);
-    int btn_y = SY_VAL(437);
+    int btn_y = SY_VAL(437) + (SDIM_VAL(48) - btn_h) / 2;
     if (mDoneBtn) {
         void **vt = *(void ***)mDoneBtn;
         ((fWidgetResize)vt[0x34 / 4])(mDoneBtn, btn_x, btn_y, btn_w, btn_h);
     }
 
-    int cb_w = SDIM_VAL(420);
-    int cb_h = SDIM_VAL(32);
-    int cb_x = q_x1;
-    int cb_y = btn_y + (btn_h - cb_h) / 2;
+    int cb_x = SX_VAL(10);
+    int cb_y = SY_VAL(437);
+    int cb_w = 50; /* Native unscaled frame width of checkbutton.gif */
+    int cb_h = 46; /* Native unscaled frame height of checkbutton.gif */
     if (mCheckbox) {
         void **vt = *(void ***)mCheckbox;
         ((fWidgetResize)vt[0x34 / 4])(mCheckbox, cb_x, cb_y, cb_w, cb_h);
@@ -1181,6 +1181,73 @@ static void ApplyUIPatches(void) {
         BYTE new_x = (BYTE)(SX_VAL(11) > 127 ? 127 : SX_VAL(11));
         VerifyAndPatchByte((char *)pHelpBack + 4, 0x33, new_y, "HelpBackY");
         VerifyAndPatchByte((char *)pHelpBack + 6, 0x0B, new_x, "HelpBackX");
+    }
+
+    /* 9p. HelpScreen Lower Compartments & Tutorial Ball Dynamic Positions (0x437780 & 0x436030) */
+    float h_sx = (float)TARGET_W / 640.0f;
+    float h_sy = (float)TARGET_H / 480.0f;
+
+    /* Skull Pos @ 0x4377D5 & 0x4377E7 (6A 14 6A 41) */
+    void *pSkull1 = FindPattern("6A 14 6A 41 51 8B CE E8");
+    if (pSkull1) {
+        VerifyAndPatchByte((char *)pSkull1 + 1, 0x14, (BYTE)((float)0x14 * h_sy + 0.5f), "HelpSkullY");
+        VerifyAndPatchByte((char *)pSkull1 + 3, 0x41, (BYTE)((float)0x41 * h_sx + 0.5f), "HelpSkullX");
+    }
+    void *pSkullCover = FindPattern("6A 00 6A 14 6A 41 52 8B CE E8");
+    if (pSkullCover) {
+        VerifyAndPatchByte((char *)pSkullCover + 3, 0x14, (BYTE)((float)0x14 * h_sy + 0.5f), "HelpSkullCoverY");
+        VerifyAndPatchByte((char *)pSkullCover + 5, 0x41, (BYTE)((float)0x41 * h_sx + 0.5f), "HelpSkullCoverX");
+    }
+    /* Skull Text @ 0x43780E (C7 45 E4 1E 00 00 00) */
+    void *pSkullText = FindPattern("C7 45 E4 1E 00 00 00 89 5D E8 C7 45 EC A0 00 00 00");
+    if (pSkullText) {
+        VerifyAndPatchDword((char *)pSkullText + 3, 30, (DWORD)(30.0f * h_sx + 0.5f), "HelpSkullTextX");
+        VerifyAndPatchDword((char *)pSkullText + 13, 160, (DWORD)(160.0f * h_sx + 0.5f), "HelpSkullTextW");
+    }
+
+    /* Coin Pos @ 0x4378B5 (6A 2D 68 1A 01 00 00) */
+    void *pCoinPos = FindPattern("6A 2D 68 1A 01 00 00 52 E8");
+    if (pCoinPos) {
+        VerifyAndPatchByte((char *)pCoinPos + 1, 0x2D, (BYTE)((float)0x2D * h_sy + 0.5f), "HelpCoinY");
+        VerifyAndPatchDword((char *)pCoinPos + 3, 282, (DWORD)(282.0f * h_sx + 0.5f), "HelpCoinX");
+    }
+    /* Coin Text @ 0x4378CA (C7 45 D4 DC 00 00 00) */
+    void *pCoinText = FindPattern("C7 45 D4 DC 00 00 00 89 5D D8 C7 45 DC A0 00 00 00");
+    if (pCoinText) {
+        VerifyAndPatchDword((char *)pCoinText + 3, 220, (DWORD)(220.0f * h_sx + 0.5f), "HelpCoinTextX");
+        VerifyAndPatchDword((char *)pCoinText + 13, 160, (DWORD)(160.0f * h_sx + 0.5f), "HelpCoinTextW");
+    }
+
+    /* Swap Frog Pos @ 0x437961 (6A 41 68 F4 01 00 00) */
+    void *pFrogPos = FindPattern("6A 41 68 F4 01 00 00 E8 ?? ?? ?? ?? 8B 4F 58 56");
+    if (pFrogPos) {
+        VerifyAndPatchByte((char *)pFrogPos + 1, 0x41, (BYTE)((float)0x41 * h_sy + 0.5f), "HelpSwapFrogY");
+        VerifyAndPatchDword((char *)pFrogPos + 3, 500, (DWORD)(500.0f * h_sx + 0.5f), "HelpSwapFrogX");
+    }
+    /* Swap Text @ 0x437984 (C7 45 C4 AE 01 00 00) */
+    void *pSwapText = FindPattern("C7 45 C4 AE 01 00 00 C7 45 CC AA 00 00 00");
+    if (pSwapText) {
+        VerifyAndPatchDword((char *)pSwapText + 3, 430, (DWORD)(430.0f * h_sx + 0.5f), "HelpSwapTextX");
+        VerifyAndPatchDword((char *)pSwapText + 10, 170, (DWORD)(170.0f * h_sx + 0.5f), "HelpSwapTextW");
+    }
+    /* Swap Click Text @ 0x437A07 (6A 37 68 30 02 00 00) */
+    void *pSwapClick = FindPattern("6A 37 68 30 02 00 00 8D 55 A8 52 8B CE");
+    if (pSwapClick) {
+        VerifyAndPatchByte((char *)pSwapClick + 1, 0x37, (BYTE)((float)0x37 * h_sy + 0.5f), "HelpSwapClickY");
+        VerifyAndPatchDword((char *)pSwapClick + 3, 560, (DWORD)(560.0f * h_sx + 0.5f), "HelpSwapClickX");
+    }
+    /* Swap Mouse Icon @ 0x437A50 (6A 3C 68 44 02 00 00) */
+    void *pSwapMouse = FindPattern("6A 3C 68 44 02 00 00 52 8B CE");
+    if (pSwapMouse) {
+        VerifyAndPatchByte((char *)pSwapMouse + 1, 0x3C, (BYTE)((float)0x3C * h_sy + 0.5f), "HelpSwapMouseY");
+        VerifyAndPatchDword((char *)pSwapMouse + 3, 580, (DWORD)(580.0f * h_sx + 0.5f), "HelpSwapMouseX");
+    }
+
+    /* Widget1 Yellow Ball Target @ 0x4360F9 (C7 46 60 A0 00 00 00) */
+    void *pW1BallTarget = FindPattern("C7 46 60 A0 00 00 00 8B 4E 60 C7 46 5C F0 00 00 00");
+    if (pW1BallTarget) {
+        VerifyAndPatchDword((char *)pW1BallTarget + 3, 160, (DWORD)(160.0f * h_sy + 0.5f), "HelpW1BallTargetY");
+        VerifyAndPatchDword((char *)pW1BallTarget + 13, 240, (DWORD)(240.0f * h_sx + 0.5f), "HelpW1BallTargetX");
     }
 
     LogF("[ZRES] Applied all UI layout patches dynamically for %dx%d (scale=%.2f)", TARGET_W, TARGET_H, scale);
