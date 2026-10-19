@@ -546,6 +546,18 @@ static void THISCALL hk_adventure_resize(void *this, int x, int y, int w, int h)
     if (btn_play)     (*(fWidgetResize *)(*(void ***)btn_play + 0x34/4))(btn_play, x + SX_VAL(542), y + SY_VAL(441), *(int*)((char*)btn_play+16), *(int*)((char*)btn_play+20));
 }
 
+static void THISCALL hk_setup_dialog_resize(void *this, int x, int y, int w, int h) {
+    (void)x; (void)y;
+    if (w > 0 && h > 0) {
+        x = (TARGET_W - w) / 2;
+        y = (TARGET_H - h) / 2;
+        if (y < 10) y = 10;
+    }
+    void **vt = *(void ***)this;
+    fWidgetResize resize = (fWidgetResize)vt[0x34 / 4];
+    resize(this, x, y, w, h);
+}
+
 static fWidgetResize g_orig_HelpResize = NULL;
 
 static void THISCALL hk_help_resize(void *this, int x, int y, int w, int h) {
@@ -812,6 +824,12 @@ static void ApplyUIPatches(void) {
         VerifyAndPatchDword((char*)pAdvBottomBoxY + 5, 289, SX_VAL(289), "AdvBottomBoxX");
     }
 
+    void *pAdvStageNum = FindPattern("68 8C 01 00 00 68 58 01 00 00 8D 45");
+    if (pAdvStageNum) {
+        VerifyAndPatchDword((char*)pAdvStageNum + 1, 396, SY_VAL(396), "AdvStageNumY");
+        VerifyAndPatchDword((char*)pAdvStageNum + 6, 344, SX_VAL(344), "AdvStageNumX");
+    }
+
     void *pAdvStageTextY = FindPattern("A6 01 00 00 8D 85 58 FF FF");
     if (pAdvStageTextY) VerifyAndPatchDword(pAdvStageTextY, 422, SY_VAL(422), "AdvStageTextY");
 
@@ -1068,22 +1086,18 @@ static void ApplyUIPatches(void) {
         VerifyAndPatchDword((char*)pMMOverlayClip + 6, 640, TARGET_W, "MainMenuOverlayClipW");
     }
 
-    /* 9m. Dialog Box Centering (Options, Credits, Profile, AreYouSure, StageComplete, etc.) */
-    int yo_dialog = (TARGET_H - 480) / 2;
-    void *pDialogX = FindPattern("B8 80 02 00 00 2B C3 99 53 2B C2 D1 F8");
-    if (pDialogX) {
-        VerifyAndPatchDword((char*)pDialogX + 1, 640, TARGET_W, "DialogCenterX");
-    }
-
-    void *pDialogYBase = FindPattern("BF 5A 00 00 00 2B FA 85 C0");
-    if (pDialogYBase) {
-        VerifyAndPatchDword((char*)pDialogYBase + 1, 90, 90 + yo_dialog, "DialogCenterYBase");
-    }
-
-    void *pDialogYBound = FindPattern("81 F9 D6 01 00 00 7E 05 BF 0A 00 00 00");
-    if (pDialogYBound) {
-        VerifyAndPatchDword((char*)pDialogYBound + 2, 470, TARGET_H - 10, "DialogCenterYBound");
-        VerifyAndPatchDword((char*)pDialogYBound + 9, 10,  10 + yo_dialog, "DialogCenterYOverflow");
+    /* 9m. Universal Dialog Box Dynamic Centering (Options, Credits, Profile, AreYouSure, Warning, etc.) */
+    void *pSetupDialogResize = FindPattern("8B C1 8B CE FF 50 34 8B 56 60");
+    if (pSetupDialogResize) {
+        DWORD old_prot;
+        VirtualProtect(pSetupDialogResize, 7, PAGE_EXECUTE_READWRITE, &old_prot);
+        unsigned char *p = (unsigned char *)pSetupDialogResize;
+        p[0] = 0x8B; /* mov ecx, esi */
+        p[1] = 0xCE;
+        p[2] = 0xE8; /* call hk_setup_dialog_resize */
+        *(int *)(p + 3) = (int)((uintptr_t)hk_setup_dialog_resize - ((uintptr_t)p + 7));
+        VirtualProtect(pSetupDialogResize, 7, old_prot, &old_prot);
+        LogF("[CustomRes] Hooked SetupDialog Resize @ %p -> %p (universal perfect dialog centering)", pSetupDialogResize, hk_setup_dialog_resize);
     }
 
     /* 9n. HelpScreen (Instruction Screen & Dev Mode Instructions) Centering */

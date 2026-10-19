@@ -346,11 +346,16 @@ sequenceDiagram
   $$X_{\text{screen}} = 213 + (160 \times 1.25) = 213 + 200 = \mathbf{413.0\text{ px}}$$
   Matching the doorway frame center with **0.0 pixel error**.
 
-##### 5. Modal Dialog Boxes & Instruction Screens Centering
-* **Modal Dialogs (`ZumaApp::SetupDialog` @ `0x0042AB90`)**:
-  * All modal dialogs (Options, Sound/Music, User Profile, Confirm Quit, Stage Complete, Credits) pass through `SetupDialog`.
-  * *Vanilla*: Hardcodes $640$ (`mov eax, 0x280`) for horizontal centering $X = (640 - \text{width})/2$, baseline $Y = 90$ (`mov edi, 0x5a`), upper bound $470$ (`cmp ecx, 0x1d6`), and overflow $Y = 10$.
-  * *Patched*: Replaced dynamically via AOB with $X = (\text{TARGET\_W} - \text{width})/2$, baseline $Y = 90 + Y_{\text{offset}}$, upper bound $\text{TARGET\_H} - 10$, and overflow $Y = 10 + Y_{\text{offset}}$, where $Y_{\text{offset}} = (\text{TARGET\_H} - 480)/2$.
+##### 5. Universal Modal Dialog Boxes & Instruction Screens Centering
+* **Universal Modal Dialogs (`hk_setup_dialog_resize` @ `SetupDialog` internal call `0x0042AC94`)**:
+  * All modal dialogs (Options, Sound/Music, User Profile, Confirm Quit, Stage Complete, Credits, Warning dialogs from sidecars) pass through `PopCap::SetupDialog`.
+  * *Independent Architecture*: To ensure 100% independence between sidecars (e.g., `zumatestingkit.dll` and `zumacustomres.dll`), sidecars do not hardcode target resolution or coordinates. Instead, `zumacustomres.dll` hooks the internal `Dialog::Resize` call within `SetupDialog` (`8B C1 8B CE FF 50 34 8B 56 60`) using unique AOB pattern scanning.
+  * *Centering Formula*:
+    $$X = \frac{W_{\text{target}} - w}{2}, \quad Y = \max\left(10, \frac{H_{\text{target}} - h}{2}\right)$$
+  * Any dialog created anywhere in the engine or by external sidecars is automatically, mathematically, and uniformly centered in the target resolution canvas.
+* **Adventure Map Stage 1-12 Number Alignment (`pAdvStageNum`)**:
+  * Located at `0x00436597` (`68 8C 01 00 00 68 58 01 00 00 8D 45`).
+  * Vanilla pushes $(X=344, Y=396)$ for stages 1-12. In $800 \times 600$, these coordinates are dynamically updated to $(X=\text{SX\_VAL}(344)=430, Y=\text{SY\_VAL}(396)=495)$, perfectly aligning the numbers inside the Adventure temple door frame.
 * **Instruction Screen (`HelpScreen` & Developer Mode Instructions @ `0x00434520`)**:
   * *Symptom*: When opening "How to Play" or Developer Mode Instructions in $800 \times 600$, the stone frame remained stuck at $(0, 0)$ top-left, while the "DONE" button was displaced far to the bottom-right corner at $(640, 560)$.
   * *Root Cause*: `ZumaApp::ShowHelpScreen` (`0x0043C4D0`) called `mHelpScreen->Resize(0, 0, mWidth, mHeight)`. Passing $(0, 0, 800, 600)$ causes `HelpScreen::Resize` to position `mDoneBtn` at $(0 + 800 - 160, 0 + 600 - 30 + 5) = (640, 575)$, outside the $640 \times 480$ stone artwork.
