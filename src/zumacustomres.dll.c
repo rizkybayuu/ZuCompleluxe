@@ -1333,6 +1333,81 @@ static void ApplyUIPatches(void) {
         LogF("[ZRES] Temple Speeches patched: %d statue lines, %d frog lines (delta_x=%d)", statue_count, frog_count, delta_x);
     }
 
+    /* 9s. Credits Screen Layout (Whatever Button, Credits Text Center X, Scroll Start Y) */
+    void *pWhateverBtn = FindPattern("BB E0 01 00 00 2B D8 53 68 FE 01 00 00");
+    if (pWhateverBtn) {
+        VerifyAndPatchDword((char *)pWhateverBtn + 1, 480, (DWORD)TARGET_H, "CreditsWhateverBtnH");
+        VerifyAndPatchDword((char *)pWhateverBtn + 9, 510, (DWORD)(TARGET_W - 130), "CreditsWhateverBtnX");
+    }
+
+    void *pCreditsTextCX = FindPattern("FF 50 1C 8B 4D 08 99 2B C2 D1 F8 BA 40 01 00 00");
+    if (pCreditsTextCX) {
+        VerifyAndPatchDword((char *)pCreditsTextCX + 12, 320, (DWORD)(TARGET_W / 2), "CreditsTextCenterX");
+    }
+
+    void *pCreditsScrollStartY = FindPattern("C6 45 FC 01 C7 46 5C E0 01 00 00");
+    if (pCreditsScrollStartY) {
+        VerifyAndPatchDword((char *)pCreditsScrollStartY + 7, 480, (DWORD)TARGET_H, "CreditsScrollStartY");
+    }
+
+    /* 9t. Space Level (13-1) & In-Game Stone Menubar HUD Framing */
+    void *pStarSpawnX = FindPattern("B9 80 02 00 00 F7 F9 89 55 08");
+    if (pStarSpawnX) {
+        VerifyAndPatchDword((char *)pStarSpawnX + 1, 640, (DWORD)TARGET_W, "StarSpawnX");
+    }
+
+    void *pStarSpawnY1 = FindPattern("E8 ?? ?? ?? ?? 99 B9 E0 01 00 00 F7 F9 8B CE 52 E8 EB FE FF FF");
+    if (pStarSpawnY1) {
+        VerifyAndPatchDword((char *)pStarSpawnY1 + 7, 480, (DWORD)TARGET_H, "StarSpawnY1");
+    }
+
+    void *pStarSpawnY2 = FindPattern("BF E8 03 00 00 E8 ?? ?? ?? ?? 99 B9 E0 01 00 00 F7 F9 8B CE 52 E8");
+    if (pStarSpawnY2) {
+        VerifyAndPatchDword((char *)pStarSpawnY2 + 12, 480, (DWORD)TARGET_H, "StarSpawnY2");
+    }
+
+    void *pStarWrapX = FindPattern("81 F9 76 02 00 00 7C 10 8B 56 0C 03 D0 81 FA 80 02 00 00");
+    if (pStarWrapX) {
+        VerifyAndPatchDword((char *)pStarWrapX + 2, 630, (DWORD)(TARGET_W - 10), "StarWrapX_Threshold");
+        VerifyAndPatchDword((char *)pStarWrapX + 15, 640, (DWORD)TARGET_W, "StarWrapX_Max");
+    }
+
+    void *pStarWrapY = FindPattern("81 F9 D6 01 00 00 7C 10 8B 56 10 03 D0 81 FA E0 01 00 00");
+    if (pStarWrapY) {
+        VerifyAndPatchDword((char *)pStarWrapY + 2, 470, (DWORD)(TARGET_H - 10), "StarWrapY_Threshold");
+        VerifyAndPatchDword((char *)pStarWrapY + 15, 480, (DWORD)TARGET_H, "StarWrapY_Max");
+    }
+
+    void *pDrawStarsFill = FindPattern("8D 55 F0 52 8B CE E8 ?? ?? ?? ?? 68 E0 01 00 00 68 80 02 00 00");
+    if (pDrawStarsFill) {
+        VerifyAndPatchDword((char *)pDrawStarsFill + 12, 480, (DWORD)TARGET_H, "DrawStarsFillRectH");
+        VerifyAndPatchDword((char *)pDrawStarsFill + 17, 640, (DWORD)TARGET_W, "DrawStarsFillRectW");
+    }
+
+    void *pBoardDrawFill = FindPattern("8B CB E8 ?? ?? ?? ?? 68 E0 01 00 00 68 80 02 00 00");
+    if (pBoardDrawFill) {
+        VerifyAndPatchDword((char *)pBoardDrawFill + 8, 480, (DWORD)TARGET_H, "BoardDrawFillRectH");
+        VerifyAndPatchDword((char *)pBoardDrawFill + 13, 640, (DWORD)TARGET_W, "BoardDrawFillRectW");
+    }
+
+    void *pMenubarMargins = FindPattern("8B 15 C0 7E 54 00 6A 64 6A 32 68 96 00 00 00 68 C8 00 00 00");
+    if (pMenubarMargins) {
+        VerifyAndPatchByte((char *)pMenubarMargins + 7, 100, (BYTE)(100.0f * scale + 0.5f), "MenubarMarginBottom");
+        VerifyAndPatchByte((char *)pMenubarMargins + 9, 50, (BYTE)(50.0f * scale + 0.5f), "MenubarMarginTop");
+        VerifyAndPatchDword((char *)pMenubarMargins + 11, 150, (DWORD)(150.0f * scale + 0.5f), "MenubarMarginRight");
+        VerifyAndPatchDword((char *)pMenubarMargins + 16, 200, (DWORD)(200.0f * scale + 0.5f), "MenubarMarginLeft");
+    }
+
+    void *pMenuBtnX = FindPattern("6A 03 68 1C 02 00 00");
+    if (pMenuBtnX) {
+        VerifyAndPatchDword((char *)pMenuBtnX + 3, 540, (DWORD)(540.0f * scale + 0.5f), "InGameMenuBtnX");
+    }
+
+    void *pZumaBarX = FindPattern("6A 02 68 99 01 00 00 33 DB");
+    if (pZumaBarX) {
+        VerifyAndPatchDword((char *)pZumaBarX + 3, 409, (DWORD)(409.0f * scale + 0.5f), "InGameZumaBarX");
+    }
+
     LogF("[ZRES] Applied all UI layout patches dynamically for %dx%d (scale=%.2f)", TARGET_W, TARGET_H, scale);
 }
 

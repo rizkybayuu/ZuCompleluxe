@@ -273,8 +273,9 @@ static void draw_scaled_zucompleluxe_project_(void *g, int lineY)
     void *img = get_native_alien_image_();
     if (!img) return;
 
-    /* Total scaled advance is 489 px; centered in 640 px screen: startX = (640 - 489) / 2 = 75 */
-    int curX = 75;
+    /* Total scaled advance is 489 px; dynamically centered in screen */
+    int screenW = (g_p_zuma_app && *g_p_zuma_app) ? *(int *)((uint8_t *)(*g_p_zuma_app) + 0x5c) : 640;
+    int curX = (screenW - 489) / 2;
     float scale = 2.0f / 3.0f;
 
     for (int i = 0; i < ZCC_GLYPHS_COUNT; i++) {
@@ -380,16 +381,19 @@ EXPORT void __cdecl ZCC_PreDrawCreditLine(void *creditsScreen, void *g, void *fo
     if (strcmp(text, "GitHub") == 0) {
         g_credits_screen = creditsScreen;
 
+        int screenW = (g_p_zuma_app && *g_p_zuma_app) ? *(int *)((uint8_t *)(*g_p_zuma_app) + 0x5c) : 640;
+        int screenH = (g_p_zuma_app && *g_p_zuma_app) ? *(int *)((uint8_t *)(*g_p_zuma_app) + 0x60) : 480;
+
         int btnW = 120;
         int btnH = 48;
-        int btnX = (640 - btnW) / 2;
+        int btnX = (screenW - btnW) / 2;
         int btnY = lineY - 11;
 
         g_btn_rect.left = btnX;
         g_btn_rect.top = btnY;
         g_btn_rect.right = btnX + btnW;
         g_btn_rect.bottom = btnY + btnH;
-        g_btn_visible = (btnY + btnH > 0 && btnY < 480);
+        g_btn_visible = (btnY + btnH > 0 && btnY < screenH);
 
         int cel = 0; /* 0 = Normal, 1 = Hover, 2 = Pressed */
         if (g_btn_visible) {

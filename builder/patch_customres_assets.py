@@ -68,8 +68,14 @@ def generate_resized_images(w, h, game_dir, out_dir=None):
                             items.append((real_mask, os.path.join(img_dir, real_mask), cols, rows))
                             break
 
-    # Add mmsunglow and _mmsunglow from LoadingThread
-    for base in ['mmsunglow', '_mmsunglow']:
+    # Add standalone fullscreen backgrounds and frames (mmsunglow, happyending, nebula1, menubar)
+    extra_bases = [
+        'mmsunglow', '_mmsunglow',
+        'happyending', '_happyending',
+        'nebula1',
+        'menubar', '_menubar'
+    ]
+    for base in extra_bases:
         for ext in ['.jpg', '.gif', '.png']:
             cand = (base + ext).lower()
             if cand in all_files_map:
