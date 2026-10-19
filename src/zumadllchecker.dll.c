@@ -531,8 +531,6 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
                 SetTextColor(hdc, colSuccess);
                 if (g_modules[i].is_mandatory) {
                     TextOutA(hdc, 485, rowY, "[OK] Required", 13);
-                } else if (strcmp(g_modules[i].filename, "zumacustomres.dll") == 0) {
-                    TextOutA(hdc, 485, rowY, "[OK] Active", 11);
                 } else {
                     TextOutA(hdc, 485, rowY, "[OK] Present", 12);
                 }
