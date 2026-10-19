@@ -179,7 +179,8 @@ ZEC_API int __cdecl ZEC_NumColors(int tier, int sub, int stage, int isGauntlet, 
     if (isGauntlet) {                              /* same rule as the existing cave */
         if (tier < 0) tier = 0;
         if (tier < 3) return 4 + 2 * tier;         /* Rabbit 4 / Eagle 6 / Jaguar 8  */
-        return sub >= 10 ? 11 : 10;                /* Sun God 1-10 -> 10, 11+ -> 11  */
+        if (tier == 3) return sub >= 7 ? 11 : 10;  /* Sun God 1-7 -> 10, Sun God 8+ -> 11 (Cream) */
+        return 11;                                 /* Beyond Sun God -> 11 */
     }
     if (xmlColors > 0) return xmlColors > ZEC_NSLOTS ? ZEC_NSLOTS : xmlColors;
     if (stage < 0) stage = 0;

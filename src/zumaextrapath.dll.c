@@ -113,6 +113,7 @@ static int curv_load(const char *path, ZepCurv *out)
             }
             uint8_t t = 0, p = 0;
             if (ver <= 1 || tunnels) { if (!rd_(f, &t, 1) || !rd_(f, &p, 1)) goto done; }
+            if (p > 4) p = 4;
             out->pts[i].x = (float)x; out->pts[i].y = (float)y;
             out->pts[i].in_tunnel = t; out->pts[i].priority = p;
             ox = x; oy = y;

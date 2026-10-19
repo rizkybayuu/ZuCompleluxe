@@ -1128,6 +1128,7 @@ static void *g_fn_FT_Ctor = NULL;
 static void *g_fn_FT_Add = NULL;
 static void *g_fn_FT_Dtor = NULL;
 static void *g_fn_free = NULL;
+static void *g_fn_DestroyAll = NULL;
 static int g_cheat_resolved = 0;
 
 static void ztk_resolve_cheat_signatures(void)
@@ -1199,12 +1200,20 @@ static void ztk_resolve_cheat_signatures(void)
         }
     }
 
+    /* 5. CurveMgr_DestroyAll: 53 8b d9 8b 43 30 85 c0 57 75 04 33 ff eb 02 8b 38 3b 7b 30 */
+    static const unsigned char pat_destroy_all[] = {
+        0x53, 0x8b, 0xd9, 0x8b, 0x43, 0x30, 0x85, 0xc0,
+        0x57, 0x75, 0x04, 0x33, 0xff, 0xeb, 0x02, 0x8b, 0x38, 0x3b, 0x7b, 0x30
+    };
+    g_fn_DestroyAll = ztk_memmem(text_ptr, text_size, pat_destroy_all, sizeof(pat_destroy_all));
+
     ztk_log("Cheat Signatures Resolved (zero hardcoded addresses):");
     ztk_log("  IncScore   = 0x%p", g_fn_IncScore);
     ztk_log("  FT_Ctor    = 0x%p", g_fn_FT_Ctor);
     ztk_log("  FT_Add     = 0x%p", g_fn_FT_Add);
     ztk_log("  FT_Dtor    = 0x%p", g_fn_FT_Dtor);
     ztk_log("  CRT_Free   = 0x%p", g_fn_free);
+    ztk_log("  DestroyAll = 0x%p", g_fn_DestroyAll);
 }
 
 __declspec(dllexport) void __cdecl ZTK_UpdateDevCheat(void *board)
@@ -1316,6 +1325,21 @@ __declspec(dllexport) void __cdecl ZTK_UpdateDevCheat(void *board)
     *(int*)((char*)board + 0x144)  = 0x100;
     *(char*)((char*)board + 0x154) = 0;
     *(char*)((char*)board + 0x155) = 0;
+
+    /* 4. Khusus mode Survival ([board + 0x15B] != 0):
+     *    Di mode Survival vanilla, blok 0x00421B1F melompati panggilan CurveMgr::DestroyAll (0x00411310).
+     *    Panggil CurveMgr::DestroyAll secara eksplisit pada setiap curve aktif agar bola di papan
+     *    langsung meledak/hancur saat cheat ditekan, sama seperti di Adventure dan Practice! */
+    if (*(char*)((char*)board + 0x15B) != 0 && g_fn_DestroyAll) {
+        int num_curves = *(int*)((char*)board + 0x8C);
+        for (int i = 0; i < num_curves; i++) {
+            void *curve = *(void**)((char*)board + 0x5C + i * 4);
+            if (curve) {
+                typedef void (__thiscall *fn_DestroyAll_t)(void *c);
+                ((fn_DestroyAll_t)g_fn_DestroyAll)(curve);
+            }
+        }
+    }
 
     ztk_log("DevVIP Cheat triggered: added %d points (score: %d/%d), primed destroyall",
             diff, cur_score + (diff > 0 ? diff : 0), target_score);
