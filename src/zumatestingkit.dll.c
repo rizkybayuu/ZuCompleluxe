@@ -250,11 +250,23 @@ static void ztk_resolve_engine_core(void)
             ztk_log("Resolved FindImage dynamically: %p", g_pfn_FindImage);
         }
 
-        /* 6. UserDialog ButtonListener vtable via: C7 47 58 ?? ?? ?? ?? C7 06 */
-        if (!g_vtUserDialogListener && text_ptr[i] == 0xC7 && text_ptr[i+1] == 0x47 && text_ptr[i+2] == 0x58 &&
-            text_ptr[i+7] == 0xC7 && text_ptr[i+8] == 0x06) {
-            g_vtUserDialogListener = *(void**)(text_ptr + i + 3);
-            ztk_log("Resolved UserDialog::ButtonListener vtable dynamically: %p", g_vtUserDialogListener);
+        /* 6. UserDialog ButtonListener vtable:
+         * Anchor: UserDialog::UserDialog constructor initializes Dialog base with id=7:
+         * 6A 01 6A 07 50 51 8B CE (push 1; push 7; push eax; push ecx; mov ecx, esi)
+         * followed shortly by setting UserDialog::ButtonListener vtable at [esi + 0x58]:
+         * C7 46 58 ?? ?? ?? ?? C7 07 (mov dword ptr [esi + 0x58], vtable)
+         */
+        if (!g_vtUserDialogListener &&
+            text_ptr[i] == 0x6A && text_ptr[i+1] == 0x01 && text_ptr[i+2] == 0x6A && text_ptr[i+3] == 0x07 &&
+            text_ptr[i+4] == 0x50 && text_ptr[i+5] == 0x51 && text_ptr[i+6] == 0x8B && text_ptr[i+7] == 0xCE) {
+            for (size_t k = i; k < i + 200 && k <= text_size - 10; k++) {
+                if (text_ptr[k] == 0xC7 && text_ptr[k+1] == 0x46 && text_ptr[k+2] == 0x58 &&
+                    text_ptr[k+7] == 0xC7 && text_ptr[k+8] == 0x07) {
+                    g_vtUserDialogListener = *(void**)(text_ptr + k + 3);
+                    ztk_log("Resolved UserDialog::ButtonListener vtable dynamically: %p", g_vtUserDialogListener);
+                    break;
+                }
+            }
         }
     }
 }
@@ -264,6 +276,9 @@ static inline void ***ztk_get_app_ptr(void)
     if (!g_app_ptr) ztk_resolve_engine_core();
     return g_app_ptr;
 }
+
+static void *g_active_user_dialog = NULL;
+static void *g_active_user_listbox = NULL;
 
 static int ztk_validate_user_dialog_button(void *btn, int *out_is_dev)
 {
@@ -281,22 +296,30 @@ static int ztk_validate_user_dialog_button(void *btn, int *out_is_dev)
     if (!g_vtUserDialogListener) {
         ztk_resolve_engine_core();
     }
-    if (!g_vtUserDialogListener || *(void**)listener != g_vtUserDialogListener) return 0;
+    if (g_vtUserDialogListener && *(void**)listener != g_vtUserDialogListener) {
+        return 0;
+    }
 
     /* 4. Compute dialog = listener - 0x58 */
     char *dialog = (char*)listener - 0x58;
     if (!ztk_is_valid_ptr(dialog, 0x130)) return 0;
 
-    /* 5. Check dialog ID: must be 8 or 9 (POPCAP_DIALOG_USER / POPCAP_DIALOG_NEWUSER) */
+    /* 5. Check dialog ID: UserDialog ID is strictly 7 (or 8/9 if custom) */
     int dlg_id = *(int*)(dialog + 0x100);
-    if (dlg_id != 8 && dlg_id != 9) return 0;
+    if (dlg_id != 7 && dlg_id != 8 && dlg_id != 9) return 0;
 
     /* 6. Verify button is registered child of dialog (Rename at +0x120, Delete at +0x124) */
     void *registered_btn = (btn_id == 0) ? *(void**)(dialog + 0x120) : *(void**)(dialog + 0x124);
     if (registered_btn != btn) return 0;
 
-    /* 7. Check ListBox at dialog + 0x118 and retrieve selected item name */
+    /* 7. Check ListBox at dialog + 0x118 (or 0x11C) and retrieve selected item name */
     void *listbox = *(void**)(dialog + 0x118);
+    if (!ztk_is_valid_ptr(listbox, 0xB0) || *(int*)((char*)listbox + 0xA4) < -1) {
+        listbox = *(void**)(dialog + 0x11C);
+    }
+    if (!ztk_is_valid_ptr(listbox, 0xB0) && g_active_user_listbox) {
+        listbox = g_active_user_listbox;
+    }
     if (!ztk_is_valid_ptr(listbox, 0xB0)) return 0;
 
     int sel_idx = *(int*)((char*)listbox + 0xA4);
@@ -328,6 +351,16 @@ __declspec(dllexport) void __cdecl ZTK_OnUserDialogInit(void *listbox, void *use
 {
     if (!ZTK_IsActive()) return;
     if (!listbox) return;
+
+    g_active_user_dialog = user_dialog;
+    g_active_user_listbox = listbox;
+    if (user_dialog && !g_vtUserDialogListener) {
+        void *listener = (char*)user_dialog + 0x58;
+        if (ztk_is_valid_ptr(listener, sizeof(void*))) {
+            g_vtUserDialogListener = *(void**)listener;
+            ztk_log("Captured UserDialog::ButtonListener vtable directly from instance: %p", g_vtUserDialogListener);
+        }
+    }
 
     ztk_log("OnUserDialogInit: user_dialog=%p, listbox=%p", user_dialog, listbox);
 
@@ -539,9 +572,13 @@ static int g_Door5Selected = 0;
 static void *ztk_get_res_image(void *res_mgr, const char *str_name)
 {
     if (!res_mgr) {
-        void ***app_ptr = ztk_get_app_ptr();
-        if (app_ptr && *app_ptr) {
-            res_mgr = (*app_ptr)[0x5D8 / 4];
+        if (g_ResMgr) {
+            res_mgr = g_ResMgr;
+        } else {
+            void ***app_ptr = ztk_get_app_ptr();
+            if (app_ptr && *app_ptr) {
+                res_mgr = (*app_ptr)[0x5D8 / 4];
+            }
         }
     }
     if (!res_mgr || !str_name) return NULL;
@@ -563,6 +600,9 @@ __declspec(dllexport) void __cdecl ZTK_OnRegisterResources(void *res_mgr, void *
     ztk_log("OnRegisterResources: res_mgr=%p, dialog_button=%p", res_mgr, dialog_button_img);
 
     g_ImageDialogButtonLocked = ztk_get_res_image(res_mgr, "IMAGE_DIALOG_BUTTON_LOCKED");
+    if (!g_ImageDialogButtonLocked) {
+        g_ImageDialogButtonLocked = ztk_get_res_image(res_mgr, "DIALOG_BUTTON_LOCKED");
+    }
     if (g_ImageDialogButtonLocked) {
         ztk_log("Successfully resolved IMAGE_DIALOG_BUTTON_LOCKED at %p", g_ImageDialogButtonLocked);
     } else {
@@ -591,7 +631,13 @@ __declspec(dllexport) void __cdecl ZTK_PreButtonDraw(void *btn, void *g, fn_Orig
     if (is_target && is_dev) {
         /* Temporarily swap button image to locked image during draw */
         if (!g_ImageDialogButtonLocked) {
-            g_ImageDialogButtonLocked = ztk_get_res_image(NULL, "IMAGE_DIALOG_BUTTON_LOCKED");
+            g_ImageDialogButtonLocked = ztk_get_res_image(g_ResMgr, "IMAGE_DIALOG_BUTTON_LOCKED");
+            if (!g_ImageDialogButtonLocked) {
+                g_ImageDialogButtonLocked = ztk_get_res_image(g_ResMgr, "DIALOG_BUTTON_LOCKED");
+            }
+            if (g_ImageDialogButtonLocked) {
+                ztk_log("PreButtonDraw: resolved g_ImageDialogButtonLocked on-demand: %p", g_ImageDialogButtonLocked);
+            }
         }
         if (g_ImageDialogButtonLocked) {
             *btn_img_ptr = g_ImageDialogButtonLocked;
