@@ -7,6 +7,8 @@ REM 0. Check non-interactive / CI flag & parameters
 REM =======================================================================
 set "NON_INTERACTIVE=0"
 set "CLI_ZUMA_DIR="
+set "CLI_CUSTOM_W="
+set "CLI_CUSTOM_H="
 
 :ParseArgs
 if "%~1"=="" goto DoneParseArgs
@@ -27,6 +29,39 @@ if /i "%~1"=="/y" (
 )
 if /i "%~1"=="--non-interactive" (
     set "NON_INTERACTIVE=1"
+    shift
+    goto ParseArgs
+)
+if /i "%~1"=="-w" (
+    set "CLI_CUSTOM_W=%~2"
+    shift
+    shift
+    goto ParseArgs
+)
+if /i "%~1"=="--width" (
+    set "CLI_CUSTOM_W=%~2"
+    shift
+    shift
+    goto ParseArgs
+)
+if /i "%~1"=="-h" (
+    set "CLI_CUSTOM_H=%~2"
+    shift
+    shift
+    goto ParseArgs
+)
+if /i "%~1"=="--height" (
+    set "CLI_CUSTOM_H=%~2"
+    shift
+    shift
+    goto ParseArgs
+)
+if /i "%~1"=="--res" (
+    for /f "tokens=1,2 delims=xX" %%a in ("%~2") do (
+        set "CLI_CUSTOM_W=%%a"
+        set "CLI_CUSTOM_H=%%b"
+    )
+    shift
     shift
     goto ParseArgs
 )
@@ -188,6 +223,50 @@ if "!TARGET_EXE_NAME!"=="" (
 
 taskkill /f /im "!TARGET_EXE_NAME!" >nul 2>&1
 echo [OK] Target Executable : "!TARGET_EXE_NAME!"
+echo.
+
+REM =======================================================================
+REM [PRIORITY 2.5] Target Game Resolution Selection
+REM Default: 640x480 (Vanilla baseline - Custom resolution omitted)
+REM =======================================================================
+set "CUSTOM_W=640"
+set "CUSTOM_H=480"
+if defined CLI_CUSTOM_W set "CUSTOM_W=!CLI_CUSTOM_W!"
+if defined CLI_CUSTOM_H set "CUSTOM_H=!CLI_CUSTOM_H!"
+
+if "!NON_INTERACTIVE!"=="0" if not defined CLI_CUSTOM_W if not defined CLI_CUSTOM_H (
+    echo -------------------------------------------------------
+    echo  [RESOLUTION] Target Game Resolution
+    echo -------------------------------------------------------
+    echo  1. Vanilla Default ^(640x480^) [Default]
+    echo  2. SVGA High-Res   ^(800x600^)
+    echo  3. Custom Resolution
+    echo.
+    set "RES_CHOICE="
+    set /p "RES_CHOICE=Select resolution option [1-3, default=1]: "
+    if "!RES_CHOICE!"=="2" (
+        set "CUSTOM_W=800"
+        set "CUSTOM_H=600"
+    ) else if "!RES_CHOICE!"=="3" (
+        set /p "CUSTOM_W=Enter width  [default=800]: "
+        if "!CUSTOM_W!"=="" set "CUSTOM_W=800"
+        set /p "CUSTOM_H=Enter height [default=600]: "
+        if "!CUSTOM_H!"=="" set "CUSTOM_H=600"
+    ) else (
+        set "CUSTOM_W=640"
+        set "CUSTOM_H=480"
+    )
+)
+
+set "CUSTOM_RES=0"
+if not "!CUSTOM_W!"=="640" set "CUSTOM_RES=1"
+if not "!CUSTOM_H!"=="480" set "CUSTOM_RES=1"
+
+if "!CUSTOM_RES!"=="1" (
+    echo [RESOLUTION] Target: !CUSTOM_W!x!CUSTOM_H! ^(Custom resolution engine enabled^)
+) else (
+    echo [RESOLUTION] Target: 640x480 ^(Vanilla default - Custom resolution omitted^)
+)
 echo.
 
 REM =======================================================================
@@ -421,6 +500,24 @@ if errorlevel 1 (
 )
 echo.
 
+if "!CUSTOM_RES!"=="1" (
+    echo -------------------------------------------------------
+    echo  [FILE 8/8] Building zumacustomres.dll - Arbitrary Resolution sidecar ...
+    echo -------------------------------------------------------
+    set "OUT=zumacustomres.dll"
+    set "SRC=src\zumacustomres.dll.c"
+    set "EXPORT=ZCR_IsActive"
+    set "XFLAGS=-DTARGET_W=!CUSTOM_W! -DTARGET_H=!CUSTOM_H!"
+    set "LIBS=-luser32"
+    call builder\bootstrap.bat compile_dll
+    if errorlevel 1 (
+        echo [ERROR] zumacustomres.dll build failed.
+        if "!NON_INTERACTIVE!"=="0" pause
+        exit /b 1
+    )
+    echo.
+)
+
 REM =======================================================================
 REM [PRIORITY 5] Synthesizing and Patching Executable
 REM =======================================================================
@@ -503,6 +600,17 @@ if errorlevel 1 (
 )
 echo [OK] Developer Testing Kit support applied.
 
+if "!CUSTOM_RES!"=="1" (
+    REM 9. Arbitrary Resolution via .zres and zumacustomres.dll
+    echo [PATCHING] Applying Arbitrary Resolution support ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumacustomres.dll...
+    "!PYTHON_BIN!" "builder\patch_customres.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" -W !CUSTOM_W! -H !CUSTOM_H! >"!PATCH_LOG!" 2>&1
+    if errorlevel 1 (
+        set "FAILED_PATCH_STEP=builder\patch_customres.py"
+        goto PatchFailed
+    )
+    echo [OK] Arbitrary Resolution support applied.
+)
+
 REM Deploy patched executable to target folder
 copy /y "!BUILD_TMP!\Zuma.exe" "!TARGET_ZUMA_DIR!\!TARGET_EXE_NAME!" >nul
 if errorlevel 1 (
@@ -551,6 +659,28 @@ if exist "builder\patch_assets.py" (
     set "ALL_OK=0"
 )
 echo.
+
+if "!CUSTOM_RES!"=="1" (
+    echo -------------------------------------------------------
+    echo  Generating Scaled Assets for !CUSTOM_W!x!CUSTOM_H! into imagescustomres ...
+    echo -------------------------------------------------------
+    if exist "builder\patch_customres_assets.py" (
+        "!PYTHON_BIN!" "builder\patch_customres_assets.py" "!TARGET_ZUMA_DIR!" -W !CUSTOM_W! -H !CUSTOM_H! >"!BUILD_TMP!\patch_customres_assets.log" 2>&1
+        if errorlevel 1 (
+            echo [ERROR] Custom resolution asset generation failed! Detailed log from !BUILD_TMP!\patch_customres_assets.log:
+            echo -------------------------------------------------------
+            type "!BUILD_TMP!\patch_customres_assets.log"
+            echo -------------------------------------------------------
+            set "ALL_OK=0"
+        ) else (
+            echo [OK] Scaled visual assets generated into "!TARGET_ZUMA_DIR!\imagescustomres".
+        )
+    ) else (
+        echo [ERROR] builder\patch_customres_assets.py not found!
+        set "ALL_OK=0"
+    )
+    echo.
+)
 
 REM =======================================================================
 REM [PRIORITY 7] Verification Summary & Integrity Check

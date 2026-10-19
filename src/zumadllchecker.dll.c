@@ -29,7 +29,8 @@ static ModuleDep g_modules[] = {
     { "zumatestingkit.dll", "zumatestingkit.dll", "Dev Testing Kit & Secret Temple 5",   false, false, false },
     { "zumawebp.dll",       "zumawebp.dll",       "Animated WebP Asset Loader",          false, false, true  },
     { "zumaextrapath.dll",  "zumaextrapath.dll",  "Multi-Path Curve Engine (4-10)",      false, false, true  },
-    { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false, true  }
+    { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false, true  },
+    { "zumacustomres.dll",  "zumacustomres.dll",  "Arbitrary Resolution Engine",         false, false, true  }
 };
 
 #define MODULE_COUNT ((int)(sizeof(g_modules) / sizeof(g_modules[0])))
@@ -201,6 +202,23 @@ static void LoadZumaMetadata(void) {
     }
 }
 
+/* Detect whether section .zres is injected into the host executable (custom resolution active) */
+static bool HasZresSection(void) {
+    HMODULE hExe = GetModuleHandleA(NULL);
+    if (!hExe) return false;
+    PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)hExe;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+    PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)((BYTE*)hExe + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
+    PIMAGE_SECTION_HEADER sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++) {
+        if (strncmp((char*)sec[i].Name, ".zres", 5) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Check existence of all sidecar DLLs in modules/ */
 static void CheckModules(void) {
     for (int i = 0; i < MODULE_COUNT; i++) {
@@ -313,11 +331,11 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
         g_hBtnQuit = CreateWindowExA(0, "BUTTON", "Quit",
                                      WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
-                                     484, 325, 68, 24, hwnd, (HMENU)IDC_BTN_QUIT, GetModuleHandle(NULL), NULL);
+                                     484, 345, 68, 24, hwnd, (HMENU)IDC_BTN_QUIT, GetModuleHandle(NULL), NULL);
 
         g_hBtnRun = CreateWindowExA(0, "BUTTON", "Run",
                                     WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
-                                    562, 325, 68, 24, hwnd, (HMENU)IDC_BTN_RUN, GetModuleHandle(NULL), NULL);
+                                    562, 345, 68, 24, hwnd, (HMENU)IDC_BTN_RUN, GetModuleHandle(NULL), NULL);
         return 0;
     }
 
@@ -460,7 +478,7 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         TextOutA(hdc, 432, 88, g_meta.fileName, (int)strlen(g_meta.fileName));
 
         /* --- 2. Sidecar Module Dependencies GroupBox --- */
-        RECT rcGroup2 = { 16, 120, 630, 314 };
+        RECT rcGroup2 = { 16, 120, 630, 334 };
 #ifdef ZUCOMPLELUXE_LITE
         DrawClassicGroupBox(hdc, &rcGroup2, " Sidecar Module Dependencies (modules\\) [Lite Edition] ", colBorder, colBg, colTextPri, hFontSemibold);
 #else
@@ -505,10 +523,16 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
                 TextOutA(hdc, 485, rowY, "[DISABLED]", 10);
             } else
 #endif
-            if (g_modules[i].exists) {
+            if (strcmp(g_modules[i].filename, "zumacustomres.dll") == 0 && !HasZresSection()) {
+                COLORREF colDisabled = g_isDarkMode ? RGB(140, 149, 159) : RGB(110, 119, 129);
+                SetTextColor(hdc, colDisabled);
+                TextOutA(hdc, 485, rowY, "[DEFAULT] (640x480)", 19);
+            } else if (g_modules[i].exists) {
                 SetTextColor(hdc, colSuccess);
                 if (g_modules[i].is_mandatory) {
                     TextOutA(hdc, 485, rowY, "[OK] Required", 13);
+                } else if (strcmp(g_modules[i].filename, "zumacustomres.dll") == 0) {
+                    TextOutA(hdc, 485, rowY, "[OK] Active", 11);
                 } else {
                     TextOutA(hdc, 485, rowY, "[OK] Present", 12);
                 }
@@ -524,10 +548,10 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         SelectObject(hdc, hFontNote);
         SetTextColor(hdc, colTextSec);
 #ifdef ZUCOMPLELUXE_LITE
-        TextOutA(hdc, 20, 320, "Lite Edition: Core mods only. WebP, Multi-Path & 11-Colors disabled.", 68);
-        TextOutA(hdc, 20, 336, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
+        TextOutA(hdc, 20, 340, "Lite Edition: Core mods only. WebP, Multi-Path & 11-Colors disabled.", 68);
+        TextOutA(hdc, 20, 356, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
 #else
-        TextOutA(hdc, 20, 329, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
+        TextOutA(hdc, 20, 349, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
 #endif
 
         DeleteObject(hFontSemibold);
@@ -696,7 +720,7 @@ __declspec(dllexport) int __cdecl ZDC_RunChecker(void) {
     wc.hbrBackground = NULL;
     RegisterClassExA(&wc);
 
-    RECT rc = { 0, 0, 646, 360 };
+    RECT rc = { 0, 0, 646, 380 };
     DWORD dwStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     DWORD dwExStyle = WS_EX_DLGMODALFRAME;
     AdjustWindowRectEx(&rc, dwStyle, FALSE, dwExStyle);
