@@ -1532,11 +1532,11 @@ __declspec(dllexport) int __cdecl ZTK_DrawHelpScreen(void *helpScreen, void *gra
     fn_DrawImage drawImage       = (fn_DrawImage)g_fn_DrawImage;
     fn_DrawImageCel drawImageCel = (fn_DrawImageCel)g_fn_DrawImageCel;
 
-    /* 3. Render latar batu utuh (11, 51) dan bingkai emas ber-mask (0, 0) */
+    /* 3. Render latar batu utuh (11, 51) dan bingkai emas ber-mask (0, 0) terskala */
     if (imgHelpBackDev) {
-        drawImage(graphics, imgHelpBackDev, 11, 51);
+        drawImage(graphics, imgHelpBackDev, ztk_sx(11), ztk_sy(51));
     }
-    drawImage(graphics, imgHelpFrontDev, 0, 0);
+    drawImage(graphics, imgHelpFrontDev, ztk_sx(0), ztk_sy(0));
 
     /* 4. Font PopCap Native:
      *    fontTitle: FONT_BROWNTITLE (NativeAlienExtended16) dengan Sandy Aztec Glow
@@ -1560,46 +1560,47 @@ __declspec(dllexport) int __cdecl ZTK_DrawHelpScreen(void *helpScreen, void *gra
      * Efek: Sandy Grain Glow (tekstur granular pasir Aztec)
      * ========================================================================= */
     if (fontTitle) {
-        ztk_draw_text_sandy_glow(graphics, fontTitle, "DEVELOPER MODE", 320, 28);
+        ztk_draw_text_sandy_glow(graphics, fontTitle, "DEVELOPER MODE", ztk_sx(320), ztk_sy(28));
     }
     if (fontBody) {
         ztk_draw_text_centered(graphics, fontBody,
-            "Special Testing Profile  -  Unrestricted Game Access", 320, 78, &colGold);
+            "Special Testing Profile  -  Unrestricted Game Access", ztk_sx(320), ztk_sy(78), &colGold);
     }
 
     /* =========================================================================
      * SECTION 1 (KIRI): ADVENTURE MODE (X: 45 .. 315)
      * ========================================================================= */
     if (fontHeading) {
-        ztk_draw_text_centered(graphics, fontHeading, "ADVENTURE MODE", 162, 108, &colYellow);
+        ztk_draw_text_centered(graphics, fontHeading, "ADVENTURE MODE", ztk_sx(162), ztk_sy(108), &colYellow);
     }
 
-    /* Gambar preview Temple 5 dengan pintu hijau bersinar (190x75) */
+    /* Gambar preview Temple 5 dengan pintu hijau bersinar (190x75, tetap unscaled dari images/) */
     if (imgTutTemple5) {
-        drawImage(graphics, imgTutTemple5, 69, 114);
+        int temple_x = ztk_sx(162) - 190 / 2;
+        drawImage(graphics, imgTutTemple5, temple_x, ztk_sy(114));
     }
 
     if (fontBody) {
-        ztk_draw_text_left(graphics, fontBody, "* All 13 Stages Unlocked From Start", 30, 206, &colWhite);
-        ztk_draw_text_left(graphics, fontBody, "* Direct Temple 5 Access to Secret", 30, 224, &colWhite);
-        ztk_draw_text_left(graphics, fontBody, "  Stage 13 (\"The Void\")", 30, 242, &colCyan);
+        ztk_draw_text_left(graphics, fontBody, "* All 13 Stages Unlocked From Start", ztk_sx(30), ztk_sy(206), &colWhite);
+        ztk_draw_text_left(graphics, fontBody, "* Direct Temple 5 Access to Secret", ztk_sx(30), ztk_sy(224), &colWhite);
+        ztk_draw_text_left(graphics, fontBody, "  Stage 13 (\"The Void\")", ztk_sx(30), ztk_sy(242), &colCyan);
     }
 
     /* =========================================================================
      * SECTION 2 (KANAN): GAUNTLET MODE (X: 325 .. 595)
      * ========================================================================= */
     if (fontHeading) {
-        ztk_draw_text_centered(graphics, fontHeading, "GAUNTLET MODE", 450, 108, &colYellow);
+        ztk_draw_text_centered(graphics, fontHeading, "GAUNTLET MODE", ztk_sx(450), ztk_sy(108), &colYellow);
     }
 
     if (fontBody) {
         /* Jarak judul ke kalimat pertama lebih jauh (Y = 132, gap 36px) */
-        ztk_draw_text_left(graphics, fontBody, "* All Levels Unlocked in Gauntlet", 327, 132, &colWhite);
+        ztk_draw_text_left(graphics, fontBody, "* All Levels Unlocked in Gauntlet", ztk_sx(327), ztk_sy(132), &colWhite);
 
         /* Tiga baris berikutnya dibuat lebih berdekatan per barisnya (gap 19px) */
-        ztk_draw_text_left(graphics, fontBody, "* Practice & Survival Modes Active", 327, 153, &colWhite);
-        ztk_draw_text_left(graphics, fontBody, "* Full Sun God Rank Access Unlocked", 327, 172, &colGold);
-        ztk_draw_text_left(graphics, fontBody, "* Jump to Any Difficulty Tier or Map", 327, 191, &colAmber);
+        ztk_draw_text_left(graphics, fontBody, "* Practice & Survival Modes Active", ztk_sx(327), ztk_sy(153), &colWhite);
+        ztk_draw_text_left(graphics, fontBody, "* Full Sun God Rank Access Unlocked", ztk_sx(327), ztk_sy(172), &colGold);
+        ztk_draw_text_left(graphics, fontBody, "* Jump to Any Difficulty Tier or Map", ztk_sx(327), ztk_sy(191), &colAmber);
     }
 
     /* =========================================================================
@@ -1607,21 +1608,21 @@ __declspec(dllexport) int __cdecl ZTK_DrawHelpScreen(void *helpScreen, void *gra
      * ========================================================================= */
     if (fontHeading) {
         ztk_draw_text_centered(graphics, fontHeading,
-            "MIDDLE MOUSE BUTTON", 190, 282, &colCyan);
+            "MIDDLE MOUSE BUTTON", ztk_sx(190), ztk_sy(282), &colCyan);
     }
 
     if (fontBody) {
-        /* Penjelasan instruksi di sebelah kiri (X = 55 .. 360) */
+        /* Penjelasan instruksi di sebelah kiri */
         ztk_draw_text_left(graphics, fontBody,
-            "Just play normally, or click Middle Mouse", 30, 304, &colWhite);
+            "Just play normally, or click Middle Mouse", ztk_sx(30), ztk_sy(304), &colWhite);
         ztk_draw_text_left(graphics, fontBody,
-            "Button at any time to end it all and advance!", 30, 322, &colWhite);
+            "Button at any time to end it all and advance!", ztk_sx(30), ztk_sy(322), &colWhite);
         ztk_draw_text_left(graphics, fontBody,
-            "* Instantly awards full target score", 30, 344, &colGold);
+            "* Instantly awards full target score", ztk_sx(30), ztk_sy(344), &colGold);
         ztk_draw_text_left(graphics, fontBody,
-            "* Triggers Zuma DestroyAll & clears all balls", 30, 362, &colGold);
+            "* Triggers Zuma DestroyAll & clears all balls", ztk_sx(30), ztk_sy(362), &colGold);
         ztk_draw_text_left(graphics, fontBody,
-            "* Automatically completes the current stage", 30, 380, &colAmber);
+            "* Automatically completes the current stage", ztk_sx(30), ztk_sy(380), &colAmber);
     }
 
     /* =========================================================================
@@ -1631,9 +1632,17 @@ __declspec(dllexport) int __cdecl ZTK_DrawHelpScreen(void *helpScreen, void *gra
     int cycle = update_cnt % 180;
     int is_clicking = (cycle >= 100 && cycle <= 145);
 
-    /* 5 Bola Zuma berjejer rapat 32px */
-    int ball_x[5] = { 430, 462, 494, 526, 558 };
-    int ball_y = 295;
+    /* 5 Bola Zuma berjejer rapat 32px (bola gameplay unscaled) terpusat di kuadran kanan */
+    int ball_center_x = ztk_sx(495);
+    int base_ball_x = ball_center_x - (5 * 32) / 2;
+    int ball_x[5] = {
+        base_ball_x,
+        base_ball_x + 32,
+        base_ball_x + 64,
+        base_ball_x + 96,
+        base_ball_x + 128
+    };
+    int ball_y = ztk_sy(295);
 
     /* Putaran bola ke arah kanan dengan tempo lambat */
     int ball_cel = (50 - ((update_cnt / 3) % 50)) % 50;
@@ -1690,22 +1699,21 @@ __declspec(dllexport) int __cdecl ZTK_DrawHelpScreen(void *helpScreen, void *gra
     } else {
         /* FASE 3: Bola telah hancur sepenuhnya (Clear!) */
         if (fontBody) {
-            ztk_draw_text_centered(graphics, fontBody, "STAGE CLEARED!", 495, ball_y + 8, &colGold);
+            ztk_draw_text_centered(graphics, fontBody, "STAGE CLEARED!", ball_center_x, ball_y + 8, &colGold);
         }
     }
 
-    /* Ikon Animasi Mouse terpusat di bawah 5 bola (Center X = 495) */
+    /* Ikon Animasi Mouse terpusat di bawah 5 bola (Sprite tut_mouse_m unscaled 40x29) */
     if (imgTutMouseM) {
         int cel = is_clicking ? 1 : 0;
-        int mouse_x = 540;
-        int mouse_y = 350;
+        int mouse_y = ztk_sy(350);
+        int mouse_x = ball_center_x + 45;
 
         /* Label status animasi di atas mouse: Arial CLICK! saat tombol tengah ditekan */
         if (is_clicking && fontPlain) {
-            ztk_draw_text_centered(graphics, fontPlain, "CLICK!", mouse_x - 48, mouse_y + 12, &colWhite);
+            ztk_draw_text_centered(graphics, fontPlain, "CLICK!", ball_center_x - 3, mouse_y + 12, &colWhite);
         }
 
-        /* Sprite tut_mouse_m (40x29) */
         drawImageCel(graphics, imgTutMouseM, mouse_x, mouse_y, cel);
     }
 

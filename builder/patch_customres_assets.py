@@ -39,9 +39,9 @@ def generate_resized_images(w, h, game_dir, out_dir=None):
 
                 for name in [path, alpha]:
                     if not name: continue
-                    # Gameplay assets and tutorial ball/title images must never be resized:
+                    # Gameplay assets, cursors, and tutorial detail assets must never be resized:
                     lower_name = name.lower()
-                    if 'ball' in lower_name or 'tut_title' in lower_name or lower_name in (
+                    if 'ball' in lower_name or 'tut_title' in lower_name or 'cursor' in lower_name or 'tut_mouse' in lower_name or 'advtemple5_tut' in lower_name or lower_name in (
                         '_ballalpha', 'ballalpha', '_ballshadow', 'smallfrogonpad', 'hatchback',
                         'tongue', 'eyeblink', 'hole', 'pitcover', 'coin', 'gauge', 'gaugegreen', 'toadlives'
                     ):
