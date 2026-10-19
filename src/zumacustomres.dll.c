@@ -546,6 +546,17 @@ static void THISCALL hk_adventure_resize(void *this, int x, int y, int w, int h)
     if (btn_play)     (*(fWidgetResize *)(*(void ***)btn_play + 0x34/4))(btn_play, x + SX_VAL(542), y + SY_VAL(441), *(int*)((char*)btn_play+16), *(int*)((char*)btn_play+20));
 }
 
+static fWidgetResize g_orig_HelpResize = NULL;
+
+static void THISCALL hk_help_resize(void *this, int x, int y, int w, int h) {
+    (void)x; (void)y; (void)w; (void)h;
+    int xo = 0, yo = 0;
+    Offsets(TARGET_W, TARGET_H, &xo, &yo, NULL, NULL);
+    if (g_orig_HelpResize) {
+        g_orig_HelpResize(this, xo, yo, 640, 480);
+    }
+}
+
 static void *FindPattern(const char *pattern) {
     char *base = (char *)GetModuleHandleA(NULL);
     IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
@@ -1055,6 +1066,39 @@ static void ApplyUIPatches(void) {
     if (pMMOverlayClip) {
         VerifyAndPatchDword((char*)pMMOverlayClip + 1, 480, TARGET_H, "MainMenuOverlayClipH");
         VerifyAndPatchDword((char*)pMMOverlayClip + 6, 640, TARGET_W, "MainMenuOverlayClipW");
+    }
+
+    /* 9m. Dialog Box Centering (Options, Credits, Profile, AreYouSure, StageComplete, etc.) */
+    int yo_dialog = (TARGET_H - 480) / 2;
+    void *pDialogX = FindPattern("B8 80 02 00 00 2B C3 99 53 2B C2 D1 F8");
+    if (pDialogX) {
+        VerifyAndPatchDword((char*)pDialogX + 1, 640, TARGET_W, "DialogCenterX");
+    }
+
+    void *pDialogYBase = FindPattern("BF 5A 00 00 00 2B FA 85 C0");
+    if (pDialogYBase) {
+        VerifyAndPatchDword((char*)pDialogYBase + 1, 90, 90 + yo_dialog, "DialogCenterYBase");
+    }
+
+    void *pDialogYBound = FindPattern("81 F9 D6 01 00 00 7E 05 BF 0A 00 00 00");
+    if (pDialogYBound) {
+        VerifyAndPatchDword((char*)pDialogYBound + 2, 470, TARGET_H - 10, "DialogCenterYBound");
+        VerifyAndPatchDword((char*)pDialogYBound + 9, 10,  10 + yo_dialog, "DialogCenterYOverflow");
+    }
+
+    /* 9n. HelpScreen (Instruction Screen & Dev Mode Instructions) Centering */
+    void *pHelpResizeBody = FindPattern("8B 4E 60 68 DC 00 00 00 03 D8 03 FA 83 C0 0A 68 31 01 00 00 83 C2 19 89 45 14 8B 01 52 8B 55 14");
+    if (pHelpResizeBody) {
+        void *fnHelpResize = (char *)pHelpResizeBody - 0x2B;
+        void *slot = FindVTableSlot(fnHelpResize);
+        if (slot) {
+            g_orig_HelpResize = (fWidgetResize)fnHelpResize;
+            DWORD old_prot;
+            VirtualProtect(slot, 4, PAGE_EXECUTE_READWRITE, &old_prot);
+            *(DWORD *)slot = (DWORD)hk_help_resize;
+            VirtualProtect(slot, 4, old_prot, &old_prot);
+            LogF("[ZRES] Hooked HelpScreen VTable Resize @ %p -> %p (orig=%p)", slot, hk_help_resize, g_orig_HelpResize);
+        }
     }
 
     LogF("[ZRES] Applied all UI layout patches dynamically for %dx%d (scale=%.2f)", TARGET_W, TARGET_H, scale);

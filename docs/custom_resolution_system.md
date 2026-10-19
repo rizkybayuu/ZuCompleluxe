@@ -346,6 +346,16 @@ sequenceDiagram
   $$X_{\text{screen}} = 213 + (160 \times 1.25) = 213 + 200 = \mathbf{413.0\text{ px}}$$
   Matching the doorway frame center with **0.0 pixel error**.
 
+##### 5. Modal Dialog Boxes & Instruction Screens Centering
+* **Modal Dialogs (`ZumaApp::SetupDialog` @ `0x0042AB90`)**:
+  * All modal dialogs (Options, Sound/Music, User Profile, Confirm Quit, Stage Complete, Credits) pass through `SetupDialog`.
+  * *Vanilla*: Hardcodes $640$ (`mov eax, 0x280`) for horizontal centering $X = (640 - \text{width})/2$, baseline $Y = 90$ (`mov edi, 0x5a`), upper bound $470$ (`cmp ecx, 0x1d6`), and overflow $Y = 10$.
+  * *Patched*: Replaced dynamically via AOB with $X = (\text{TARGET\_W} - \text{width})/2$, baseline $Y = 90 + Y_{\text{offset}}$, upper bound $\text{TARGET\_H} - 10$, and overflow $Y = 10 + Y_{\text{offset}}$, where $Y_{\text{offset}} = (\text{TARGET\_H} - 480)/2$.
+* **Instruction Screen (`HelpScreen` & Developer Mode Instructions @ `0x00434520`)**:
+  * *Symptom*: When opening "How to Play" or Developer Mode Instructions in $800 \times 600$, the stone frame remained stuck at $(0, 0)$ top-left, while the "DONE" button was displaced far to the bottom-right corner at $(640, 560)$.
+  * *Root Cause*: `ZumaApp::ShowHelpScreen` (`0x0043C4D0`) called `mHelpScreen->Resize(0, 0, mWidth, mHeight)`. Passing $(0, 0, 800, 600)$ causes `HelpScreen::Resize` to position `mDoneBtn` at $(0 + 800 - 160, 0 + 600 - 30 + 5) = (640, 575)$, outside the $640 \times 480$ stone artwork.
+  * *Fix*: Intercepted `HelpScreen::Resize` via VTable slot substitution (`FindVTableSlot(fnHelpResize)` in `.rdata` @ `0x00501480`). The hook `hk_help_resize` supplies $(X_{\text{offset}}, Y_{\text{offset}}, 640, 480)$ to the original routine. The stone frame, buttons, checkbox, and all custom Developer Mode instructions rendered by `ZTK_DrawHelpScreen` are perfectly centered together with 0px discrepancy.
+
 ---
 
 ## 6. Dynamic AOB Pattern Catalog
@@ -388,6 +398,10 @@ Below is the verified catalog of AOB signatures utilized by the dynamic patcher 
 | `GauntLevelBanner` | `68 B8 01 00 00 57 FF 50 1C B9 58 02 00 00 2B C8` | `+1`, `+10` (DWORD) | Positions Gauntlet mode level banner ($600 \to W - 40, 440 \to H - 40$) |
 | `StageCompleteSparkles` | `B9 58 02 00 00 F7 F9 51 83 EA 78 89 55 EC` | `+1`, `+27` (DWORD) | Expands stage complete sparkle spread ($600 \to H + 120, 640 \to W$) |
 | `MMOverlayClip` | `68 E0 01 00 00 68 80 02 00 00 53 53 8B CF E8` | `+1`, `+6` (DWORD) | Expands MainMenuOverlay second clip rect ($640 \times 480 \to W \times H$) |
+| `DialogCenterX` | `B8 80 02 00 00 2B C3 99 53 2B C2 D1 F8` | `+1` (DWORD) | Centers all modal dialogs horizontally ($640 \to \text{TARGET\_W}$) |
+| `DialogCenterYBase` | `BF 5A 00 00 00 2B FA 85 C0` | `+1` (DWORD) | Offsets modal dialog baseline Y ($90 \to 90 + Y_{\text{offset}}$) |
+| `DialogCenterYBound` | `81 F9 D6 01 00 00 7E 05 BF 0A 00 00 00` | `+2`, `+9` (DWORD) | Adjusts dialog overflow Y bound ($470 \to H - 10, 10 \to 10 + Y_{\text{offset}}$) |
+| `HelpScreenResize` | `8B 4E 60 68 DC 00 00 00 03 D8 03 FA 83 C0 0A 68 31 01 00 00 83 C2 19 89 45 14 8B 01 52 8B 55 14` | VTable slot @ `0x00501480` | Centers HelpScreen stone frame, controls, and DevTester instructions |
 
 ---
 
