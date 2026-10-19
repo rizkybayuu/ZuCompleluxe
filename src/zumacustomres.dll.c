@@ -70,7 +70,7 @@ static void LogF(const char *fmt, ...)
     if (log_name) {
         FILE *f = fopen(log_name, "a");
         if (f) {
-            fprintf(f, "[%8lu][Resolution] %s\n", (unsigned long)GetTickCount(), buf);
+            fprintf(f, "[%8lu][CustomRes] %s\n", (unsigned long)GetTickCount(), buf);
             fflush(f);
             fclose(f);
         }
