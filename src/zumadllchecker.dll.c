@@ -406,6 +406,9 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         DeleteObject(hBrBg);
 
         /* Comfortable standard font size (Segoe UI 15px = ~11pt) */
+        HFONT hFontBold = CreateFontA(15, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
         HFONT hFontSemibold = CreateFontA(15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                           CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
@@ -515,28 +518,42 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
             TextOutA(hdc, 195, rowY, g_modules[i].desc, (int)strlen(g_modules[i].desc));
 
             /* Column 3: Status */
-            SelectObject(hdc, hFontSemibold);
-#ifdef ZUCOMPLELUXE_LITE
-            if (g_modules[i].is_lite_excluded) {
-                COLORREF colDisabled = g_isDarkMode ? RGB(140, 149, 159) : RGB(110, 119, 129);
-                SetTextColor(hdc, colDisabled);
-                TextOutA(hdc, 485, rowY, "[DISABLED]", 10);
-            } else
-#endif
-            if (strcmp(g_modules[i].filename, "zumacustomres.dll") == 0 && !HasZresSection()) {
-                COLORREF colDisabled = g_isDarkMode ? RGB(140, 149, 159) : RGB(110, 119, 129);
-                SetTextColor(hdc, colDisabled);
-                TextOutA(hdc, 485, rowY, "[DEFAULT] (640x480)", 19);
-            } else if (g_modules[i].exists) {
-                SetTextColor(hdc, colSuccess);
-                if (g_modules[i].is_mandatory) {
-                    TextOutA(hdc, 485, rowY, "[OK] Required", 13);
-                } else {
-                    TextOutA(hdc, 485, rowY, "[OK] Present", 12);
-                }
+            if (g_modules[i].is_mandatory) {
+                SelectObject(hdc, hFontBold);
+                const char *reqText = "[OK] Required";
+                SIZE sz;
+                GetTextExtentPoint32A(hdc, reqText, (int)strlen(reqText), &sz);
+
+                RECT rcBadge = { 481, rowY - 2, 481 + sz.cx + 8, rowY + sz.cy + 1 };
+                HBRUSH hBr = CreateSolidBrush(g_isDarkMode ? RGB(12, 45, 72) : RGB(224, 242, 254));
+                HPEN hPen = CreatePen(PS_SOLID, 1, g_isDarkMode ? RGB(56, 189, 248) : RGB(2, 132, 199));
+                HBRUSH oldBr = (HBRUSH)SelectObject(hdc, hBr);
+                HPEN oldPen = (HPEN)SelectObject(hdc, hPen);
+                RoundRect(hdc, rcBadge.left, rcBadge.top, rcBadge.right, rcBadge.bottom, 4, 4);
+                SelectObject(hdc, oldBr);
+                SelectObject(hdc, oldPen);
+                DeleteObject(hBr);
+                DeleteObject(hPen);
+
+                SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, g_isDarkMode ? RGB(56, 189, 248) : RGB(2, 132, 199));
+                TextOutA(hdc, 485, rowY, reqText, (int)strlen(reqText));
             } else {
-                SetTextColor(hdc, colError);
-                TextOutA(hdc, 485, rowY, "[MISSING]", 9);
+                SelectObject(hdc, hFontSemibold);
+#ifdef ZUCOMPLELUXE_LITE
+                if (g_modules[i].is_lite_excluded) {
+                    COLORREF colDisabled = g_isDarkMode ? RGB(140, 149, 159) : RGB(110, 119, 129);
+                    SetTextColor(hdc, colDisabled);
+                    TextOutA(hdc, 485, rowY, "[DISABLED]", 10);
+                } else
+#endif
+                if (g_modules[i].exists) {
+                    SetTextColor(hdc, colSuccess);
+                    TextOutA(hdc, 485, rowY, "[OK] Present", 12);
+                } else {
+                    SetTextColor(hdc, colError);
+                    TextOutA(hdc, 485, rowY, "[MISSING]", 9);
+                }
             }
 
             rowY += rowGap;
@@ -552,6 +569,7 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         TextOutA(hdc, 20, 349, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
 #endif
 
+        DeleteObject(hFontBold);
         DeleteObject(hFontSemibold);
         DeleteObject(hFontNormal);
         DeleteObject(hFontNote);
