@@ -706,6 +706,7 @@ static void *FindVTableSlot(void *func_ptr) {
 
 static float s_godhead_base_x = 130.0f;
 static float s_frog_temple_x  = 200.0f;
+static float s_star_max_y     = 600.0f;
 
 static void ApplyUIPatches(void) {
     static int s_ui_patched = 0;
@@ -1351,6 +1352,28 @@ static void ApplyUIPatches(void) {
     }
 
     /* 9t. Space Level (13-1) & In-Game Stone Menubar HUD Framing */
+    s_star_max_y = (float)TARGET_H;
+
+    /* Star Kill Threshold Y in Background::Update @ 0x41220a (Prevents stars from being deleted at Y=480) */
+    void *pStarKillThreshold = FindPattern("D8 1D 50 E7 4F 00 DF E0 F6 C4 01");
+    if (pStarKillThreshold) {
+        VerifyAndPatchDword((char *)pStarKillThreshold + 2, 0x004FE750, (DWORD)&s_star_max_y, "StarKillMaxYPtr");
+    }
+
+    /* Board::Draw Background ClipRect @ 0x40ccbe (Prevents starfield from being clipped to 640x480) */
+    void *pBoardBgClip = FindPattern("68 E0 01 00 00 68 80 02 00 00 8D 8D 00 FF FF FF C6 45 FC 02");
+    if (pBoardBgClip) {
+        VerifyAndPatchDword((char *)pBoardBgClip + 1, 480, (DWORD)TARGET_H, "BoardBgClipH");
+        VerifyAndPatchDword((char *)pBoardBgClip + 6, 640, (DWORD)TARGET_W, "BoardBgClipW");
+    }
+
+    /* Background Pre-render ClipRect @ 0x4125e1 */
+    void *pBgInitClip = FindPattern("68 E0 01 00 00 68 80 02 00 00 8D 4D A8 89 5D FC");
+    if (pBgInitClip) {
+        VerifyAndPatchDword((char *)pBgInitClip + 1, 480, (DWORD)TARGET_H, "BgInitClipH");
+        VerifyAndPatchDword((char *)pBgInitClip + 6, 640, (DWORD)TARGET_W, "BgInitClipW");
+    }
+
     void *pStarSpawnX = FindPattern("B9 80 02 00 00 F7 F9 89 55 08");
     if (pStarSpawnX) {
         VerifyAndPatchDword((char *)pStarSpawnX + 1, 640, (DWORD)TARGET_W, "StarSpawnX");
@@ -1406,6 +1429,15 @@ static void ApplyUIPatches(void) {
     void *pZumaBarX = FindPattern("6A 02 68 99 01 00 00 33 DB");
     if (pZumaBarX) {
         VerifyAndPatchDword((char *)pZumaBarX + 3, 409, (DWORD)(409.0f * scale + 0.5f), "InGameZumaBarX");
+    }
+
+    /* Adventure Mode Level Banner Position Clamp (LEVEL %d-%d) @ 0x4177f8 */
+    void *pAdvLevelBanner = FindPattern("81 FA 58 02 00 00 89 75 0C 7E 0A B8 58 02 00 00 2B C1 89 45 0C 8D 04 3B 3D B8 01 00 00 7E 07 BF B8 01 00 00");
+    if (pAdvLevelBanner) {
+        VerifyAndPatchDword((char *)pAdvLevelBanner + 2,  600, (DWORD)(TARGET_W - 40), "AdvLevelBannerMaxX_1");
+        VerifyAndPatchDword((char *)pAdvLevelBanner + 12, 600, (DWORD)(TARGET_W - 40), "AdvLevelBannerMaxX_2");
+        VerifyAndPatchDword((char *)pAdvLevelBanner + 25, 440, (DWORD)(TARGET_H - 40), "AdvLevelBannerMaxY_1");
+        VerifyAndPatchDword((char *)pAdvLevelBanner + 32, 440, (DWORD)(TARGET_H - 40), "AdvLevelBannerMaxY_2");
     }
 
     LogF("[ZRES] Applied all UI layout patches dynamically for %dx%d (scale=%.2f)", TARGET_W, TARGET_H, scale);
