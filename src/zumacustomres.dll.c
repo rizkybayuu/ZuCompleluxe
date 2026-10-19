@@ -562,10 +562,69 @@ static fWidgetResize g_orig_HelpResize = NULL;
 
 static void THISCALL hk_help_resize(void *this, int x, int y, int w, int h) {
     (void)x; (void)y; (void)w; (void)h;
+    int W = TARGET_W;
+    int H = TARGET_H;
+
     int xo = 0, yo = 0;
-    Offsets(TARGET_W, TARGET_H, &xo, &yo, NULL, NULL);
+    Offsets(W, H, &xo, &yo, NULL, NULL);
+
     if (g_orig_HelpResize) {
-        g_orig_HelpResize(this, xo, yo, 640, 480);
+        g_orig_HelpResize(this, xo, yo, W - 2 * xo, H - 2 * yo);
+    }
+    if (W == 640 && H == 480) return;
+
+    void *w1 = *(void **)((char *)this + 0x60);
+    void *w2 = *(void **)((char *)this + 0x64);
+    void *w3 = *(void **)((char *)this + 0x68);
+    void *w4 = *(void **)((char *)this + 0x6C);
+    void *mCheckbox = *(void **)((char *)this + 0x70);
+    void *mDoneBtn = *(void **)((char *)this + 0x74);
+
+    /* w4 is the background stone backing widget (0x4343e0).
+       Its constructor hardcoded (0, 0, 640, 480) and g_orig_HelpResize never resizes it.
+       We must resize it to (xo, yo, content_w, content_h) so it does not clip helpback.jpg. */
+    if (w4) {
+        void **vt = *(void ***)w4;
+        ((fWidgetResize)vt[0x34 / 4])(w4, xo, yo, W - 2 * xo, H - 2 * yo);
+    }
+
+    /* Proportional Quadrant Resizing */
+    int q_x1 = SX_VAL(11);
+    int q_y1 = SY_VAL(25);
+    int q_gap = SDIM_VAL(10);
+    int content_w = W - 2 * xo;
+    int q_w = (content_w - 2 * (q_x1 - xo) - q_gap) / 2;
+    int q_h1 = SDIM_VAL(220);
+
+    int q_x2 = q_x1 + q_w + q_gap;
+    int q_y2 = q_y1;
+
+    int q_x3 = q_x1;
+    int q_y3 = q_y1 + q_h1 + SDIM_VAL(10);
+    int q_w3 = (q_x2 + q_w) - q_x3;
+    int q_h3 = SDIM_VAL(160);
+
+    if (w1) { void **vt = *(void ***)w1; ((fWidgetResize)vt[0x34 / 4])(w1, q_x1, q_y1, q_w, q_h1); }
+    if (w2) { void **vt = *(void ***)w2; ((fWidgetResize)vt[0x34 / 4])(w2, q_x2, q_y2, q_w, q_h1); }
+    if (w3) { void **vt = *(void ***)w3; ((fWidgetResize)vt[0x34 / 4])(w3, q_x3, q_y3, q_w3, q_h3); }
+
+    /* Resize OK Button and Checkbox */
+    int btn_w = SDIM_VAL(150);
+    int btn_h = SDIM_VAL(48);
+    int btn_x = SX_VAL(480);
+    int btn_y = SY_VAL(437);
+    if (mDoneBtn) {
+        void **vt = *(void ***)mDoneBtn;
+        ((fWidgetResize)vt[0x34 / 4])(mDoneBtn, btn_x, btn_y, btn_w, btn_h);
+    }
+
+    int cb_w = SDIM_VAL(420);
+    int cb_h = SDIM_VAL(32);
+    int cb_x = q_x1;
+    int cb_y = btn_y + (btn_h - cb_h) / 2;
+    if (mCheckbox) {
+        void **vt = *(void ***)mCheckbox;
+        ((fWidgetResize)vt[0x34 / 4])(mCheckbox, cb_x, cb_y, cb_w, cb_h);
     }
 }
 
@@ -1113,6 +1172,15 @@ static void ApplyUIPatches(void) {
             VirtualProtect(slot, 4, old_prot, &old_prot);
             LogF("[ZRES] Hooked HelpScreen VTable Resize @ %p -> %p (orig=%p)", slot, hk_help_resize, g_orig_HelpResize);
         }
+    }
+
+    /* 9o. HelpScreen Background Image Draw Position (IMAGE_HELP_BACK @ 0x434440) */
+    void *pHelpBack = FindPattern("8B 4D 08 6A 33 6A 0B 50");
+    if (pHelpBack) {
+        BYTE new_y = (BYTE)(SY_VAL(51) > 127 ? 127 : SY_VAL(51));
+        BYTE new_x = (BYTE)(SX_VAL(11) > 127 ? 127 : SX_VAL(11));
+        VerifyAndPatchByte((char *)pHelpBack + 4, 0x33, new_y, "HelpBackY");
+        VerifyAndPatchByte((char *)pHelpBack + 6, 0x0B, new_x, "HelpBackX");
     }
 
     LogF("[ZRES] Applied all UI layout patches dynamically for %dx%d (scale=%.2f)", TARGET_W, TARGET_H, scale);

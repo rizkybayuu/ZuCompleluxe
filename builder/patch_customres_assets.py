@@ -55,11 +55,16 @@ def generate_resized_images(w, h, game_dir, out_dir=None):
                             items.append((real_name, os.path.join(img_dir, real_name), cols, rows))
                             break
 
-                    # 2. Check for underscore alpha mask: _<name>.(gif|jpg|png)
+                    # 2. Check for underscore alpha mask: _<name>.(gif|jpg|png) or <name>_.(gif|jpg|png)
                     for ext in ['.gif', '.png', '.jpg']:
                         cand_mask = ('_' + name + ext).lower()
                         if cand_mask in all_files_map:
                             real_mask = all_files_map[cand_mask]
+                            items.append((real_mask, os.path.join(img_dir, real_mask), cols, rows))
+                            break
+                        cand_mask2 = (name + '_' + ext).lower()
+                        if cand_mask2 in all_files_map:
+                            real_mask = all_files_map[cand_mask2]
                             items.append((real_mask, os.path.join(img_dir, real_mask), cols, rows))
                             break
 
