@@ -1,4 +1,4 @@
-﻿// build: dipanggil build_zuresolver.py (gcc -m32 -O2 -s -shared -DTARGET_W -DTARGET_H)
+// build: dipanggil build_zuresolver.py (gcc -m32 -O2 -s -shared -DTARGET_W -DTARGET_H)
 #include <windows.h>
 #include <string.h>
 #include <stddef.h>
@@ -66,11 +66,18 @@ static void LogF(const char *fmt, ...)
     GetModuleFileNameA(NULL, logpath, MAX_PATH);
     char *slash = strrchr(logpath, '\\');
     if (slash) *(slash + 1) = '\0';
-    strcat(logpath, "zuma_reshandler.log");
+    strcat(logpath, "zumatest.log");
+
+    if (GetFileAttributesA(logpath) == INVALID_FILE_ATTRIBUTES &&
+        GetFileAttributesA("zumatest.log") == INVALID_FILE_ATTRIBUTES) return;
 
     FILE *f = fopen(logpath, "a");
+    if (!f) f = fopen("zumatest.log", "a");
     if (f) {
-        fprintf(f, "[%8lu][ResHandler] %s\n", (unsigned long)GetTickCount(), buf);
+        if (buf[0] == '[')
+            fprintf(f, "[%8lu]%s\n", (unsigned long)GetTickCount(), buf);
+        else
+            fprintf(f, "[%8lu][ResHandler] %s\n", (unsigned long)GetTickCount(), buf);
         fflush(f);
         fclose(f);
     }
