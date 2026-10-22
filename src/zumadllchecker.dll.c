@@ -41,8 +41,8 @@ static ModuleDep g_modules[] = {
     { "zumacplxcredit.dll", "zumacplxcredit.dll", "Developer Credits Screen Mod",        false, false, false, true,  {0}, {0}, false },
     { "zumacustommap.dll",  "zumacustommap.dll",  "Gauntlet Custom Map Extender",        false, false, false, true,  {0}, {0}, false },
     { "zumatestingkit.dll", "zumatestingkit.dll", "Dev Testing Kit & Secret Temple 5",   false, false, false, true,  {0}, {0}, false },
-    { "zumawebp.dll",       "zumawebp.dll",       "Animated WebP Background Engine",     false, false, true,  true,  {0}, {0}, false },
-    { "zumasprite.dll",     "zumasprite.dll",     "Multi-Layer Animated Sprite Engine",  false, false, true,  true,  {0}, {0}, false },
+    { "zumawebpbg.dll",     "zumawebpbg.dll",     "Animated WebP Background Canvas",     false, false, true,  true,  {0}, {0}, false },
+    { "zumawebpsprite.dll", "zumawebpsprite.dll", "Multi-Layer Animated Sprite Engine",  false, false, true,  true,  {0}, {0}, false },
     { "zumaextrapath.dll",  "zumaextrapath.dll",  "Multi-Path Curve Engine (4-10)",      false, false, true,  true,  {0}, {0}, false },
     { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false, true,  true,  {0}, {0}, false },
     /* Category 3: Resolution & Display Driver Modules (8..9) */

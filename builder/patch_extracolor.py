@@ -27,7 +27,7 @@ IMPORTS = ['ZEC_ExtractAll', 'ZEC_GetBallImage', 'ZEC_GetBombImage',
            'ZEC_GetLightImage', 'ZEC_GetPowerupImage', 'ZEC_ApplyColors']
 
 ZCOL_CHARS = 0x60000020            # CODE | EXECUTE | READ
-ZDATA_CAVE_OFF = 0x800
+ZDATA_CAVE_OFF = 0x1000
 ZEC_MAGIC, ZEC_VERSION = 0x4243455A, 1     # must match zumaextracolor.dll.c
 
 VANILLA_EXTRACT = 0x0042CE20       # vanilla resource extractor (cdecl, 1 arg)

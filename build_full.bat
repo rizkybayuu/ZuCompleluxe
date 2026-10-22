@@ -401,7 +401,7 @@ if not exist "!TARGET_ZUMA_DIR!\modules" (
 REM =======================================================================
 REM [PRIORITY 4] Building Sidecar DLLs (Full: 10 Sidecars)
 REM =======================================================================
-for %%D in (zumadllchecker.dll zumawebp.dll zumasprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll) do (
+for %%D in (zumadllchecker.dll zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
@@ -422,10 +422,10 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/10] Building zumawebp.dll - animated WebP sidecar ...
+echo  [FILE 2/10] Building zumawebpbg.dll - animated WebP background canvas ...
 echo -------------------------------------------------------
-set "OUT=zumawebp.dll"
-set "SRC=src\zumawebp.dll.c src\zumawebp_player.c"
+set "OUT=zumawebpbg.dll"
+set "SRC=src\zumawebpbg.dll.c src\zumawebp_player.c"
 set "EXPORT=Anim_LoadImage"
 set "XFLAGS="
 set "LIBS=-lwebpdemux -lwebp -lsharpyuv -lm"
@@ -434,20 +434,20 @@ call builder\bootstrap.bat probe_webp
 if "!WEBP_OK!"=="1" (
     call builder\bootstrap.bat compile_dll
     if errorlevel 1 (
-        echo [WARNING] Compilation of zumawebp.dll failed, skipping optional sidecar...
-        set "DLL_STATUS_zumawebp.dll=failed"
+        echo [WARNING] Compilation of zumawebpbg.dll failed, skipping optional sidecar...
+        set "DLL_STATUS_zumawebpbg.dll=failed"
     )
 ) else (
-    echo [SKIP] zumawebp.dll omitted - compiler missing 32-bit libwebp development libraries.
-    set "DLL_STATUS_zumawebp.dll=skipped (no libwebp)"
+    echo [SKIP] zumawebpbg.dll omitted - compiler missing 32-bit libwebp development libraries.
+    set "DLL_STATUS_zumawebpbg.dll=skipped (no libwebp)"
 )
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/10] Building zumasprite.dll - multi-layer animated sprite engine ...
+echo  [FILE 3/10] Building zumawebpsprite.dll - multi-layer animated sprite engine ...
 echo -------------------------------------------------------
-set "OUT=zumasprite.dll"
-set "SRC=src\zumasprite.dll.c src\zumawebp_player.c"
+set "OUT=zumawebpsprite.dll"
+set "SRC=src\zumawebpsprite.dll.c src\zumawebp_player.c"
 set "EXPORT=ZSP_AnimateSprites"
 set "XFLAGS="
 set "LIBS=-lwebpdemux -lwebp -lsharpyuv -lm"
@@ -455,12 +455,12 @@ set "LIBS=-lwebpdemux -lwebp -lsharpyuv -lm"
 if "!WEBP_OK!"=="1" (
     call builder\bootstrap.bat compile_dll
     if errorlevel 1 (
-        echo [WARNING] Compilation of zumasprite.dll failed, skipping optional sidecar...
-        set "DLL_STATUS_zumasprite.dll=failed"
+        echo [WARNING] Compilation of zumawebpsprite.dll failed, skipping optional sidecar...
+        set "DLL_STATUS_zumawebpsprite.dll=failed"
     )
 ) else (
-    echo [SKIP] zumasprite.dll omitted - compiler missing 32-bit libwebp development libraries.
-    set "DLL_STATUS_zumasprite.dll=skipped (no libwebp)"
+    echo [SKIP] zumawebpsprite.dll omitted - compiler missing 32-bit libwebp development libraries.
+    set "DLL_STATUS_zumawebpsprite.dll=skipped (no libwebp)"
 )
 echo.
 
@@ -658,8 +658,8 @@ if errorlevel 1 (
 )
 echo [OK] Developer Testing Kit support applied.
 
-REM 9. Resolution ^& Viewport Config via .zres and zumadisplay.dll
-echo [PATCHING] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumadisplay.dll...
+REM 9. Resolution ^& Viewport Config via .zres and zumareshandler.dll
+echo [PATCHING] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumareshandler.dll...
 "!PYTHON_BIN!" "builder\patch_customres.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" -W !CUSTOM_W! -H !CUSTOM_H! >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_customres.py"

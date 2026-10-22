@@ -63,11 +63,34 @@ static void LogF(const char *fmt, ...)
 static int g_W = TARGET_W, g_H = TARGET_H;
 
 typedef struct {
-    void *hk_initdx, *hk_ddinit, *hk_rootgfx, *hk_drawscreen;
-    int dim[2];
-    int off[2];
+    unsigned magic;                      /* 0x00 'ZRES' = 0x53455A52 */
+    void *initdx, *ddinit, *gfxctor, *fillrect, *drawscreen;   /* 0x04..0x14 */
+    void *volatile slot;                 /* 0x18 -> &ZApi; 0 = DLL belum aktif */
+    volatile unsigned tried;             /* 0x1C */
+    float negx, negy;                    /* 0x20,0x24  batas kiri/atas peluru (-Xoff,-Yoff) */
+    int   rlim, blim;                    /* 0x28,0x2C  batas kanan/bawah peluru (W-Xoff, H-Yoff) */
+    int   dminx, dmaxx, dminy, dmaxy;    /* 0x30..0x3C clamp drag dialog */
+    int   bw, bh;                        /* 0x40,0x44  ukuran Board saat dibuat (default 640x480) */
+} ZTable;
+
+_Static_assert(sizeof(ZTable) == 0x48, "ZTable layout");
+static ZTable *P = NULL;
+
+typedef struct {
+    void *hk_initdx, *hk_ddinit, *hk_rootgfx, *hk_drawscreen;  /* +0x00..0x0C */
+    int dim[2];                                                /* +0x10 (H4)  */
+    int off[2];                                                /* +0x18 (H6)  */
 } ZApi;
 static ZApi ZRES_Api;
+
+typedef int   (FC *fInitDX)(void *app, void *edx);
+typedef int   (FC *fDDInit)(void *dd, void *edx, HWND h, int win);
+typedef void *(FC *fGfxCtor)(void *g, void *edx, void *img);
+typedef void  (FC *fFill)(void *g, void *edx, int x, int y, int w, int h);
+typedef unsigned char (FC *fDrawScreen)(void *wm, void *edx);
+
+#define APP_W(a)   (*(int *)((char *)(a) + 0x5C))
+#define APP_H(a)   (*(int *)((char *)(a) + 0x60))
 
 static void Offsets(int W, int H, int *xo, int *yo, int *cw, int *ch)
 {
@@ -82,6 +105,31 @@ static void Offsets(int W, int H, int *xo, int *yo, int *cw, int *ch)
     if (yo) *yo = (H - c_h) / 2;
 }
 
+static void SetCells(int W, int H)
+{
+    int xo, yo;
+    Offsets(W, H, &xo, &yo, NULL, NULL);
+    if (!P) return;
+    P->negx  = xo ? -(float)xo : 0.0f;  P->negy = yo ? -(float)yo : 0.0f;
+    P->rlim  = W - xo;       P->blim  = H - yo;
+    P->dminx = -xo - 8;      P->dmaxx = W - xo + 8;
+    P->dminy = -yo - 8;      P->dmaxy = H - yo + 8;
+    P->bw = W;               P->bh = H;
+}
+
+static void ApplyMode(int windowed)
+{
+    (void)windowed;
+    int W = TARGET_W < MIN_TARGET_W ? MIN_TARGET_W : TARGET_W;
+    int H = TARGET_H < MIN_TARGET_H ? MIN_TARGET_H : TARGET_H;
+    int xo, yo;
+    g_W = W; g_H = H;
+    Offsets(W, H, &xo, &yo, NULL, NULL);
+    ZRES_Api.dim[0] = W;  ZRES_Api.dim[1] = H;
+    ZRES_Api.off[0] = xo; ZRES_Api.off[1] = yo;
+    SetCells(W, H);
+}
+
 static void InitResolutionState(void)
 {
     g_W = TARGET_W < MIN_TARGET_W ? MIN_TARGET_W : TARGET_W;
@@ -92,6 +140,7 @@ static void InitResolutionState(void)
 }
 
 static void *FindPattern(const char *pattern);
+static void **GetAppPtr(void);
 
 static void **GetAppPtr(void) {
     static void **s_app_ptr = NULL;
@@ -122,14 +171,234 @@ static void **GetDialogResizeSlot(void) {
     return s_slot;
 }
 
-typedef void (THISCALL *fn_DrawHappy)(void *g, void *img, int x, int y);
+static void UpdateScreenOffsets(void *wm)
+{
+    void **app_ptr = GetAppPtr();
+    void *app = wm ? *(void **)((char *)wm + 0x0C) : (app_ptr ? *app_ptr : NULL);
+    void *board = app ? *(void **)((char *)app + 0x5E4) : NULL;
+    void *help = app ? *(void **)((char *)app + 0x5F4) : NULL;
+    void *credits = app ? *(void **)((char *)app + 0x600) : NULL;
+
+    int W = g_W > 0 ? g_W : TARGET_W;
+    int H = g_H > 0 ? g_H : TARGET_H;
+
+    if ((board != NULL && help == NULL) || credits != NULL) {
+        /* In-game stage level: fulfill entire screen, top-left aligned at (0, 0) */
+        ZRES_Api.off[0] = 0;
+        ZRES_Api.off[1] = 0;
+        if (P) {
+            P->rlim  = W;
+            P->blim  = H;
+            P->negx  = 0.0f;
+            P->negy  = 0.0f;
+            P->dminx = -8;
+            P->dmaxx = W + 8;
+            P->dminy = -8;
+            P->dmaxy = H + 8;
+            P->bw    = W;
+            P->bh    = H;
+        }
+    } else {
+        /* Menus, Credits, or HelpScreen (Instruction Mode): 4:3 centered fit/letterbox */
+        int xo = 0, yo = 0, cw = W, ch = H;
+        Offsets(W, H, &xo, &yo, &cw, &ch);
+        ZRES_Api.off[0] = xo;
+        ZRES_Api.off[1] = yo;
+        if (P) {
+            P->rlim  = W - xo;
+            P->blim  = H - yo;
+            P->negx  = xo ? -(float)xo : 0.0f;
+            P->negy  = yo ? -(float)yo : 0.0f;
+            P->dminx = -xo - 8;
+            P->dmaxx = W - xo + 8;
+            P->dminy = -yo - 8;
+            P->dmaxy = H - yo + 8;
+            P->bw    = W;
+            P->bh    = H;
+        }
+    }
+}
+
+static void FillBlack(unsigned char *g, int x, int y, int w, int h)
+{
+    if (w > 0 && h > 0 && P && P->fillrect) ((fFill)P->fillrect)(g, 0, x, y, w, h);
+}
+
+/* H1: InitDirectX (slot vtbl) */
+static int FC hk_initdx(void *app, void *edx)
+{
+    int r;
+    (void)edx;
+    ApplyMode(1);
+    APP_W(app) = g_W; APP_H(app) = g_H;
+    r = ((fInitDX)P->initdx)(app, 0);
+    return r;
+}
+
+/* H1b: DDInterface::Init (3 call sites) */
+static int FC hk_ddinit(void *dd, void *edx, HWND h, int win)
+{
+    void *app = *(void **)((char *)dd + 4);
+    int r = 0;
+    (void)edx;
+
+    ApplyMode(1);
+    APP_W(app) = g_W; APP_H(app) = g_H;
+
+    r = ((fDDInit)P->ddinit)(dd, 0, h, 1);
+
+    if (h) {
+        RECT rc = { 0, 0, g_W, g_H };
+        AdjustWindowRect(&rc, (DWORD)GetWindowLongA(h, GWL_STYLE), FALSE);
+        int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+        int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
+        int wx = (sw - ww) / 2; if (wx < 0) wx = 0;
+        int wy = (sh - wh) / 2; if (wy < 0) wy = 0;
+        SetWindowPos(h, HWND_NOTOPMOST, wx, wy, ww, wh, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    }
+    return r;
+}
+
+/* H5: ctor Graphics root di DrawScreen */
+static void *FC hk_rootgfx(void *g, void *edx, void *img)
+{
+    (void)edx;
+    ((fGfxCtor)P->gfxctor)(g, 0, img);
+    UpdateScreenOffsets(NULL);
+    int W = ZRES_Api.dim[0], H = ZRES_Api.dim[1];
+    int xo = ZRES_Api.off[0], yo = ZRES_Api.off[1];
+    int cw = W - 2 * xo, ch = H - 2 * yo;
+
+    if (g) {
+        *(int *)((char *)g + 0x20) = 0;
+        *(int *)((char *)g + 0x24) = 0;
+        *(int *)((char *)g + 0x28) = 0;
+        *(int *)((char *)g + 0x2C) = 255;
+        FillBlack((unsigned char *)g, 0, 0, W, H);
+    }
+
+    if (xo > 0 || yo > 0) {
+        *(int *)((char *)g + 0x08) += xo;
+        *(int *)((char *)g + 0x0C) += yo;
+        *(int *)((char *)g + 0x10) = xo;
+        *(int *)((char *)g + 0x14) = yo;
+        *(int *)((char *)g + 0x18) = cw;
+        *(int *)((char *)g + 0x1C) = ch;
+    } else if (g) {
+        /* Fullscreen board span without offset: ensure clip rect spans full W x H */
+        *(int *)((char *)g + 0x08) = 0;
+        *(int *)((char *)g + 0x0C) = 0;
+        *(int *)((char *)g + 0x10) = 0;
+        *(int *)((char *)g + 0x14) = 0;
+        *(int *)((char *)g + 0x18) = W;
+        *(int *)((char *)g + 0x1C) = H;
+    }
+    return g;
+}
+
+typedef struct { char *w; int off; char old; } Saved;
+
+static int Unclip(void *wm, Saved *sv, int max)
+{
+    unsigned *sent = *(unsigned **)((char *)wm + 0x34), *nd;
+    int n = 0, guard = 0;
+    if (!sent) return 0;
+    for (nd = (unsigned *)sent[0]; nd && nd != sent && guard < 64; nd = (unsigned *)nd[0], guard++) {
+        char *w = *(char **)(nd + 2);
+        if (w && w[0x1C] && n < max) { sv[n].w = w; sv[n].off = 0x1C; sv[n].old = w[0x1C]; w[0x1C] = 0; n++; }
+    }
+    return n;
+}
+
+typedef void (THISCALL *fWMResize)(void *wm, int width, int height);
+typedef void (THISCALL *fDrawImage)(void *g, void *img, int x, int y);
+typedef void (THISCALL *fDrawImageStretch)(void *g, void *img, const int *destRect, const int *srcRect);
+static fWMResize         g_pfnWMResize = NULL;
+static fDrawImage        g_pfnDrawImage = NULL;
+static fDrawImageStretch g_pfnDrawImageStretch = NULL;
+
+/* H7: unclip, lalu DrawScreen asli, lalu restore flag */
+static unsigned char FC hk_drawscreen(void *wm, void *edx)
+{
+    if (!g_pfnWMResize) {
+        g_pfnWMResize = (fWMResize)FindPattern("55 8B EC 8B 45 08 56 8B F1 39 46 1C 8B 4D 0C");
+    }
+    if (wm && g_pfnWMResize) {
+        int cur_w = *(int *)((char *)wm + 0x1C);
+        int cur_h = *(int *)((char *)wm + 0x20);
+        if (cur_w != g_W || cur_h != g_H) {
+            g_pfnWMResize(wm, g_W, g_H);
+        }
+    }
+
+    UpdateScreenOffsets(wm);
+
+    void **app_ptr = GetAppPtr();
+    if (app_ptr && *app_ptr) {
+        void *app = *app_ptr;
+        void *board = *(void **)((char *)app + 0x5E4);
+        if (board) {
+            void **bvt = *(void ***)board;
+            if (bvt && bvt[0xAC / 4]) {
+                typedef void (THISCALL *fMarkDirty)(void *this);
+                ((fMarkDirty)bvt[0xAC / 4])(board);
+            }
+        }
+    }
+
+    Saved sv[16];
+    int n = 0, i;
+    unsigned char r;
+    (void)edx;
+    n = Unclip(wm, sv, 16);
+    r = ((fDrawScreen)P->drawscreen)(wm, 0);
+    for (i = 0; i < n; i++) sv[i].w[sv[i].off] = sv[i].old;
+    return r;
+}
+
+static int LoadTable(void)
+{
+    char *m = (char *)GetModuleHandleA(NULL);
+    IMAGE_DOS_HEADER *d = (IMAGE_DOS_HEADER *)m;
+    IMAGE_NT_HEADERS *n = (IMAGE_NT_HEADERS *)(m + d->e_lfanew);
+    IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(n);
+    WORD i;
+    for (i = 0; i < n->FileHeader.NumberOfSections; i++)
+        if (!memcmp(s[i].Name, ".zres\0\0\0", 8)) {
+            P = (ZTable *)(m + s[i].VirtualAddress);
+            if (P->magic != 0x53455A52) { P = 0; return 0; }
+            return 1;
+        }
+    return 0;
+}
+
 static void THISCALL hk_DrawHappyEnding(void *g, void *img, int x, int y)
 {
-    HMODULE hDisp = GetModuleHandleA("zumadisplay.dll");
-    if (!hDisp) hDisp = LoadLibraryA("modules\\zumadisplay.dll");
-    fn_DrawHappy pfn = hDisp ? (fn_DrawHappy)GetProcAddress(hDisp, "ZDISP_DrawHappyEnding") : NULL;
-    if (pfn) {
-        pfn(g, img, x, y);
+    (void)x; (void)y;
+    if (!g || !img) return;
+    int W = g_W > 0 ? g_W : TARGET_W;
+    int H = g_H > 0 ? g_H : TARGET_H;
+
+    float sw = (float)W / 640.0f;
+    float sh = (float)H / 480.0f;
+    float scale = sw < sh ? sw : sh;
+    int content_w = (int)(640.0f * scale + 0.5f);
+    int content_h = (int)(480.0f * scale + 0.5f);
+    int xo = (W - content_w) / 2;
+    int yo = (H - content_h) / 2;
+
+    FillBlack((unsigned char *)g, 0, 0, W, H);
+
+    int img_w = *(int *)((char *)img + 4);
+    int img_h = *(int *)((char *)img + 8);
+    if (img_w <= 0 || img_h <= 0) return;
+
+    if (g_pfnDrawImageStretch) {
+        int dest[4] = { xo, yo, content_w, content_h };
+        int src[4]  = { 0, 0, img_w, img_h };
+        g_pfnDrawImageStretch(g, img, dest, src);
+    } else if (g_pfnDrawImage) {
+        g_pfnDrawImage(g, img, xo, yo);
     }
 }
 
@@ -222,24 +491,18 @@ static inline int PARENT_LOCAL_Y(int v) {
 
 #define THISCALL __attribute__((thiscall))
 typedef void (THISCALL *fWidgetResize)(void *w, int x, int y, int width, int height);
-typedef void (THISCALL *fWMResize)(void *wm, int width, int height);
-typedef void (THISCALL *fDrawImage)(void *g, void *img, int x, int y);
-typedef void (THISCALL *fDrawImageStretch)(void *g, void *img, const int *destRect, const int *srcRect);
 typedef void (THISCALL *fDrawDoors)(void *this, void *g, int start, int end);
 typedef void (THISCALL *fSetDrawMode)(void *g, int mode);
 typedef void *(THISCALL *fColorCtor)(void *color, int r, int g, int b, int a);
 typedef void (THISCALL *fSetColor)(void *g, void *color);
 typedef void (THISCALL *fTranslate)(void *g, int dx, int dy);
 
-static fDrawImage        g_pfnDrawImage = NULL;
 static fDrawDoors        g_pfnDrawDoors = NULL;
 static fSetDrawMode      g_pfnSetDrawMode = NULL;
 static fSetColor         g_pfnSetColor = NULL;
 static fColorCtor        g_pfnColorCtor = NULL;
 static fTranslate        g_pfnTranslate = NULL;
 static fWidgetResize     g_pfnWidgetResize = NULL;
-static fWMResize         g_pfnWMResize = NULL;
-static fDrawImageStretch g_pfnDrawImageStretch = NULL;
 
 static void **g_pImgAdvTemple1  = NULL;
 static void **g_pImgAdvTemple2  = NULL;
@@ -2020,36 +2283,23 @@ __declspec(dllexport) int __cdecl ZCR_IsActive(void) { return 1; }
 
 __declspec(dllexport) void __cdecl ZRH_ScreenToGameCoords(int sx, int sy, int *gx, int *gy)
 {
-    HMODULE hDisp = GetModuleHandleA("zumadisplay.dll");
-    if (!hDisp) hDisp = LoadLibraryA("modules\\zumadisplay.dll");
-    typedef void (__cdecl *fn_S2G)(int, int, int *, int *);
-    fn_S2G pfn = hDisp ? (fn_S2G)GetProcAddress(hDisp, "ZDISP_ScreenToGameCoords") : NULL;
-    if (pfn) {
-        pfn(sx, sy, gx, gy);
-    } else {
-        if (gx) *gx = sx;
-        if (gy) *gy = sy;
-    }
+    int ox = ZRES_Api.off[0];
+    int oy = ZRES_Api.off[1];
+    if (gx) *gx = sx - ox;
+    if (gy) *gy = sy - oy;
 }
 
 __declspec(dllexport) void __cdecl ZRH_GameToScreenCoords(int gx, int gy, int *sx, int *sy)
 {
-    HMODULE hDisp = GetModuleHandleA("zumadisplay.dll");
-    if (!hDisp) hDisp = LoadLibraryA("modules\\zumadisplay.dll");
-    typedef void (__cdecl *fn_G2S)(int, int, int *, int *);
-    fn_G2S pfn = hDisp ? (fn_G2S)GetProcAddress(hDisp, "ZDISP_GameToScreenCoords") : NULL;
-    if (pfn) {
-        pfn(gx, gy, sx, sy);
-    } else {
-        if (sx) *sx = gx;
-        if (sy) *sy = gy;
-    }
+    int ox = ZRES_Api.off[0];
+    int oy = ZRES_Api.off[1];
+    if (sx) *sx = gx + ox;
+    if (sy) *sy = gy + oy;
 }
 
 __declspec(dllexport) int __cdecl ZRH_IsFullscreen(void)
 {
     HMODULE hDisp = GetModuleHandleA("zumadisplay.dll");
-    if (!hDisp) hDisp = LoadLibraryA("modules\\zumadisplay.dll");
     typedef int (__cdecl *fn_ISFS)(void);
     fn_ISFS pfn = hDisp ? (fn_ISFS)GetProcAddress(hDisp, "ZDISP_IsFullscreen") : NULL;
     return pfn ? pfn() : 0;
@@ -2064,7 +2314,7 @@ __declspec(dllexport) void __cdecl ZRH_GetDimensions(int *w, int *h)
 __declspec(dllexport) void __cdecl ZRH_ApplyPatches(void)
 {
     InitResolutionState();
-        ApplyUIPatches();
+    ApplyUIPatches();
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
@@ -2072,10 +2322,21 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
     (void)h; (void)r;
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
-        LogF("zumareshandler.dll loaded (UI and Coordinate Layout Patcher active: %dx%d)", TARGET_W, TARGET_H);
+        if (!LoadTable()) return TRUE;
+        LogF("zumareshandler.dll loaded (Master Resolution Engine active: %dx%d)", TARGET_W, TARGET_H);
         InitResolutionState();
         ApplyUIPatches();
-        LoadLibraryA("modules\\zumadisplay.dll");
+
+        ZRES_Api.hk_initdx     = (void *)hk_initdx;
+        ZRES_Api.hk_ddinit     = (void *)hk_ddinit;
+        ZRES_Api.hk_rootgfx    = (void *)hk_rootgfx;
+        ZRES_Api.hk_drawscreen = (void *)hk_drawscreen;
+        ZRES_Api.dim[0] = LW; ZRES_Api.dim[1] = LH;
+        ZRES_Api.off[0] = 0;  ZRES_Api.off[1] = 0;
+        SetCells(LW, LH);
+        P->slot = &ZRES_Api;
+    } else if (reason == DLL_PROCESS_DETACH) {
+        if (P) P->slot = 0;
     }
     return TRUE;
 }

@@ -31,36 +31,6 @@
 #define FC __attribute__((fastcall))
 #define THISCALL __attribute__((thiscall))
 
-typedef struct {
-    unsigned magic;                      /* 0x00 'ZRES' = 0x53455A52 */
-    void *initdx, *ddinit, *gfxctor, *fillrect, *drawscreen;   /* 0x04..0x14 */
-    void *volatile slot;                 /* 0x18 -> &ZApi; 0 = DLL belum aktif */
-    volatile unsigned tried;             /* 0x1C */
-    float negx, negy;                    /* 0x20,0x24  batas kiri/atas peluru (-Xoff,-Yoff) */
-    int   rlim, blim;                    /* 0x28,0x2C  batas kanan/bawah peluru (W-Xoff, H-Yoff) */
-    int   dminx, dmaxx, dminy, dmaxy;    /* 0x30..0x3C clamp drag dialog */
-    int   bw, bh;                        /* 0x40,0x44  ukuran Board saat dibuat (default 640x480) */
-} ZTable;
-
-_Static_assert(sizeof(ZTable) == 0x48, "ZTable layout");
-static ZTable *P;
-
-typedef struct {
-    void *hk_initdx, *hk_ddinit, *hk_rootgfx, *hk_drawscreen;  /* +0x00..0x0C */
-    int dim[2];                                                /* +0x10 (H4)  */
-    int off[2];                                                /* +0x18 (H6)  */
-} ZApi;
-static ZApi ZRES_Api;
-
-typedef int   (FC *fInitDX)(void *app, void *edx);
-typedef int   (FC *fDDInit)(void *dd, void *edx, HWND h, int win);
-typedef void *(FC *fGfxCtor)(void *g, void *edx, void *img);
-typedef void  (FC *fFill)(void *g, void *edx, int x, int y, int w, int h);
-typedef unsigned char (FC *fDrawScreen)(void *wm, void *edx);
-
-#define APP_W(a)   (*(int *)((char *)(a) + 0x5C))
-#define APP_H(a)   (*(int *)((char *)(a) + 0x60))
-
 static int g_W = TARGET_W, g_H = TARGET_H;
 
 static void LogF(const char *fmt, ...)
@@ -104,18 +74,6 @@ static void Offsets(int W, int H, int *xo, int *yo, int *cw, int *ch)
     if (ch) *ch = c_h;
     if (xo) *xo = (W - c_w) / 2;
     if (yo) *yo = (H - c_h) / 2;
-}
-
-static void SetCells(int W, int H)
-{
-    int xo, yo;
-    Offsets(W, H, &xo, &yo, NULL, NULL);
-    if (!P) return;
-    P->negx  = xo ? -(float)xo : 0.0f;  P->negy = yo ? -(float)yo : 0.0f;
-    P->rlim  = W - xo;       P->blim  = H - yo;
-    P->dminx = -xo - 8;      P->dmaxx = W - xo + 8;
-    P->dminy = -yo - 8;      P->dmaxy = H - yo + 8;
-    P->bw = W;               P->bh = H;
 }
 
 static int g_IsFullscreen = 0;
@@ -493,61 +451,6 @@ static void ApplyWindowGeometry(HWND h, int is_fullscreen) {
     s_in_geometry = 0;
 }
 
-static void ApplyMode(int windowed)
-{
-    (void)windowed;
-    int W = TARGET_W < MIN_TARGET_W ? MIN_TARGET_W : TARGET_W;
-    int H = TARGET_H < MIN_TARGET_H ? MIN_TARGET_H : TARGET_H;
-    int xo, yo;
-    g_W = W; g_H = H;
-    Offsets(W, H, &xo, &yo, NULL, NULL);
-    ZRES_Api.dim[0] = W;  ZRES_Api.dim[1] = H;
-    ZRES_Api.off[0] = xo; ZRES_Api.off[1] = yo;
-    SetCells(W, H);
-}
-
-static void UpdateScreenOffsets(void *wm)
-{
-    void **app_ptr = GetAppPtr();
-    void *app = wm ? *(void **)((char *)wm + 0x0C) : (app_ptr ? *app_ptr : NULL);
-    void *board = app ? *(void **)((char *)app + 0x5E4) : NULL;
-    void *help = app ? *(void **)((char *)app + 0x5F4) : NULL;
-    void *credits = app ? *(void **)((char *)app + 0x600) : NULL;
-
-    int W = g_W > 0 ? g_W : TARGET_W;
-    int H = g_H > 0 ? g_H : TARGET_H;
-
-    if ((board != NULL && help == NULL) || credits != NULL) {
-        ZRES_Api.off[0] = 0;
-        ZRES_Api.off[1] = 0;
-        if (P) {
-            P->rlim  = W;
-            P->blim  = H;
-            P->negx  = 0.0f;
-            P->negy  = 0.0f;
-            P->dminx = -8;
-            P->dmaxx = W + 8;
-            P->dminy = -8;
-            P->dmaxy = H + 8;
-        }
-    } else {
-        int xo = 0, yo = 0, cw = W, ch = H;
-        Offsets(W, H, &xo, &yo, &cw, &ch);
-        ZRES_Api.off[0] = xo;
-        ZRES_Api.off[1] = yo;
-        if (P) {
-            P->rlim  = W - xo;
-            P->blim  = H - yo;
-            P->negx  = xo ? -(float)xo : 0.0f;
-            P->negy  = yo ? -(float)yo : 0.0f;
-            P->dminx = -xo - 8;
-            P->dmaxx = W - xo + 8;
-            P->dminy = -yo - 8;
-            P->dmaxy = H - yo + 8;
-        }
-    }
-}
-
 typedef HANDLE (WINAPI *fCreateFileA)(
     LPCSTR lpFileName,
     DWORD dwDesiredAccess,
@@ -597,6 +500,32 @@ static HANDLE WINAPI hk_CreateFileA(
                              dwFlagsAndAttributes, hTemplateFile);
 }
 
+typedef HWND (WINAPI *fCreateWindowExA)(
+    DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle,
+    int X, int Y, int nWidth, int nHeight,
+    HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam
+);
+static fCreateWindowExA g_real_CreateWindowExA = NULL;
+
+static HWND WINAPI hk_CreateWindowExA(
+    DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle,
+    int X, int Y, int nWidth, int nHeight,
+    HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam
+) {
+    if (!g_real_CreateWindowExA) return NULL;
+    HWND h = g_real_CreateWindowExA(dwExStyle, lpClassName, lpWindowName, dwStyle, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
+    if (h) {
+        g_hGameWnd = h;
+        WNDPROC old_proc = (WNDPROC)GetWindowLongA(h, GWL_WNDPROC);
+        if (old_proc && old_proc != SubclassWndProc) {
+            g_pfnOrigWndProc = old_proc;
+            SetWindowLongA(h, GWL_WNDPROC, (LONG)SubclassWndProc);
+            LogF("[Display] Subclassed game HWND %p via CreateWindowExA hook", h);
+        }
+    }
+    return h;
+}
+
 static void HookModuleScreenIAT(HMODULE hMod)
 {
     if (!hMod) return;
@@ -611,6 +540,7 @@ static void HookModuleScreenIAT(HMODULE hMod)
     HMODULE hUser = GetModuleHandleA("user32.dll");
     FARPROC pC2S = hUser ? GetProcAddress(hUser, "ClientToScreen") : NULL;
     FARPROC pS2C = hUser ? GetProcAddress(hUser, "ScreenToClient") : NULL;
+    FARPROC pCW  = hUser ? GetProcAddress(hUser, "CreateWindowExA") : NULL;
 
     IMAGE_IMPORT_DESCRIPTOR *imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + impRVA);
     for (; imp->Name; imp++) {
@@ -619,13 +549,15 @@ static void HookModuleScreenIAT(HMODULE hMod)
             IMAGE_THUNK_DATA *oft = imp->OriginalFirstThunk ? (IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk) : NULL;
 
             for (int idx = 0; iat[idx].u1.Function; idx++) {
-                int is_c2s = 0, is_s2c = 0;
+                int is_c2s = 0, is_s2c = 0, is_cw = 0;
                 if (pC2S && (FARPROC)iat[idx].u1.Function == pC2S) is_c2s = 1;
                 else if (pS2C && (FARPROC)iat[idx].u1.Function == pS2C) is_s2c = 1;
+                else if (pCW && (FARPROC)iat[idx].u1.Function == pCW) is_cw = 1;
                 else if (oft && !IMAGE_SNAP_BY_ORDINAL(oft[idx].u1.Ordinal)) {
                     IMAGE_IMPORT_BY_NAME *ibn = (IMAGE_IMPORT_BY_NAME *)(base + oft[idx].u1.AddressOfData);
                     if (strcmp((char *)ibn->Name, "ClientToScreen") == 0) is_c2s = 1;
                     else if (strcmp((char *)ibn->Name, "ScreenToClient") == 0) is_s2c = 1;
+                    else if (strcmp((char *)ibn->Name, "CreateWindowExA") == 0) is_cw = 1;
                 }
 
                 if (is_c2s && (FARPROC)iat[idx].u1.Function != (FARPROC)hk_ClientToScreen) {
@@ -642,6 +574,13 @@ static void HookModuleScreenIAT(HMODULE hMod)
                     iat[idx].u1.Function = (DWORD)hk_ScreenToClient;
                     VirtualProtect(&iat[idx].u1.Function, sizeof(void *), old, &old);
                     LogF("[Display] Hooked ScreenToClient in IAT (%p): %p", hMod, &iat[idx].u1.Function);
+                } else if (is_cw && (FARPROC)iat[idx].u1.Function != (FARPROC)hk_CreateWindowExA) {
+                    DWORD old;
+                    VirtualProtect(&iat[idx].u1.Function, sizeof(void *), PAGE_EXECUTE_READWRITE, &old);
+                    if (!g_real_CreateWindowExA) g_real_CreateWindowExA = (fCreateWindowExA)iat[idx].u1.Function;
+                    iat[idx].u1.Function = (DWORD)hk_CreateWindowExA;
+                    VirtualProtect(&iat[idx].u1.Function, sizeof(void *), old, &old);
+                    LogF("[Display] Hooked CreateWindowExA in IAT (%p): %p", hMod, &iat[idx].u1.Function);
                 }
             }
             break;
@@ -654,6 +593,18 @@ static void InstallScreenHooks(void)
     HookModuleScreenIAT(GetModuleHandleA(NULL));
     HookModuleScreenIAT(GetModuleHandleA("zumatestingkit.dll"));
     HookModuleScreenIAT(GetModuleHandleA("zumacplxcredit.dll"));
+
+    HWND existing = FindWindowA("MainWindow", NULL);
+    if (!existing) existing = FindWindowA(NULL, "Zuma Deluxe");
+    if (existing) {
+        g_hGameWnd = existing;
+        WNDPROC old_proc = (WNDPROC)GetWindowLongA(existing, GWL_WNDPROC);
+        if (old_proc && old_proc != SubclassWndProc) {
+            g_pfnOrigWndProc = old_proc;
+            SetWindowLongA(existing, GWL_WNDPROC, (LONG)SubclassWndProc);
+            LogF("[Display] Subclassed existing HWND %p", existing);
+        }
+    }
 }
 
 static void InstallFileHook(void)
@@ -696,55 +647,6 @@ static void InstallFileHook(void)
             }
         }
     }
-}
-
-/* DirectDraw Init Hooks */
-static int FC hk_initdx(void *app, void *edx)
-{
-    int r;
-    (void)edx;
-    unsigned char is_win = *((unsigned char *)app + 0x2F2);
-    g_IsFullscreen = (is_win == 0);
-    ApplyMode(1);
-    APP_W(app) = g_W; APP_H(app) = g_H;
-    r = ((fInitDX)P->initdx)(app, 0);
-    return r;
-}
-
-static int FC hk_ddinit(void *dd, void *edx, HWND h, int win)
-{
-    void *app = *(void **)((char *)dd + 4);
-    int r = 0;
-    (void)edx;
-    int want_fullscreen = (win == 0);
-    LogF("[Display] hk_ddinit: dd=%p, app=%p, h=%p, win=%d (want_fs=%d)", dd, app, h, win, want_fullscreen);
-
-    g_hGameWnd = h;
-    g_IsFullscreen = want_fullscreen;
-
-    if (h) {
-        WNDPROC old_proc = (WNDPROC)GetWindowLongA(h, GWL_WNDPROC);
-        if (old_proc && old_proc != SubclassWndProc) {
-            g_pfnOrigWndProc = old_proc;
-            SetWindowLongA(h, GWL_WNDPROC, (LONG)SubclassWndProc);
-            LogF("[Display] Subclassed game HWND %p for fullscreen borderless", h);
-        }
-    }
-
-    ApplyMode(1);
-    APP_W(app) = g_W; APP_H(app) = g_H;
-
-    r = ((fDDInit)P->ddinit)(dd, 0, h, 1);
-    void *p34 = *(void **)((char *)dd + 0x34);
-    if (p34) HookPrimarySurface(p34);
-
-    char is_init = *(char *)((char *)dd + 0xc84);
-    if (r != 0 && is_init == 1) {
-        r = 0;
-    }
-
-    ApplyWindowGeometry(h, g_IsFullscreen);
-    return r;
 }
 
 #include "outscreen_data.h"
@@ -794,15 +696,19 @@ static void *InitOutscreenImage(void) {
 typedef void (THISCALL *fDrawImage)(void *this, void *img, int x, int y);
 typedef void (THISCALL *fDrawImageStretch)(void *this, void *img, int *dest_rect, int *src_rect);
 typedef void (THISCALL *fWMResize)(void *this, int w, int h);
+typedef void (FC *fFillRect)(void *this, void *edx, int x, int y, int w, int h);
+
 static fDrawImage        g_pfnDrawImage = NULL;
 static fDrawImageStretch g_pfnDrawImageStretch = NULL;
 static fWMResize         g_pfnWMResize = NULL;
+static fFillRect         g_pfnFillRect = NULL;
 
 static void EnsureGraphicsFns(void) {
     if (!g_pfnDrawImage) {
         g_pfnDrawImage        = (fDrawImage)FindPattern("55 8B EC 83 EC 20 53 56 8B F1 8B 5E 08 8B 56 0C");
         g_pfnDrawImageStretch = (fDrawImageStretch)FindPattern("55 8B EC 83 EC 50 8B 45 0C 53 8B 18 56 8B F1 8B 56 0C");
         g_pfnWMResize         = (fWMResize)FindPattern("55 8B EC 8B 45 08 56 8B F1 39 46 1C 8B 4D 0C");
+        g_pfnFillRect         = (fFillRect)FindPattern("55 8B EC 83 EC 20 56 8B F1");
     }
 }
 
@@ -843,7 +749,15 @@ static void DrawOutscreenBorders(void *g, int W, int H, int xo, int yo, int cw, 
 
 static void FillBlack(unsigned char *g, int x, int y, int w, int h)
 {
-    if (w > 0 && h > 0 && P && P->fillrect) ((fFill)P->fillrect)(g, 0, x, y, w, h);
+    EnsureGraphicsFns();
+    if (w <= 0 || h <= 0 || !g) return;
+    *(int *)((char *)g + 0x20) = 0;
+    *(int *)((char *)g + 0x24) = 0;
+    *(int *)((char *)g + 0x28) = 0;
+    *(int *)((char *)g + 0x2C) = 255;
+    if (g_pfnFillRect) {
+        g_pfnFillRect(g, 0, x, y, w, h);
+    }
 }
 
 __declspec(dllexport) void THISCALL ZDISP_DrawHappyEnding(void *g, void *img, int x, int y)
@@ -886,115 +800,8 @@ __declspec(dllexport) void THISCALL ZDISP_DrawHappyEnding(void *g, void *img, in
     }
 }
 
-/* H5: ctor Graphics root di DrawScreen */
-static void *FC hk_rootgfx(void *g, void *edx, void *img)
-{
-    (void)edx;
-    ((fGfxCtor)P->gfxctor)(g, 0, img);
-    UpdateScreenOffsets(NULL);
-    int W = ZRES_Api.dim[0], H = ZRES_Api.dim[1];
-    int xo = ZRES_Api.off[0], yo = ZRES_Api.off[1];
-    int cw = W - 2 * xo, ch = H - 2 * yo;
-
-    if (g) {
-        *(int *)((char *)g + 0x20) = 0;
-        *(int *)((char *)g + 0x24) = 0;
-        *(int *)((char *)g + 0x28) = 0;
-        *(int *)((char *)g + 0x2C) = 255;
-        FillBlack((unsigned char *)g, 0, 0, W, H);
-    }
-
-    if (xo > 0 || yo > 0) {
-        DrawOutscreenBorders(g, W, H, xo, yo, cw, ch);
-        *(int *)((char *)g + 0x08) += xo;
-        *(int *)((char *)g + 0x0C) += yo;
-        *(int *)((char *)g + 0x10) = xo;
-        *(int *)((char *)g + 0x14) = yo;
-        *(int *)((char *)g + 0x18) = cw;
-        *(int *)((char *)g + 0x1C) = ch;
-    }
-    return g;
-}
-
-typedef struct { char *w; int off; char old; } Saved;
-
-static int Unclip(void *wm, Saved *sv, int max)
-{
-    unsigned *sent = *(unsigned **)((char *)wm + 0x34), *nd;
-    int n = 0, guard = 0;
-    if (!sent) return 0;
-    for (nd = (unsigned *)sent[0]; nd && nd != sent && guard < 64; nd = (unsigned *)nd[0], guard++) {
-        char *w = *(char **)(nd + 2);
-        if (w && w[0x1C] && n < max) { sv[n].w = w; sv[n].off = 0x1C; sv[n].old = w[0x1C]; w[0x1C] = 0; n++; }
-    }
-    return n;
-}
-
-static unsigned char FC hk_drawscreen(void *wm, void *edx)
-{
-    EnsureGraphicsFns();
-    if (wm && g_pfnWMResize) {
-        int cur_w = *(int *)((char *)wm + 0x1C);
-        int cur_h = *(int *)((char *)wm + 0x20);
-        if (cur_w != g_W || cur_h != g_H) {
-            g_pfnWMResize(wm, g_W, g_H);
-        }
-    }
-
-    UpdateScreenOffsets(wm);
-
-    void **app_ptr = GetAppPtr();
-    if (app_ptr && *app_ptr) {
-        void *app = *app_ptr;
-        int app_is_win = *(unsigned char *)((char *)app + 0x2F2);
-        int want_fs = (app_is_win == 0);
-        if (g_IsFullscreen != want_fs) {
-            g_IsFullscreen = want_fs;
-            ApplyWindowGeometry(g_hGameWnd, g_IsFullscreen);
-        }
-
-        void *dd = *(void **)((char *)app + 0x31c);
-        if (dd) {
-            void *p34 = *(void **)((char *)dd + 0x34);
-            if (p34) HookPrimarySurface(p34);
-        }
-        void *board = *(void **)((char *)app + 0x5E4);
-        if (board) {
-            void **bvt = *(void ***)board;
-            if (bvt && bvt[0xAC / 4]) {
-                typedef void (THISCALL *fMarkDirty)(void *this);
-                ((fMarkDirty)bvt[0xAC / 4])(board);
-            }
-        }
-    }
-
-    Saved sv[16];
-    int n = 0, i;
-    unsigned char r;
-    (void)edx;
-    r = ((fDrawScreen)P->drawscreen)(wm, 0);
-    for (i = 0; i < n; i++) sv[i].w[sv[i].off] = sv[i].old;
-    return r;
-}
-
-static int LoadTable(void)
-{
-    char *m = (char *)GetModuleHandleA(NULL);
-    IMAGE_DOS_HEADER *d = (IMAGE_DOS_HEADER *)m;
-    IMAGE_NT_HEADERS *n = (IMAGE_NT_HEADERS *)(m + d->e_lfanew);
-    IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(n);
-    WORD i;
-    for (i = 0; i < n->FileHeader.NumberOfSections; i++)
-        if (!memcmp(s[i].Name, ".zres\0\0\0", 8)) {
-            P = (ZTable *)(m + s[i].VirtualAddress);
-            if (P->magic == 0x53455A52) return 1;
-            P = NULL; return 0;
-        }
-    return 0;
-}
-
 /* Exports */
-__declspec(dllexport) int __cdecl ZDISP_IsActive(void) { return P != NULL; }
+__declspec(dllexport) int __cdecl ZDISP_IsActive(void) { return 1; }
 __declspec(dllexport) void __cdecl ZDISP_ScreenToGameCoords(int sx, int sy, int *gx, int *gy) { ScreenToGameCoords(sx, sy, gx, gy); }
 __declspec(dllexport) void __cdecl ZDISP_GameToScreenCoords(int gx, int gy, int *sx, int *sy) { GameToScreenCoords(gx, gy, sx, sy); }
 __declspec(dllexport) int __cdecl ZDISP_IsFullscreen(void) { return g_IsFullscreen; }
@@ -1007,37 +814,23 @@ __declspec(dllexport) void __cdecl ZDISP_GetDimensions(int *w, int *h) {
 }
 
 /* Backwards-compatibility aliases for existing sidecars */
-__declspec(dllexport) int __cdecl ZRH_IsActive(void) { return ZDISP_IsActive(); }
-__declspec(dllexport) int __cdecl ZRC_IsActive(void) { return ZDISP_IsActive(); }
-__declspec(dllexport) int __cdecl ZCR_IsActive(void) { return ZDISP_IsActive(); }
+__declspec(dllexport) int __cdecl ZRH_IsActive(void) { return 1; }
+__declspec(dllexport) int __cdecl ZRC_IsActive(void) { return 1; }
+__declspec(dllexport) int __cdecl ZCR_IsActive(void) { return 1; }
 __declspec(dllexport) void __cdecl ZRH_ScreenToGameCoords(int sx, int sy, int *gx, int *gy) { ScreenToGameCoords(sx, sy, gx, gy); }
 __declspec(dllexport) void __cdecl ZRH_GameToScreenCoords(int gx, int gy, int *sx, int *sy) { GameToScreenCoords(gx, gy, sx, sy); }
 __declspec(dllexport) int __cdecl ZRH_IsFullscreen(void) { return g_IsFullscreen; }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
-    (void)r;
+    (void)h; (void)r;
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
-        if (!LoadTable()) return TRUE;
-        LogF("zumadisplay.dll loaded (Display & Window Driver active: %dx%d)", TARGET_W, TARGET_H);
+        LogF("zumadisplay.dll loaded (Display & Window Enhancements active: %dx%d)", TARGET_W, TARGET_H);
         InstallScreenHooks();
-
-        if (TARGET_W != 640 || TARGET_H != 480) { InstallFileHook(); }
-
-        /* Bootstrap UI patcher module */
-        LoadLibraryA("modules\\zumareshandler.dll");
-
-        ZRES_Api.hk_initdx     = (void *)hk_initdx;
-        ZRES_Api.hk_ddinit     = (void *)hk_ddinit;
-        ZRES_Api.hk_rootgfx    = (void *)hk_rootgfx;
-        ZRES_Api.hk_drawscreen = (void *)hk_drawscreen;
-        ZRES_Api.dim[0] = LW; ZRES_Api.dim[1] = LH;
-        ZRES_Api.off[0] = 0;  ZRES_Api.off[1] = 0;
-        SetCells(LW, LH);
-        P->slot = &ZRES_Api;
-    } else if (reason == DLL_PROCESS_DETACH) {
-        if (P) P->slot = 0;
+        if (TARGET_W != 640 || TARGET_H != 480) {
+            InstallFileHook();
+        }
     }
     return TRUE;
 }

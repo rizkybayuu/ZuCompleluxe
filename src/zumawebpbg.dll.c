@@ -1,7 +1,7 @@
-/* zumawebp.dll.c - Sidecar DLL for animated WebP backgrounds for Zuma Deluxe v1.0.0.1.
+/* zumawebpbg.dll.c - Sidecar DLL for animated WebP background canvas for Zuma Deluxe v1.0.0.1.
  *
  * Convention: levels/<id>/bg.webp -> played as background for level <id>.
- * Multi-layer animated sprites are delegated to zumasprite.dll.
+ * Completely standalone; independent of zumawebpsprite.dll.
  */
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0501
@@ -584,24 +584,6 @@ static void animate_image(void *level_ptr, void *dd_image, const char *hint_path
     if (s->ticks++ < 3) logf_("TICK %s #%u img=%p %dx%d", s->path, s->ticks, dd_image, w, h);
 }
 
-typedef void (__cdecl *fn_ZSP_AnimateSprites)(void *level_ptr, const uint8_t *level_desc, const char *cur_level_id);
-static fn_ZSP_AnimateSprites g_pfnAnimateSprites = NULL;
-
-static void call_sprite_anim(void *level_ptr, const uint8_t *level_desc, const char *cur_level_id)
-{
-    if (!g_pfnAnimateSprites) {
-        HMODULE hSpr = GetModuleHandleA("zumasprite.dll");
-        if (!hSpr) hSpr = LoadLibraryA("modules\\zumasprite.dll");
-        if (!hSpr) hSpr = LoadLibraryA("zumasprite.dll");
-        if (hSpr) {
-            g_pfnAnimateSprites = (fn_ZSP_AnimateSprites)GetProcAddress(hSpr, "ZSP_AnimateSprites");
-        }
-    }
-    if (g_pfnAnimateSprites) {
-        g_pfnAnimateSprites(level_ptr, level_desc, cur_level_id);
-    }
-}
-
 __declspec(dllexport) void __cdecl Anim_PreDraw(void *level_ptr, void *dd_image)
 {
     g_stage = "Anim_PreDraw";
@@ -614,8 +596,7 @@ __declspec(dllexport) void __cdecl Anim_PreDraw(void *level_ptr, void *dd_image)
         }
     }
 
-    animate_image(level_ptr, dd_image, NULL, level_desc, cur_level_id); /* background */
-    call_sprite_anim(level_ptr, level_desc, cur_level_id);               /* sprites via zumasprite.dll */
+    animate_image(level_ptr, dd_image, NULL, level_desc, cur_level_id); /* background canvas */
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)

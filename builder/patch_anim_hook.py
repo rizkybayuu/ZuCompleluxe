@@ -1,6 +1,6 @@
 """patch_anim_hook.py - Installs animated WebP hooks into Zuma.exe using static IAT imports.
 
-Uses IAT slots from zumawebp.dll (injected by patch_imports.py in section .zdata).
+Uses IAT slots from zumawebpbg.dll and zumawebpsprite.dll (injected by patch_imports.py in section .zdata).
 Section .anim is PURE CODE with characteristics 0x60000020 (CODE | EXECUTE | READ).
 No entry point hijacking or dynamic loader stubs.
 """
@@ -33,10 +33,11 @@ def patch_anim_hook(src_path, dst_path):
         return
 
     # 1. Lookup IAT slots for zumawebp.dll
-    iat_predraw = pe.find_iat('zumawebp.dll', 'Anim_PreDraw')
-    iat_loadimage = pe.find_iat('zumawebp.dll', 'Anim_LoadImage')
+    iat_predraw = pe.find_iat('zumawebpbg.dll', 'Anim_PreDraw')
+    iat_loadimage = pe.find_iat('zumawebpbg.dll', 'Anim_LoadImage')
+    iat_sprite_animate = pe.find_iat('zumawebpsprite.dll', 'ZSP_AnimateSprites')
     if not iat_predraw or not iat_loadimage:
-        sys.exit("[ABORT] IAT slots for zumawebp.dll not found. Run patch_imports.py first!")
+        sys.exit("[ABORT] IAT slots for zumawebpbg.dll not found. Run patch_imports.py first!")
     print(f"[OK] Found IAT Anim_PreDraw=0x{iat_predraw:08X}, Anim_LoadImage=0x{iat_loadimage:08X}")
 
     # 2. Validate hook site and BitsChanged
@@ -90,6 +91,11 @@ def patch_anim_hook(src_path, dst_path):
     c += b"\xA1" + struct.pack("<I", iat_predraw)                           # mov eax,[iat_predraw]
     c += b"\x85\xC0\x74\x02\xFF\xD0"                                        # test eax,eax; jz +2; call eax
     c += b"\x83\xC4\x08"                                                    # add esp,8 (cdecl)
+    if iat_sprite_animate:
+        c += b"\x57"                                                        # push edi (Level*)
+        c += b"\xA1" + struct.pack("<I", iat_sprite_animate)               # mov eax,[iat_sprite_animate]
+        c += b"\x85\xC0\x74\x02\xFF\xD0"                                    # test eax,eax; jz +2; call eax
+        c += b"\x83\xC4\x04"                                                # add esp,4 (cdecl)
     c += b"\x9D\x61"                                                        # popfd; popad
     c += b"\x8B\x47\x4C\x6A\x00"                                            # original overwritten instructions
     c += b"\xE9" + struct.pack("<i", HOOK_RET_VA - (va_cave + len(c) + 5))

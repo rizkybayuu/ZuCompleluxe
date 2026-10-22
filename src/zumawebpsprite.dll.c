@@ -1,4 +1,4 @@
-/* zumasprite.dll.c - Multi-Layer Animated Sprite Engine for ZuCompleluxe.
+/* zumawebpsprite.dll.c - Multi-Layer Animated Sprite Engine for ZuCompleluxe.
  *
  * Dedicated sidecar for traversing, matching, and animating sprite layers 0..4
  * defined in LevelDesc and Level sprite lists (Level+8+k*12).
@@ -69,7 +69,7 @@ static LONG CALLBACK veh_(PEXCEPTION_POINTERS ep)
     static LONG n = 0;
     if (InterlockedIncrement(&n) > 6) return EXCEPTION_CONTINUE_SEARCH;
     logf_("CRASH code=%08lX addr=%p (%s+0x%lX) stage=%s", (unsigned long)code, addr,
-          mbi.AllocationBase == (void *)self ? "zumasprite.dll" : "Zuma.exe",
+          mbi.AllocationBase == (void *)self ? "zumawebpsprite.dll" : "Zuma.exe",
           (unsigned long)((uint8_t *)addr - (uint8_t *)mbi.AllocationBase), g_stage);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -343,11 +343,30 @@ static void animate_image(void *level_ptr, void *dd_image, const char *hint_path
     if (s->ticks++ < 3) logf_("TICK %s #%u img=%p %dx%d", s->path, s->ticks, dd_image, w, h);
 }
 
+static const uint8_t *get_level_desc_for_holemgr(const void *hole_mgr)
+{
+    if (!hole_mgr || IsBadReadPtr(hole_mgr, 0x120)) return NULL;
+    const uint8_t *board = *(const uint8_t * const *)((const uint8_t *)hole_mgr + 0x118);
+    if (!board || IsBadReadPtr(board, 0x150)) return NULL;
+    const uint8_t *level_desc = *(const uint8_t * const *)(board + 0x148);
+    if (!level_desc || IsBadReadPtr(level_desc, 0x80)) return NULL;
+    return level_desc;
+}
+
 __declspec(dllexport) void __cdecl ZSP_AnimateSprites(void *level_ptr, const uint8_t *level_desc, const char *cur_level_id)
 {
     g_stage = "ZSP_AnimateSprites";
     const uint8_t *lv = (const uint8_t *)level_ptr;
     if (!lv || IsBadReadPtr(lv, 8 + LEVEL_SPRITE_LAYERS * 12)) return;
+
+    char resolved_id[64] = {0};
+    if (!level_desc) {
+        level_desc = get_level_desc_for_holemgr(level_ptr);
+    }
+    if (level_desc && (!cur_level_id || !cur_level_id[0])) {
+        read_msvc_string(level_desc + 0x04, resolved_id, sizeof(resolved_id));
+        cur_level_id = resolved_id;
+    }
 
     for (int k = 0; k < LEVEL_SPRITE_LAYERS; k++) {
         const uint8_t *head = *(const uint8_t * const *)(lv + 8 + k * 12);
@@ -381,7 +400,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
         AddVectoredExceptionHandler(1, veh_);
-        logf_("zumasprite.dll loaded (Multi-Layer Animated Sprite Engine active)");
+        logf_("zumawebpsprite.dll loaded (Multi-Layer Animated Sprite Engine active)");
     }
     return TRUE;
 }

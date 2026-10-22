@@ -4,7 +4,7 @@ Adds a pure data section '.zdata' (characteristics 0xC0000040: READ | WRITE, non
 Constructs a new Import Directory containing:
   - All existing descriptors from vanilla Zuma.exe
   - New descriptor for zumaextrapath.dll (ZEP_BindExtras, ZEP_AddHole, ZEP_SetHolePercent, ZEP_SetHoleSomething, ZEP_LevelStart)
-  - New descriptor for zumawebp.dll (Anim_PreDraw, Anim_LoadImage)
+  - New descriptors for zumawebpbg.dll, zumawebpsprite.dll, and zumadisplay.dll
   - Null terminator descriptor
   - ILT, IAT, Hint/Name tables, and DLL name strings
   - Reserved space for 11-ball color data cave relocation
@@ -35,11 +35,11 @@ NEW_DLLS = [
         'ZEP_GetCurveDesc',
         'ZEP_CheckHolePriority'
     ]),
-    ('zumawebp.dll', [
+    ('zumawebpbg.dll', [
         'Anim_PreDraw',
         'Anim_LoadImage'
     ]),
-    ('zumasprite.dll', [
+    ('zumawebpsprite.dll', [
         'ZSP_AnimateSprites',
         'ZSP_IsActive'
     ]),
@@ -85,6 +85,10 @@ NEW_DLLS = [
         'ZTK_GetSelectedStage',
         'ZTK_UpdateDevCheat',
         'ZTK_DrawHelpScreen'
+    ]),
+    ('zumadisplay.dll', [
+        'ZDISP_IsActive',
+        'ZDISP_ScreenToGameCoords'
     ])
 ]
 
@@ -228,7 +232,7 @@ def patch_imports(src_path, dst_path):
     if len(blob) < ZDATA_RESERVE_SIZE:
         blob.extend(b'\x00' * (ZDATA_RESERVE_SIZE - len(blob)))
 
-    # 3.5 Write ZEP_EngineConfig into .zdata @ offset 0xC00 (safe margin after imports and ExtraColor cave @ 0x800)
+    # 3.5 Write ZEP_EngineConfig into .zdata @ offset 0xC00 (safe margin after imports and before ExtraColor cave @ 0x1000)
     ZEP_CFG_OFFSET = 0xC00
     eng_sites = resolve_all_sites(src_path, enforce_hash=False)
     image_base = pe.image_base

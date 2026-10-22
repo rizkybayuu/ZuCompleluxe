@@ -298,7 +298,7 @@ REM =======================================================================
 REM [PRIORITY 4] Building Sidecar DLLs (Lite: 4 Sidecars)
 REM =======================================================================
 REM Purge excluded sidecars from target modules directory so installation is strictly Lite
-for %%D in (zumawebp.dll zumasprite.dll zumaextrapath.dll zumaextracolor.dll zumadisplay.dll zumareshandler.dll) do (
+for %%D in (zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumadisplay.dll zumareshandler.dll) do (
     if exist "!TARGET_ZUMA_DIR!\modules\%%D" del /f /q "!TARGET_ZUMA_DIR!\modules\%%D" >nul 2>&1
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
@@ -306,8 +306,8 @@ for %%D in (zumadllchecker.dll zumacustommap.dll zumacplxcredit.dll zumatestingk
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
-set "DLL_STATUS_zumawebp.dll=skipped (omitted in lite)"
-set "DLL_STATUS_zumasprite.dll=skipped (omitted in lite)"
+set "DLL_STATUS_zumawebpbg.dll=skipped (omitted in lite)"
+set "DLL_STATUS_zumawebpsprite.dll=skipped (omitted in lite)"
 set "DLL_STATUS_zumaextrapath.dll=skipped (omitted in lite)"
 set "DLL_STATUS_zumaextracolor.dll=skipped (omitted in lite)"
 set "DLL_STATUS_zumadisplay.dll=skipped (omitted in lite)"
@@ -377,7 +377,7 @@ if errorlevel 1 (
 )
 echo.
 
-echo [LITE] Skipping zumawebp.dll - Omitted in Lite Edition
+echo [LITE] Skipping zumawebpbg.dll and zumawebpsprite.dll - Omitted in Lite Edition
 echo [LITE] Skipping zumaextrapath.dll - Omitted in Lite Edition
 echo [LITE] Skipping zumaextracolor.dll - Omitted in Lite Edition
 echo.
