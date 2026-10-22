@@ -1427,7 +1427,8 @@ __declspec(dllexport) void __cdecl ZTK_UpdateDevCheat(void *board)
             if (hwnd) ScreenToClient(hwnd, &pt);
             fx_x = pt.x;
             fx_y = pt.y;
-            HMODULE hMod = GetModuleHandleA("zumareshandler.dll");
+            HMODULE hMod = GetModuleHandleA("zumadisplay.dll");
+            if (!hMod) hMod = GetModuleHandleA("zumareshandler.dll");
             if (hMod) {
                 typedef void (__cdecl *fn_S2G)(int sx, int sy, int *gx, int *gy);
                 fn_S2G pfn = (fn_S2G)GetProcAddress(hMod, "ZRH_ScreenToGameCoords");

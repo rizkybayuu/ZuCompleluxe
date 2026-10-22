@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """patch_customres.py - Inject section .zres and apply dynamic resolution PE hooks.
 Zero hardcoded RVAs: Dynamic AOB pattern scanning, idempotent architecture.
-Target module: modules\\zumareshandler.dll
+Target module: modules\\zumadisplay.dll
 """
 import argparse, json, os, re, struct, sys
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
@@ -120,7 +120,7 @@ def compute_pe_checksum(data, pe_offset):
 def patch_customres(input_exe, output_exe, width=800, height=600, sigs_path=None, moddir="modules"):
     w = max(width, 480)
     h = max(height, 320)
-    dllfile = "zumareshandler.dll"
+    dllfile = "zumadisplay.dll"
 
     if not sigs_path or not os.path.isfile(sigs_path):
         sigs_path = os.path.join(SCRIPT_DIR, "customres_sigs.json")

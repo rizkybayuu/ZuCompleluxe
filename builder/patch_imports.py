@@ -39,6 +39,10 @@ NEW_DLLS = [
         'Anim_PreDraw',
         'Anim_LoadImage'
     ]),
+    ('zumasprite.dll', [
+        'ZSP_AnimateSprites',
+        'ZSP_IsActive'
+    ]),
     ('zumaextracolor.dll', [
         'ZEC_ExtractAll',
         'ZEC_GetBallImage',

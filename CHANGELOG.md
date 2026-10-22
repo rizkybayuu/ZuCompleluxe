@@ -109,9 +109,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Total Modular Sidecar Count: 7 → 8**:
-  - `build_full.bat` compiles and deploys all 8 modules (`zumadllchecker.dll`, `zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumareshandler.dll`).
-  - `zumadllchecker.dll` pre-launch diagnostic window displays status checks for all 8 sidecars in real time.
+- **Total Modular Sidecar Count: 7 → 10 (Decoupled Architecture)**:
+  - Decoupled `zumareshandler.dll` into:
+    - **`zumadisplay.dll`**: Low-level DirectDraw & window driver (`.zres`, F11 & Alt+Enter borderless fullscreen toggle, PrimarySurface::Blt fit-to-screen blit hook, ScreenToClient/ClientToScreen coordinate remapping, outscreen brick border rendering, and `CreateFileA` asset redirection).
+    - **`zumareshandler.dll`**: Engine UI & coordinate layout patcher (dynamic AOB memory scanning and layout adjustments across 20+ screens, modal dialog universal centering VTable hook, gameplay board clip rect expansion, and stone menubar HUD margin synchronization).
+  - Decoupled `zumawebp.dll` into:
+    - **`zumawebp.dll`**: Animated WebP level background engine (`bg.webp` playback at native 1:1 aspect ratio) and PopCap ImageLib asset loader interceptor.
+    - **`zumasprite.dll`**: Multi-layer animated sprite engine (layer 0..4 node traversal, `LevelDesc` coordinate matching, and alpha-preserving transparent playback).
+  - `build_full.bat` compiles and deploys all 10 modules (`zumadllchecker.dll`, `zumawebp.dll`, `zumasprite.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumadisplay.dll`, `zumareshandler.dll`).
+  - `zumadllchecker.dll` pre-launch diagnostic window dynamically displays status checks for all 10 sidecars in real time.
 
 ---
 

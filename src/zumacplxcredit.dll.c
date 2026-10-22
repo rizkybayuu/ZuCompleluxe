@@ -456,7 +456,8 @@ EXPORT void __cdecl ZCC_PreDrawCreditLine(void *creditsScreen, void *g, void *fo
                 if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt)) {
                     mx = pt.x;
                     my = pt.y;
-                    HMODULE hMod = GetModuleHandleA("zumareshandler.dll");
+                    HMODULE hMod = GetModuleHandleA("zumadisplay.dll");
+                    if (!hMod) hMod = GetModuleHandleA("zumareshandler.dll");
                     if (hMod) {
                         typedef void (__cdecl *fn_S2G)(int, int, int *, int *);
                         fn_S2G pfn = (fn_S2G)GetProcAddress(hMod, "ZRH_ScreenToGameCoords");

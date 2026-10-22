@@ -27,10 +27,12 @@ static ModuleDep g_modules[] = {
     { "zumacplxcredit.dll", "zumacplxcredit.dll", "Developer Credits Screen Mod",        false, false, false },
     { "zumacustommap.dll",  "zumacustommap.dll",  "Gauntlet Custom Map Extender",        false, false, false },
     { "zumatestingkit.dll", "zumatestingkit.dll", "Dev Testing Kit & Secret Temple 5",   false, false, false },
-    { "zumawebp.dll",       "zumawebp.dll",       "Animated WebP Asset Loader",          false, false, true  },
+    { "zumawebp.dll",       "zumawebp.dll",       "Animated WebP Background Engine",     false, false, true  },
+    { "zumasprite.dll",     "zumasprite.dll",     "Multi-Layer Animated Sprite Engine",  false, false, true  },
     { "zumaextrapath.dll",  "zumaextrapath.dll",  "Multi-Path Curve Engine (4-10)",      false, false, true  },
     { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false, true  },
-    { "zumareshandler.dll",  "zumareshandler.dll",  "Resolution & Letterbox Display Handler",         false, false, true  }
+    { "zumadisplay.dll",    "zumadisplay.dll",    "Display & Window Driver (F11/DD)",    false, false, true  },
+    { "zumareshandler.dll", "zumareshandler.dll", "Resolution & UI Layout Patcher",      false, false, true  }
 };
 
 #define MODULE_COUNT ((int)(sizeof(g_modules) / sizeof(g_modules[0])))
@@ -331,11 +333,11 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
         g_hBtnQuit = CreateWindowExA(0, "BUTTON", "Quit",
                                      WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
-                                     484, 345, 68, 24, hwnd, (HMENU)IDC_BTN_QUIT, GetModuleHandle(NULL), NULL);
+                                     484, 387, 68, 24, hwnd, (HMENU)IDC_BTN_QUIT, GetModuleHandle(NULL), NULL);
 
         g_hBtnRun = CreateWindowExA(0, "BUTTON", "Run",
                                     WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
-                                    562, 345, 68, 24, hwnd, (HMENU)IDC_BTN_RUN, GetModuleHandle(NULL), NULL);
+                                    562, 387, 68, 24, hwnd, (HMENU)IDC_BTN_RUN, GetModuleHandle(NULL), NULL);
         return 0;
     }
 
@@ -481,7 +483,7 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         TextOutA(hdc, 432, 88, g_meta.fileName, (int)strlen(g_meta.fileName));
 
         /* --- 2. Sidecar Module Dependencies GroupBox --- */
-        RECT rcGroup2 = { 16, 120, 630, 334 };
+        RECT rcGroup2 = { 16, 120, 630, 376 };
 #ifdef ZUCOMPLELUXE_LITE
         DrawClassicGroupBox(hdc, &rcGroup2, " Sidecar Module Dependencies (modules\\) [Lite Edition] ", colBorder, colBg, colTextPri, hFontSemibold);
 #else
@@ -563,10 +565,10 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         SelectObject(hdc, hFontNote);
         SetTextColor(hdc, colTextSec);
 #ifdef ZUCOMPLELUXE_LITE
-        TextOutA(hdc, 20, 340, "Lite Edition: Core mods only. WebP, Multi-Path & 11-Colors disabled.", 68);
-        TextOutA(hdc, 20, 356, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
+        TextOutA(hdc, 20, 382, "Lite Edition: Core mods only. WebP, Multi-Path & 11-Colors disabled.", 68);
+        TextOutA(hdc, 20, 398, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
 #else
-        TextOutA(hdc, 20, 349, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
+        TextOutA(hdc, 20, 391, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
 #endif
 
         DeleteObject(hFontBold);
@@ -681,6 +683,7 @@ static void DisableLiteExcludedModules(void) {
 
     const char *targets[] = {
         "modules\\zumawebp.dll",
+        "modules\\zumasprite.dll",
         "modules\\zumaextrapath.dll",
         "modules\\zumaextracolor.dll"
     };
@@ -690,7 +693,7 @@ static void DisableLiteExcludedModules(void) {
         DWORD secSize = sec->Misc.VirtualSize ? sec->Misc.VirtualSize : sec->SizeOfRawData;
         BYTE *secStart = (BYTE*)hExe + sec->VirtualAddress;
 
-        for (int t = 0; t < 3; t++) {
+        for (int t = 0; t < 4; t++) {
             size_t tlen = strlen(targets[t]);
             if (secSize < tlen) continue;
             for (DWORD j = 0; j <= secSize - tlen; j++) {
@@ -736,7 +739,7 @@ __declspec(dllexport) int __cdecl ZDC_RunChecker(void) {
     wc.hbrBackground = NULL;
     RegisterClassExA(&wc);
 
-    RECT rc = { 0, 0, 646, 380 };
+    RECT rc = { 0, 0, 646, 422 };
     DWORD dwStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     DWORD dwExStyle = WS_EX_DLGMODALFRAME;
     AdjustWindowRectEx(&rc, dwStyle, FALSE, dwExStyle);

@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 setlocal EnableDelayedExpansion
 set "SCRIPT_PATH=%~f0"
 cd /d "%~dp0"
@@ -389,14 +389,14 @@ if not exist "!TARGET_ZUMA_DIR!\modules" (
 )
 
 REM =======================================================================
-REM [PRIORITY 4] Building Sidecar DLLs (Full: 7 Sidecars)
+REM [PRIORITY 4] Building Sidecar DLLs (Full: 10 Sidecars)
 REM =======================================================================
-for %%D in (zumadllchecker.dll zumawebp.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumareshandler.dll ) do (
+for %%D in (zumadllchecker.dll zumawebp.dll zumasprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
 echo -------------------------------------------------------
-echo  [FILE 1/8] Building zumadllchecker.dll - Module and Dependency Checker ...
+echo  [FILE 1/10] Building zumadllchecker.dll - Module and Dependency Checker ...
 echo -------------------------------------------------------
 set "OUT=zumadllchecker.dll"
 set "SRC=src\zumadllchecker.dll.c"
@@ -412,7 +412,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/8] Building zumawebp.dll - animated WebP sidecar ...
+echo  [FILE 2/10] Building zumawebp.dll - animated WebP sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumawebp.dll"
 set "SRC=src\zumawebp.dll.c src\zumawebp_player.c"
@@ -434,7 +434,28 @@ if "!WEBP_OK!"=="1" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/8] Building zumaextrapath.dll - extra path sidecar ...
+echo  [FILE 3/10] Building zumasprite.dll - multi-layer animated sprite engine ...
+echo -------------------------------------------------------
+set "OUT=zumasprite.dll"
+set "SRC=src\zumasprite.dll.c src\zumawebp_player.c"
+set "EXPORT=ZSP_AnimateSprites"
+set "XFLAGS="
+set "LIBS=-lwebpdemux -lwebp -lsharpyuv -lm"
+
+if "!WEBP_OK!"=="1" (
+    call builder\bootstrap.bat compile_dll
+    if errorlevel 1 (
+        echo [WARNING] Compilation of zumasprite.dll failed, skipping optional sidecar...
+        set "DLL_STATUS_zumasprite.dll=failed"
+    )
+) else (
+    echo [SKIP] zumasprite.dll omitted - compiler missing 32-bit libwebp development libraries.
+    set "DLL_STATUS_zumasprite.dll=skipped (no libwebp)"
+)
+echo.
+
+echo -------------------------------------------------------
+echo  [FILE 4/10] Building zumaextrapath.dll - extra path sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextrapath.dll"
 set "SRC=src\zumaextrapath.dll.c"
@@ -450,7 +471,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/8] Building zumaextracolor.dll - 11-color sidecar ...
+echo  [FILE 5/10] Building zumaextracolor.dll - 11-color sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextracolor.dll"
 set "SRC=src\zumaextracolor.dll.c"
@@ -466,7 +487,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/8] Building zumacustommap.dll - Gauntlet custom map sidecar ...
+echo  [FILE 6/10] Building zumacustommap.dll - Gauntlet custom map sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacustommap.dll"
 set "SRC=src\zumacustommap.dll.c"
@@ -482,7 +503,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 6/8] Building zumacplxcredit.dll - Developer Credits sidecar ...
+echo  [FILE 7/10] Building zumacplxcredit.dll - Developer Credits sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacplxcredit.dll"
 set "SRC=src\zumacplxcredit.dll.c"
@@ -498,7 +519,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 7/8] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
+echo  [FILE 8/10] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumatestingkit.dll"
 set "SRC=src\zumatestingkit.dll.c"
@@ -514,7 +535,23 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 8/8] Building zumareshandler.dll - Resolution ^& Viewport Config ...
+echo -------------------------------------------------------
+echo  [FILE 9/10] Building zumadisplay.dll - Display ^& Window Driver ...
+echo -------------------------------------------------------
+set "OUT=zumadisplay.dll"
+set "SRC=src\zumadisplay.dll.c"
+set "EXPORT=ZDISP_IsActive"
+set "XFLAGS=-DTARGET_W=!CUSTOM_W! -DTARGET_H=!CUSTOM_H!"
+set "LIBS=-luser32 -lgdi32"
+call builder\bootstrap.bat compile_dll
+if errorlevel 1 (
+    echo [ERROR] zumadisplay.dll build failed.
+    if "!NON_INTERACTIVE!"=="0" pause
+    exit /b 1
+)
+echo.
+
+echo  [FILE 10/10] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
 echo -------------------------------------------------------
 set "OUT=zumareshandler.dll"
 set "SRC=src\zumareshandler.dll.c"
@@ -611,8 +648,8 @@ if errorlevel 1 (
 )
 echo [OK] Developer Testing Kit support applied.
 
-REM 9. Resolution ^& Viewport Config via .zres and zumareshandler.dll
-echo [PATCHING] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumareshandler.dll...
+REM 9. Resolution ^& Viewport Config via .zres and zumadisplay.dll
+echo [PATCHING] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumadisplay.dll...
 "!PYTHON_BIN!" "builder\patch_customres.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" -W !CUSTOM_W! -H !CUSTOM_H! >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_customres.py"

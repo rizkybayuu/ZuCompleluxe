@@ -1,9 +1,9 @@
 # Sidecar DLL Overview
 
-ZuCompleluxe injects eight sidecar DLLs into Zuma Deluxe (v1.0.0.1) at runtime. Each DLL is loaded lazily via a trampoline embedded in its corresponding PE section in `Zuma.exe`. The sections are injected by the Python builder scripts in `builder/`.
+ZuCompleluxe injects ten modular sidecar DLLs into Zuma Deluxe (v1.0.0.1) at runtime. Modules are loaded cleanly via section `.zres` and the dynamic module loader stub (`.zldr` in `.zdata`). The sections are synthesized and injected by the Python builder pipeline in `builder/`.
 
 > [!NOTE]
-> The `modules/` directory (compiled output) is excluded from version control. Run `build_full.bat` to compile all eight sidecars.
+> The `modules/` directory (compiled output) is excluded from version control. Run `build_full.bat` to compile all ten sidecars.
 
 ---
 
@@ -11,29 +11,35 @@ ZuCompleluxe injects eight sidecar DLLs into Zuma Deluxe (v1.0.0.1) at runtime. 
 
 | DLL | Source | PE Section | Key Exports | Purpose |
 |---|---|---|---|---|
-| `zumadllchecker.dll` | `src/zumadllchecker.dll.c` | `.zdlc` | `ZDC_Check` | Startup diagnostic dialog. Verifies that all expected sidecar DLLs are present and valid before the game proceeds. |
-| `zumawebp.dll` | `src/zumawebp.dll.c` | `.zwbp` | `ZWP_Init`, `ZWP_Render` | Animated WebP playback. Replaces the static splash/intro image with a looping WebP animation rendered into the DirectDraw surface. |
-| `zumaextrapath.dll` | `src/zumaextrapath.dll.c` | `.zep` | `ZEP_Init`, `ZEP_LevelStart`, `ZEP_LevelEnd`, `ZEP_ExtraCount` | Extra curve paths (curve4..curve10). Parses `levels/levels.xml` for custom `<Graphics>` curve attributes and loads matching `.dat` / CURV binary files. Stage 2 patch (`patch_extrapath_stage2.py`) activates runtime hooks for path selection. |
-| `zumaextracolor.dll` | `src/zumaextracolor.dll.c` | `.zec` | `ZEC_Init`, `ZEC_GetColor` | 11-color ball palette extension. Expands the vanilla 7-color ball limit to 11, mapping extra color indices to new sprite frames. |
-| `zumacustommap.dll` | `src/zumacustommap.dll.c` | `.zcm` | `ZCM_Init`, `ZCM_Load` | Custom Gauntlet map support. Allows loading of user-defined level maps outside the vanilla map set. |
-| `zumacplxcredit.dll` | `src/zumacplxcredit.dll.c` | `.zcc` | `ZCC_Init`, `ZCC_DrawLine`, `ZCC_OnMouseDown` | Developer credits system. Adds custom credit entries (entries 39–41 including a GitHub button), intercepts the credits draw loop (Cave B), and handles mouse click routing (Cave C). See `docs/credits_system.md` for the Cave C `__thiscall` crash fix. |
-| `zumatestingkit.dll` | `src/zumatestingkit.dll.c` | `.ztk` | `ZTK_Init`, `ZTK_HUD` | Developer testing kit. Provides an in-game HUD overlay (FPS, resolution, frame time) and a middle-click score differential popup. |
-| `zumareshandler.dll` | `src/zumareshandler.dll.c` | `.zres` | `ZRH_Init`, `ZRH_GetScale`, `ZRH_Resize` | **Main resolution & viewport handler.** Performs IAT hook (`kernel32!CreateFileA`) for asset filesystem redirection, dynamic AOB UI coordinate patching, VTable hooks for widget/screen resize, and credits scroll loop fix (`CreditsScrollResetY`). |
+| `zumadllchecker.dll` | `src/zumadllchecker.dll.c` | `.zdata` (`.zldr`) | `ZDC_RunChecker` | Pre-launch diagnostic dialog. Inspects all 10 sidecars in `modules/`, reports integrity status (`[OK] Required` / `[OK] Present`), and enables launching Zuma Deluxe. |
+| `zumawebp.dll` | `src/zumawebp.dll.c` | `.anim` | `Anim_PreDraw`, `Anim_LoadImage`, `Anim_LevelLoad` | Animated WebP level background engine. Streams and loops `levels/<id>/bg.webp` at native 1:1 pixel aspect ratio onto the level background surface, and intercepts PopCap ImageLib. |
+| `zumasprite.dll` | `src/zumasprite.dll.c` | `.zdata` (`.zldr`) | `ZSP_AnimateSprites`, `ZSP_IsActive` | Multi-layer animated sprite engine. Traverses `Level` linked lists across layers 0..4, resolves sprite coordinates and priorities from `LevelDesc`, and renders alpha-preserving WebP animations. |
+| `zumaextrapath.dll` | `src/zumaextrapath.dll.c` | `.zep`, `.zep2` | `ZEP_BindExtras`, `ZEP_LevelStart`, `ZEP_AddHole`, `ZEP_ExtraCount` | Multi-path curve engine (curve4..curve10). Parses `levels/levels.xml` for custom `<Graphics>` curve attributes, synchronizes with `LevelDesc`, and activates curve4..10 runtime hooks. |
+| `zumaextracolor.dll` | `src/zumaextracolor.dll.c` | `.zcol` | `ZEC_ExtractAll`, `ZEC_GetBallImage`, `ZEC_ApplyColors` | 11-ball color pipeline engine. Expands the vanilla 4-to-6 color system to 11 full colors (adding Orange, Navy, Cyan, Black, Cream), managing color pools, palettes, and powerups. |
+| `zumacustommap.dll` | `src/zumacustommap.dll.c` | `.zcm` | `zcm_AdjustCount`, `zcm_PickGauntletLevel`, `zcm_GetSrcId` | Gauntlet custom map extender. Enables arbitrary user-created maps in Gauntlet mode beyond the vanilla set. |
+| `zumacplxcredit.dll` | `src/zumacplxcredit.dll.c` | `.zcc` | `ZCC_GetCreditsTable`, `ZCC_PreDrawCreditLine`, `ZCC_OnMouseDown` | Developer credits screen mod. Adds extended credits entries (entries 39–41 including an interactive GitHub button), intercepts the credits draw loop, and preserves calling conventions. |
+| `zumatestingkit.dll` | `src/zumatestingkit.dll.c` | `.ztk` | `ZTK_IsActive`, `ZTK_OnUserDialogInit`, `ZTK_DrawHelpScreen` | Developer testing kit & Secret Temple 5. Provides dev HUD, middle-click score differential popup, stage selector, unlock cheat, and Secret Temple 5 gauntlet doors. |
+| `zumadisplay.dll` | `src/zumadisplay.dll.c` | `.zres` | `ZDISP_IsActive`, `ZDISP_ToggleFullscreen`, `ZDISP_ScreenToGameCoords`, `ZDISP_GameToScreenCoords`, `ZDISP_DrawHappyEnding` | Display & window driver. DirectDraw windowed mode initialization (DDSCL_NORMAL), F11 & Alt+Enter borderless fullscreen toggle, PrimarySurface::Blt letterbox fit blit hook, ScreenToClient/ClientToScreen remapping, outscreen stone border rendering, and filesystem redirection hook. |
+| `zumareshandler.dll` | `src/zumareshandler.dll.c` | `.zdata` (`.zldr`) | `ZRH_IsActive`, `ZRH_ScreenToGameCoords`, `ZRH_GameToScreenCoords`, `ZRH_IsFullscreen`, `ZRH_ApplyPatches` | Resolution & UI layout patcher. Applies dynamic AOB memory scanning and layout adjustments across 20+ screens, modal dialog universal centering VTable hook (`SetupDialog`), gameplay board clip rect expansion, and stone menubar HUD margin synchronization. |
 
 ---
 
 ## Architecture Notes
 
-### Loading Mechanism
-Each PE section contains a minimal `ZTable` descriptor and a lazy-loading trampoline. On the first relevant graphics or input call, the trampoline executes `LoadLibraryA` to load the corresponding DLL from `modules/`. All subsequent calls go directly to the DLL's hooked/exported functions.
+### Separation of Concerns: Display Driver vs UI Layout Patcher
+In v0.5.0, resolution management is decoupled into two specialized modules:
+- **`zumadisplay.dll`**: Low-level window and DirectDraw interface driver. Manages window messages, fullscreen state, primary surface stretch blits, coordinate transformation mathematics, and filesystem redirection.
+- **`zumareshandler.dll`**: Engine layout patcher. Modifies screen coordinates in engine memory, expands clip rects, centers dialogs, and repositions in-game HUD elements.
 
-### Independence Guarantee
-Sidecars do **not** communicate with each other or depend on each other's internal state. All coordinate information is obtained independently via AOB pattern scanning at load time. This means any single DLL can be omitted without breaking the others.
+### Separation of Concerns: Backgrounds vs Multi-Layer Sprites
+WebP animation rendering is decoupled into:
+- **`zumawebp.dll`**: Level background animation (`bg.webp`), native 1:1 scale decoding, and static asset interception.
+- **`zumasprite.dll`**: Multi-layer sprite playback across sprite layers 0..4, `LevelDesc` coordinate matching, and alpha transparency blending.
 
 ### Build Variants
-- **`build_full.bat`** — Compiles all 8 sidecars, runs all patches, deploys to target `<zuma_dir>`.
-- **`build_lite.bat`** — Compiles the 4 core sidecars only (`zumawebp`, `zumaextrapath`, `zumaextracolor`, `zumatestingkit`).
+- **`build_full.bat`** — Compiles all 10 sidecars, applies all binary PE patches, generates assets, and verifies PE structural integrity.
+- **`build_lite.bat`** — Compiles core sidecars only (`zumadllchecker`, `zumacustommap`, `zumacplxcredit`, `zumatestingkit`).
 
-### Compiler
-Primary: **MinGW32 GCC** (`C:\msys64\mingw32\bin\gcc.exe`, `-m32 -O2 -s -shared -static-libgcc`)  
-Fallback: **Zig** (`python -m ziglang cc -target x86-windows-gnu -O2 -shared`)
+### Compiler Support
+- Primary: **MinGW32 GCC** (`gcc -m32 -O2 -s -shared -static-libgcc`)
+- Fallback: **Zig CC** (`python -m ziglang cc -target x86-windows-gnu -O2 -s -shared`)
