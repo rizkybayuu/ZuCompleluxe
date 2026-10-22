@@ -12,6 +12,8 @@ def generate_resized_images(w, h, game_dir, out_dir=None):
     with open(xml_path, 'r', encoding='utf-8', errors='ignore') as f:
         text = f.read()
 
+    w = max(w, 480)
+    h = max(h, 320)
     scale = min(w / 640.0, h / 480.0)
     print(f"[*] Generating assets for {w}x{h} (Scale = {scale:.4f}) into {target_img_dir}")
 

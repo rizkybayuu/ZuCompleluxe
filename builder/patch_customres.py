@@ -118,8 +118,13 @@ def compute_pe_checksum(data, pe_offset):
     return (checksum + length) & 0xFFFFFFFF
 
 def patch_customres(input_exe, output_exe, width=800, height=600, sigs_path=None, moddir="modules"):
-    w = max(width, 480)
-    h = max(height, 320)
+    MIN_W = 480
+    MIN_H = 320
+    if width < MIN_W or height < MIN_H:
+        print(f"[!] WARNING: Target resolution {width}x{height} is below minimum allowed ({MIN_W}x{MIN_H}).")
+        print(f"[!] Strictly clamping resolution to {max(width, MIN_W)}x{max(height, MIN_H)}.")
+    w = max(width, MIN_W)
+    h = max(height, MIN_H)
     dllfile = "zumadisplay.dll"
 
     if not sigs_path or not os.path.isfile(sigs_path):
@@ -324,6 +329,7 @@ def patch_customres(input_exe, output_exe, width=800, height=600, sigs_path=None
     blob = bytearray(size)
     struct.pack_into("<6I", blob, 0, 0x53455A52, INITDX, DDINIT, GFX, FILL, DS)
     struct.pack_into("<2I", blob, 0x40, 640, 480)   # default vanilla when DLL not active
+    struct.pack_into("<2I", blob, 0x48, w, h)         # target custom resolution metadata (min 480x320)
     blob[OFF_NAME:OFF_NAME + len(name)] = name
     blob[OFF_CODE:] = code
 

@@ -23,6 +23,9 @@
 #define TARGET_H 600
 #endif
 
+#define MIN_TARGET_W 480
+#define MIN_TARGET_H 320
+
 #define LW 640
 #define LH 480
 #define FC __attribute__((fastcall))
@@ -493,8 +496,8 @@ static void ApplyWindowGeometry(HWND h, int is_fullscreen) {
 static void ApplyMode(int windowed)
 {
     (void)windowed;
-    int W = TARGET_W < 480 ? 480 : TARGET_W;
-    int H = TARGET_H < 320 ? 320 : TARGET_H;
+    int W = TARGET_W < MIN_TARGET_W ? MIN_TARGET_W : TARGET_W;
+    int H = TARGET_H < MIN_TARGET_H ? MIN_TARGET_H : TARGET_H;
     int xo, yo;
     g_W = W; g_H = H;
     Offsets(W, H, &xo, &yo, NULL, NULL);
@@ -996,7 +999,12 @@ __declspec(dllexport) void __cdecl ZDISP_ScreenToGameCoords(int sx, int sy, int 
 __declspec(dllexport) void __cdecl ZDISP_GameToScreenCoords(int gx, int gy, int *sx, int *sy) { GameToScreenCoords(gx, gy, sx, sy); }
 __declspec(dllexport) int __cdecl ZDISP_IsFullscreen(void) { return g_IsFullscreen; }
 __declspec(dllexport) void __cdecl ZDISP_ToggleFullscreen(void) { ToggleFullscreen(); }
-__declspec(dllexport) void __cdecl ZDISP_GetDimensions(int *w, int *h) { if (w) *w = g_W; if (h) *h = g_H; }
+__declspec(dllexport) void __cdecl ZDISP_GetDimensions(int *w, int *h) {
+    int cur_w = g_W < MIN_TARGET_W ? MIN_TARGET_W : g_W;
+    int cur_h = g_H < MIN_TARGET_H ? MIN_TARGET_H : g_H;
+    if (w) *w = cur_w;
+    if (h) *h = cur_h;
+}
 
 /* Backwards-compatibility aliases for existing sidecars */
 __declspec(dllexport) int __cdecl ZRH_IsActive(void) { return ZDISP_IsActive(); }

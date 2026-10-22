@@ -261,14 +261,24 @@ if "!NON_INTERACTIVE!"=="0" if not defined CLI_CUSTOM_W if not defined CLI_CUSTO
         set "CUSTOM_W=800"
         set "CUSTOM_H=600"
     ) else if "!RES_CHOICE!"=="3" (
-        set /p "CUSTOM_W=Enter width  [default=800]: "
+        set /p "CUSTOM_W=Enter width  [min 480, default=800]: "
         if "!CUSTOM_W!"=="" set "CUSTOM_W=800"
-        set /p "CUSTOM_H=Enter height [default=600]: "
+        set /p "CUSTOM_H=Enter height [min 320, default=600]: "
         if "!CUSTOM_H!"=="" set "CUSTOM_H=600"
     ) else (
         set "CUSTOM_W=640"
         set "CUSTOM_H=480"
     )
+)
+
+REM Enforce strict minimum resolution limit: 480x320
+if !CUSTOM_W! LSS 480 (
+    echo [WARNING] Requested width !CUSTOM_W! is below minimum allowed ^(480x320^). Clamping to 480.
+    set "CUSTOM_W=480"
+)
+if !CUSTOM_H! LSS 320 (
+    echo [WARNING] Requested height !CUSTOM_H! is below minimum allowed ^(480x320^). Clamping to 320.
+    set "CUSTOM_H=320"
 )
 
 set "CUSTOM_RES=0"
@@ -401,7 +411,7 @@ echo -------------------------------------------------------
 set "OUT=zumadllchecker.dll"
 set "SRC=src\zumadllchecker.dll.c"
 set "EXPORT=ZDC_RunChecker"
-set "XFLAGS="
+set "XFLAGS=-DTARGET_W=!CUSTOM_W! -DTARGET_H=!CUSTOM_H!"
 set "LIBS=-lversion -luxtheme -ldwmapi -lgdi32 -luser32 -ladvapi32 -lshell32 -lkernel32"
 call builder\bootstrap.bat compile_dll
 if errorlevel 1 (

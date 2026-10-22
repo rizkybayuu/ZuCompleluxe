@@ -21,6 +21,9 @@
 #define TARGET_H 600
 #endif
 
+#define MIN_TARGET_W 480
+#define MIN_TARGET_H 320
+
 #define LW 640
 #define LH 480
 #define FC __attribute__((fastcall))
@@ -81,8 +84,8 @@ static void Offsets(int W, int H, int *xo, int *yo, int *cw, int *ch)
 
 static void InitResolutionState(void)
 {
-    g_W = TARGET_W < 480 ? 480 : TARGET_W;
-    g_H = TARGET_H < 320 ? 320 : TARGET_H;
+    g_W = TARGET_W < MIN_TARGET_W ? MIN_TARGET_W : TARGET_W;
+    g_H = TARGET_H < MIN_TARGET_H ? MIN_TARGET_H : TARGET_H;
     ZRES_Api.dim[0] = g_W;
     ZRES_Api.dim[1] = g_H;
     Offsets(g_W, g_H, &ZRES_Api.off[0], &ZRES_Api.off[1], NULL, NULL);
