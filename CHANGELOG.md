@@ -12,83 +12,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Arbitrary Custom Resolution Engine (`zumareshandler.dll` & `.zres` PE section)**:
-  - Replaced the old fixed-size `zumacustomres.dll` / `zumaresconfig.dll` approach with a fully dynamic resolution handler, `zumareshandler.dll`, compiled as a sidecar and injected via a new `.zres` PE section.
-  - Accepts any target resolution ≥ 480×320 (no upper limit), passed as `-W <width> -H <height>` to `build_full.bat` or interactively via the prompt at build time.
+  - Dynamic resolution handler `zumareshandler.dll` injected via new `.zres` PE section, supporting any target resolution ≥ 480×320 (no upper ceiling). Configured via `-w <width> -h <height>` flags in `build_full.bat` or interactively at build time.
   - Scales all UI coordinates, fonts, and gameplay viewports uniformly using letterboxed aspect-ratio fit: `scale = min(W/640, H/480)`, with pixel-exact `X_offset = (W - content_w) / 2` and `Y_offset = (H - content_h) / 2` margins.
-  - Fully repositions every screen: `LoadingScreen`, `TitleScreen`, `MainMenu`, `AdventureMap`, `PracticeScreen` (Gauntlet), `UserDialog`, `OptionsScreen`, `HelpScreen`, `InGameHUD` (Board + Menubar), `CreditsScreen`, `CompletionScreen`.
-  - All 100+ coordinate patch sites resolved via AOB signature scanning at runtime — zero hardcoded virtual addresses in `zumareshandler.dll`.
-  - `ZRH_Init`, `ZRH_GetScale`, `ZRH_Resize` exports for external sidecar interop.
+  - Fully repositions every screen: `LoadingScreen`, `TitleScreen`, `MainMenu`, `AdventureMap`, `PracticeScreen` (Gauntlet), `UserDialog`, `OptionsScreen`, `HelpScreen`, `InGameHUD` (Board + Menubar), `CreditsScreen`, and `CompletionScreen`.
+  - All 100+ coordinate patch sites resolved via dynamic AOB signature scanning at runtime — zero hardcoded virtual addresses in `zumareshandler.dll`.
+  - Exports `ZRH_Init`, `ZRH_GetScale`, `ZRH_Resize` for external sidecar interop.
 
-- **Borderless Fullscreen Mode & F11 Toggle**:
-  - `zumareshandler.dll` subclasses the game HWND via `SetWindowLongPtrA` to intercept `WM_KEYDOWN`.
-  - Pressing **F11** (or **Alt+Enter**) calls `ToggleFullscreen()`: toggles between windowed and borderless fullscreen at runtime without restarting the game.
-  - Fullscreen applies `SetWindowLongPtrA(GWL_STYLE, WS_POPUP)`, moves the window to `(0,0)` with the full monitor dimensions via `GetSystemMetrics`, and patches the `ZumaApp` fullscreen flag and DirectDraw cooperative-level flag in memory.
-  - A `PrimarySurface::Blt` hook performs a letterboxed `fit-to-screen` stretch blit from the game surface to the actual monitor, with `ClearFullscreenBorders` filling pillarbox/letterbox margins with solid black.
-  - Hooked `ScreenToClient` and `ClientToScreen` transparently remap all mouse coordinates through the letterbox transform, so cursor tracking, button hit-testing, and projectile aiming remain pixel-perfect in fullscreen.
+- **Borderless Fullscreen Mode & F11 Toggle (`zumareshandler.dll`)**:
+  - `zumareshandler.dll` subclasses the game window (`GWL_WNDPROC`) to intercept `WM_KEYDOWN`.
+  - Pressing **F11** (or **Alt+Enter**) calls `ToggleFullscreen()`: toggles between windowed and borderless fullscreen on-the-fly without restarting the game.
+  - In fullscreen, applies `WS_POPUP`, spans `(0,0)` across full display dimensions via `GetSystemMetrics`, and synchronizes `ZumaApp` and DirectDraw cooperative flags in memory.
+  - A hooked `PrimarySurface::Blt` executes a letterboxed `fit-to-screen` stretch blit to the physical monitor, while `ClearFullscreenBorders` fills pillarbox/letterbox margins with solid black.
+  - Hooked `ScreenToClient` and `ClientToScreen` transparently remap all cursor coordinates through the letterbox transform, ensuring aiming, button hit-testing, and score popups remain pixel-accurate in fullscreen.
 
-- **Outscreen Border Renderer** (`outscreen_data.h` + `zumareshandler.dll`):
-  - In non-fullscreen windowed mode with pillarbox/letterbox margins, or in Menu/Credits/HelpScreen fullscreen mode, the out-of-content areas are filled with a tiling `outscreen.jpg` brick texture (160×160 px) instead of solid black.
-  - Brick texture is embedded directly as a C array in `src/outscreen_data.h` (committed to the repo) and reconstructed as an in-memory `PopCap MemoryImage` at runtime — no dependency on the game's asset filesystem.
+- **Outscreen Brick Border Renderer (`outscreen_data.h` & `zumareshandler.dll`)**:
+  - In windowed letterbox/pillarbox margins or menu/credits screens, out-of-content areas are rendered with a seamless 160×160 px tiling brick texture (`outscreen.jpg`).
+  - Embedded as a C array in `src/outscreen_data.h` and instantiated as an in-memory `PopCap MemoryImage` at runtime, completely eliminating external filesystem dependencies.
 
-- **Smart In-Game Stone Menubar Generator** (`builder/patch_menubar.py`):
-  - Synthesizes `menubar.jpg` and `_menubar.gif` (alpha mask) for any arbitrary target resolution from reference tile assets stored in `assets/media/`.
-  - **Design constraint**: The 5 HUD compartments (Lives, Stage/Level, Score, Zuma Bar, Menu) are always rendered at native `1:1` unscaled size; only the bridge segments between them are stretched or trimmed.
-  - At narrow widths (≈ 480 px), bridge tile alpha is smoothstep-blended to zero so seams vanish gracefully.
-  - Menubar margins (`top`, `bottom`, `left`, `right`) are correspondingly patched in `Zuma.exe` via AOB using `MenubarMarginTop`, `MenubarMarginBottom`, `MenubarMarginLeft`, `MenubarMarginRight` signatures.
-  - Exposes `calc_hud_coords(w)` for synchronizing HUD element positions with `zumareshandler.dll` coordinate patches.
-  - CLI: `python builder/patch_menubar.py <zuma_dir> --width <W> --height <H>`.
+- **Smart In-Game Stone Menubar Generator (`builder/patch_menubar.py`)**:
+  - Synthesizes `menubar.jpg` and `_menubar.gif` for any arbitrary target width from master tile assets in `assets/media/`.
+  - Preserves the 5 HUD compartments (Lives, Stage/Level, Score, Zuma Bar, Menu) at native `1:1` unscaled size (`zero gepeng`); only bridge filler segments are stretched or trimmed. Bridge alpha smoothstep-blends to zero at narrow widths (≈ 480 px).
+  - Dynamically patches menubar margins (`top`, `bottom`, `left`, `right`) in `Zuma.exe` via AOB and synchronizes HUD element positions via `calc_hud_coords(w)`.
 
-- **`HappyEnding` Fit-To-Viewport Hook** (`zumareshandler.dll`):
-  - The `happy ending` credits image (`happyending.jpg`) is drawn via a hooked `DrawImage` call that automatically fits and centers the image in the current content viewport, using the same outscreen tiling border fill on side margins — consistent with all other full-page screens.
-
-- **Credits Screen Seamless Loop Fix** (`zumareshandler.dll`):
-  - `CreditsScrollStartY` and `CreditsScrollResetY` patches replace the vanilla hardcoded reset Y value of `520` with `TARGET_H + 20`, so the credits scroll smoothly from below the actual screen edge and loop without pop-in at any resolution.
-
-- **Floating Score Text Cursor Fix in Fullscreen** (`zumareshandler.dll`):
-  - Middle-click floating score text (`+<diff>`) in `zumatestingkit.dll` was appearing offset from the cursor in fullscreen mode. The hooked `ScreenToClient` in `zumareshandler.dll` corrects the coordinate transform, so the floating text always spawns exactly at the cursor position regardless of resolution or fullscreen state.
+- **`HappyEnding` Fit-To-Viewport Hook (`zumareshandler.dll`)**:
+  - Intercepts `happyending.jpg` credits rendering to fit and center the graphic within the content viewport, applying tiling outscreen brick margins to match other full-screen sequences.
 
 - **New 8th Sidecar DLL: `zumareshandler.dll`**:
-  - Now compiled as the 8th sidecar (`FILE 8/8`) by `build_full.bat`, injected into `Zuma.exe` via `.zres` section (VA `0x00594000`, `[RX]`).
-  - `build_full.bat` now accepts `-w <width>` / `--width <width>` and `-h <height>` / `--height <height>` CLI arguments (or interactive prompt at build time).
-  - `builder/patch_customres.py` injects `.zres` and orchestrates AOB patches for all resolution-sensitive sites.
-  - `builder/patch_customres_assets.py` generates all scaled high-resolution UI assets (`imagescustomres/` directory) via Bicubic interpolation.
+  - Compiled as the 8th sidecar (`FILE 8/8`) by `build_full.bat` and dynamically loaded via `.zres` PE section (VA `0x00594000`, `[RX]`).
+  - `builder/patch_customres_assets.py` generates scaled high-resolution UI assets (`imagescustomres/`) via Bicubic interpolation.
 
-- **`assets/media/` Menubar Tile Set** (committed to repo):
-  - 22 reference tile images (`menubar_bridge_*.png`, `menubar_tile_*.png`, `_menubar_bridge_*.png`, `_menubar_tile_*.png`) and `outscreen.jpg` committed under `assets/media/` as source masters for the menubar generator and outscreen renderer.
-
-- **New documentation**:
-  - `docs/credits_system.md`: Cave A/B/C architecture, `__thiscall` crash fix, credits loop fix, GitHub button fullscreen, extended credits entries.
-  - `docs/sidecar_dll_overview.md`: Complete table of all 8 sidecars — name, source, PE section, key exports, purpose.
-  - `docs/repositioning_and_coordinate_spaces.md`: Exhaustive guide to coordinate space separations, child widget parenting rules, `SX_VAL` / `SY_VAL` / `SDIM_VAL` / `PARENT_LOCAL_*` macro system.
-  - `docs/unique_attributes_and_signatures.md`: Full AOB signature catalog (fully in English, updated for `zumareshandler.dll`).
+- **New Technical Documentation**:
+  - `docs/credits_system.md`: Cave A/B/C architecture, `__thiscall` calling convention analysis, loop fix, and fullscreen button routing.
+  - `docs/sidecar_dll_overview.md`: Complete matrix of all 8 sidecars (names, sources, PE sections, key exports, purposes).
+  - `docs/repositioning_and_coordinate_spaces.md`: Exhaustive guide to coordinate spaces, child parenting rules, and macro hierarchy (`SX_VAL` / `SY_VAL` / `SDIM_VAL` / `PARENT_LOCAL_*`).
+  - `docs/unique_attributes_and_signatures.md`: Complete AOB signature catalog updated for `zumareshandler.dll`.
 
 ### Fixed
 
-- **Cave C Access Violation (`0xc0000005` at `0x00592082`)** (`builder/patch_zccredit.py`):
-  - `Widget::MouseDown` uses `__thiscall` (game engine passes `this` in `ecx`). The C `__cdecl` call to `ZCC_OnMouseDown` clobbered `ecx` and `edx`. The vanilla fallback `mov byte ptr [ecx+0x1f], 1` then wrote to a corrupted address.
-  - Fix: Cave C now emits `push ecx` / `push edx` before the call and `pop edx` / `pop ecx` after, with stack argument offsets adjusted for the two saved registers. Crash at `0x00592082` fully resolved.
+- **Animated WebP Canvas Stretching & Aspect Distortion (`src/zumawebp.dll.c`)**:
+  - Fixed a critical regression where animated WebP backgrounds and sprites were stretched to fill destination dimensions (`dw, dh`), causing distorted aspect ratios in custom resolutions.
+  - Rebuilt `blit()` to enforce native 1:1 pixel rendering (`apa adanya, tidak distretch`) bounded by `min(sw, dw)` and `min(sh, dh)` with clean edge clearing.
+  - Implemented `find_sprite_webp_in_leveldesc` to accurately resolve sprite WebP files per layer from `LevelDesc` coordinates `(x, y)` and priority `k`, eliminating fallback to background animations.
+  - Added multi-tier pixel sampling (`sample_pixels`) supporting opaque (`alpha == 0xFF`), semi-transparent (`alpha > 0`), and uniform grid sampling, ensuring blended WebP animations maintain frame synchronization.
 
-- **GitHub Button Unresponsive in Fullscreen** (`src/zumacplxcredit.dll.c`):
-  - `open_github_url_()` now retrieves the game HWND via `FindWindowA("MainWindow", NULL)`, passes it to `ShellExecuteA`, and immediately calls `ShowWindow(hwnd, SW_MINIMIZE)` to iconify the fullscreen DirectDraw surface, bringing the browser to the foreground.
+- **Extra Paths 4..10 Ignoring Level Settings (`zumaextrapath.dll` & `builder/patch_extrapath_stage2.py`)**:
+  - In vanilla Zuma, `LevelDesc` only provides 3 inline `CurveDesc` structures (`+0xAC`, `+0x128`, `+0x1A4`). Extra paths 4..10 (`curve_idx >= 3`) failed to receive curve properties declared in `levels.xml` (`settings="<id>"` such as ball speed, start position, repeat count, score thresholds, acceleration, and timers).
+  - Implemented dynamic descriptor synchronization (`ZEP_SyncLevelDesc` / `zep_sync_level_desc_`), copying 96 bytes (`0x1C..0x7B`) of runtime settings from `CurveDesc[0]` (or level settings) into `extra_desc[k]` while preserving unique trajectory paths (`mPath`).
+  - Injected Cave N (`va_advance_sync`) in section `.zep2` at `STAGE2_ADVANCE_SYNC` (`0x0042173B`) before the `Board::AdvanceLevel` curve loop, ensuring extra paths 4..10 always advance with identical speed and difficulty settings.
 
-- **Credits Pop-In on Loop** (`src/zumareshandler.dll.c`):
-  - `CreditsScrollResetY` AOB patch replaces the hardcoded `520` reset threshold with `TARGET_H + 20`, eliminating the abrupt appearance of the credits title at the wrong Y on loop restart.
+- **Multi-Curve Color Progression Desynchronization (`builder/patch_extracolor.py`)**:
+  - Fixed an issue where `zumaextracolor.dll`'s `.zcol` color loop fell out of sync with `zumaextrapath.dll` on tracks with more than 3 curves.
+  - Unified the `.zcol` color loop to walk all active curve descriptors, apply `ZEC_ApplyColors` across all curves, respect manual `levels.xml` color overrides (`[edi + 0xE4]`), and clamp Lite edition curves to `<= 6` colors without corrupting extra curve arrays.
 
-- **All Coordinate Repositioning in Fullscreen**:
-  - Score popup, button hit boxes, mouse cursor conversion, dialog centering, and all HUD elements now correctly account for the letterbox offset when in borderless fullscreen mode.
+- **Testing Kit Crash on Middle-Click Cheat with > 3 Paths (`src/zumatestingkit.dll.c`)**:
+  - In vanilla Zuma, `[board + 0x68]` (`mActiveCurveMgrs`) points to `&board->mCurveMgr[0]` (3 curves). With `zumaextrapath.dll`, `[board + 0x68]` points to a dynamic heap array of up to 10 `CurveMgr*` pointers.
+  - Accessing `[board + 0x5C + i*4]` for `i >= 3` was reading `[board + 0x68]` itself (the pointer array), treating it as a `CurveMgr` object and calling `CurveMgr::DestroyAll` on the array pointer, causing an immediate Access Violation crash (`0xC0000005` at `0x0041132A`).
+  - Fixed the curve iteration loop to read from `active_curves[i]` (`*(void***)((char*)board + 0x68)`), properly destroying balls on all active curves (1..10) in Survival and Practice modes without crashes.
+
+- **Testing Kit Floating Score Cursor Offset in Fullscreen & Custom Resolutions (`src/zumatestingkit.dll.c`)**:
+  - Retrieved cursor position from widget manager coordinates (`wm->mX`, `wm->mY`) and mapped through `ZRH_ScreenToGameCoords`, ensuring `+<diff>` floating score text spawns squarely at the cursor in fullscreen and custom resolutions.
+
+- **True Geometric Dialog Centering (`src/zumatestingkit.dll.c`)**:
+  - Overrode PopCap's hardcoded vertical bias (`+210`) in `SetupDialog` to center modals symmetrically at `(screen_w - w)/2` and `(screen_h - h)/2`.
+
+- **Cave C Access Violation (`0xc0000005` at `0x00592082`) in Developer Credits (`builder/patch_zccredit.py`)**:
+  - `Widget::MouseDown` uses `__thiscall` (`ecx = this`). The C `__cdecl` call to `ZCC_OnMouseDown` clobbered `ecx` and `edx`. The vanilla fallback `mov byte ptr [ecx+0x1f], 1` then wrote to a corrupted address.
+  - Fixed Cave C to emit `push ecx` / `push edx` before the call and `pop edx` / `pop ecx` after, with stack argument offsets adjusted for the two saved registers. Crash at `0x00592082` fully resolved.
+
+- **GitHub Button Unresponsive in Fullscreen (`src/zumacplxcredit.dll.c`)**:
+  - `open_github_url_()` now passes the game HWND to `ShellExecuteA` and calls `ShowWindow(hwnd, SW_MINIMIZE)` to iconify the fullscreen DirectDraw surface, bringing the browser to the foreground.
+
+- **Credits Pop-In on Loop (`src/zumareshandler.dll.c`)**:
+  - `CreditsScrollResetY` and `CreditsScrollStartY` AOB patches replace the vanilla hardcoded `520` threshold with `TARGET_H + 20`, eliminating abrupt credit title appearance on loop restart at any resolution.
+
+- **Unified Sidecar Logging into `zumatest.log` (`src/zumareshandler.dll.c`)**:
+  - Replaced standalone `zuma_reshandler.log` with unified logging into `zumatest.log`, aligning `zumareshandler.dll` with all other sidecars and adhering strictly to the framework's Production Silent Mode.
 
 ### Changed
 
-- **`zumareshandler.dll` replaces `zumacustomres.dll` / `zumaresconfig.dll`**:
-  - `src/zumacustomres.dll.c` removed from the repository (`git rm`). `src/zumareshandler.dll.c` is the canonical source going forward.
-  - `.gitignore` updated to exclude the entire `modules/` directory (compiled build output).
-  - `build_full.bat` purge list updated to remove the stale `zumacustomres.dll` entry.
-  - `builder/patch_menubar.py` rewritten to remove all hardcoded local paths; now fully CLI-driven with `argparse`.
-  - All documentation updated to use `zumareshandler.dll` consistently.
-
-- **Total sidecar count: 7 → 8**:
-  - `build_full.bat` compile sequence now ends with `FILE 8/8: zumareshandler.dll`.
-  - `zumadllchecker.dll` diagnostic table updated to display all 8 modules.
+- **Total Modular Sidecar Count: 7 → 8**:
+  - `build_full.bat` compiles and deploys all 8 modules (`zumadllchecker.dll`, `zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumareshandler.dll`).
+  - `zumadllchecker.dll` pre-launch diagnostic window displays status checks for all 8 sidecars in real time.
 
 ---
 

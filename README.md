@@ -7,7 +7,7 @@
 > **License:** [MIT License](LICENSE.md)  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
-**ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), automated asset synthesis, a mandatory pre-launch integrity gatekeeper (`zumadllchecker.dll`), and 6 modular, fully optional feature sidecar DLLs.
+**ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), automated asset synthesis, a mandatory pre-launch integrity gatekeeper (`zumadllchecker.dll`), and 7 modular, fully optional feature sidecar DLLs.
 
 This framework represents the foundational engine layer (**v0.5.0**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
@@ -31,7 +31,7 @@ Modifications are isolated cleanly from vanilla game files:
 Unlike the 6 feature sidecars, `modules\zumadllchecker.dll` is a **strictly binding dependency**:
 - **Hard Gatekeeper Enforcement in `.zldr` (`0x0058C000`)**: Before loading any optional feature modules or executing game code, `.zldr` enforces `modules\zumadllchecker.dll`. If `zumadllchecker.dll` is missing or fails to load, `Zuma.exe` displays a modal error dialog and immediately terminates via `ExitProcess(1)`.
 - **Dynamic PE Version Metadata Extraction**: Reads `ProductName`, `CompanyName`, `FileVersion`, `SpecialBuild`, and `FileName` dynamically from `Zuma.exe`'s Win32 PE Version Resource (`VS_FIXEDFILEINFO` and `\VarFileInfo\Translation`) with zero hardcoded game strings.
-- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.5.0`), developer link (**Rizky Bayuu** -> `https://github.com/rizkybayuu`), license (`MIT License`), and real-time presence checks for all 7 modules in `modules\`, adapting automatically to Windows Light/Dark mode (`AppsUseLightTheme` + DWM Immersive Dark Mode).
+- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.5.0`), developer link (**Rizky Bayuu** -> `https://github.com/rizkybayuu`), license (`MIT License`), and real-time presence checks for all 8 modules in `modules\`, adapting automatically to Windows Light/Dark mode (`AppsUseLightTheme` + DWM Immersive Dark Mode).
 
 ### 3. 100% Independent & Optional Feature Sidecars (Zero-Dependency Graceful Degradation)
 Every feature sidecar DLL in ZuCompleluxe is completely optional and independent:
@@ -62,7 +62,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization.
   - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.5.0` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
-  - Verifies the status of all 7 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`) with `Run` and `Quit` controls.
+  - Verifies the status of all 8 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`) with `Run` and `Quit` controls.
 - **1-Click Direct Installation Folder Patcher (`build_full.bat` & `build_lite.bat`)**:
   - Opens a modern Windows Explorer folder selection dialog (`builder/select_folder.ps1`) featuring a custom **"Patch Folder"** button (or accepts a target directory via CLI `build_full.bat "<path>" /yes`).
   - **Universal Multi-Binary Adaptivity**:
@@ -102,31 +102,36 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Expands Zuma's 6 ball colors to 11 colors (`Blue`, `Yellow`, `Red`, `Green`, `Purple`, `White`, `Orange`, `Navy`, `Cyan`, `Black`, `Cream`) with dynamic stage/rank progression and PopCap resource tree walking.
 - **Animated WebP Backgrounds & Sprites (`zumawebp.dll` & `.anim`)**:
   - Integrated `libwebp` demuxing and decoding enabling animated backgrounds (`bg.webp`) and multi-layer sprites with extensionless XML resolution and `#1` WebP priority.
-- **Pure RX Code Caves & Clean PE Compliance (`verify_pe.py`)**:
-  - Zero code caves in `.text` padding, zero writable-executable (W+X) code caves, `.rdata` strictly read-only (`0x40000040`), and authentic PopCap DRM entry point `0x00589000`.
-
 - **Arbitrary Custom Resolution Engine (`zumareshandler.dll` & `.zres`)** *(New in v0.5.0)*:
-  - Dynamically scales every screen, dialog, and UI element to any target resolution >= 480x320 at runtime. Passed as `-w <W> -h <H>` to `build_full.bat` or entered interactively at build time.
+  - Dynamically scales every screen, dialog, and UI element to any target resolution >= 480x320 at runtime. Passed as `-w <W> -h <H>` to `build_full.bat` or entered interactively.
   - Letterboxed aspect-ratio fit: `scale = min(W/640, H/480)` with symmetric `X_offset`/`Y_offset` pillarbox margins. All 100+ coordinate patch sites resolved via AOB at `ZRH_Init` time.
   - Exports `ZRH_Init`, `ZRH_GetScale`, `ZRH_Resize` for external sidecar interop.
 - **Borderless Fullscreen & F11 Toggle (`zumareshandler.dll`)** *(New in v0.5.0)*:
   - Press **F11** (or **Alt+Enter**) during gameplay to toggle between windowed and borderless fullscreen without restarting the game.
-  - A `PrimarySurface::Blt` hook letterboxes the game viewport onto the monitor. Hooked `ScreenToClient`/`ClientToScreen` transparently remap all mouse coordinates — cursor tracking, button hit-testing, and projectile aiming are pixel-perfect in fullscreen.
+  - A `PrimarySurface::Blt` hook letterboxes the game viewport onto the monitor. Hooked `ScreenToClient` / `ClientToScreen` remap all mouse coordinates through the letterbox transform — cursor tracking, button hit-testing, and projectile aiming remain pixel-perfect in fullscreen.
 - **Outscreen Brick Border Renderer (`zumareshandler.dll` & `outscreen_data.h`)** *(New in v0.5.0)*:
   - Pillarbox/letterbox margins (windowed and fullscreen menu/credits screens) are filled with a tiling 160x160 px brick texture embedded as a C array in `src/outscreen_data.h` — no external file dependency at runtime.
 - **Smart Stone Menubar Generator (`builder/patch_menubar.py`)** *(New in v0.5.0)*:
-  - Synthesizes `menubar.jpg` and `_menubar.gif` for any target width from reference tile assets in `assets/media/`. HUD compartments (Lives, Stage, Score, Zuma Bar, Menu) are always rendered at native `1:1` scale; only bridge fill segments are stretched. Bridge alpha is smoothstep-blended to zero at narrow widths.
+  - Synthesizes `menubar.jpg` + `_menubar.gif` for any target width from reference tiles in `assets/media/`. HUD compartments (Lives, Stage, Score, Zuma Bar, Menu) are always native `1:1` scale; only bridge fill segments are stretched. Bridge alpha smoothstep-blended to zero at narrow widths.
   - Menubar HUD element positions are synchronized with `zumareshandler.dll` coordinate patches via `calc_hud_coords(w)`.
+- **Pure RX Code Caves & Clean PE Compliance (`verify_pe.py`)**:
+  - Zero code caves in `.text` padding, zero writable-executable (W+X) code caves, `.rdata` strictly read-only (`0x40000040`), and authentic PopCap DRM entry point `0x00589000`.
+
 ---
 
 ## Resolved Critical Bugs (from v0.2.0 to v0.5.0)
 
-### 0. Resolution Engine, Fullscreen & Credits (Resolved in v0.5.0)
-- **Cave C Access Violation ( x00592082)**: Cave C in .zcc now emits push ecx / push edx before calling ZCC_OnMouseDown (__cdecl) and pop edx / pop ecx after, so ecx (the __thiscall 	his pointer) is valid when the vanilla fallback mov byte ptr [ecx+0x1f], 1 executes.
-- **GitHub Button Unresponsive in Fullscreen**: open_github_url_() now passes the game HWND to ShellExecuteA and calls ShowWindow(hwnd, SW_MINIMIZE) to bring the browser to the foreground.
-- **Credits Pop-In on Loop**: CreditsScrollResetY AOB patch replaces hardcoded 520 with TARGET_H + 20, eliminating abrupt credit title reappearance on loop restart at any resolution.
-- **Score Popup Offset in Fullscreen**: Hooked ScreenToClient in zumareshandler.dll correctly maps cursor coordinates through the letterbox transform, so the middle-click floating score text spawns exactly at the cursor in fullscreen.
-- **Coordinate Repositioning in Fullscreen**: All dialog centering, HUD element positions, and hit-box calculations account for letterbox X_offset/Y_offset when in borderless fullscreen mode.
+### 0. Resolution Engine, Multi-Path Sync, WebP & Credits (Resolved in v0.5.0)
+- **Animated WebP Aspect & Sprite Resolution (`src/zumawebp.dll.c`)**: Corrected `blit()` to preserve native 1:1 pixel rendering (`apa adanya, tidak distretch`) bounded by `min(sw, dw)` and `min(sh, dh)` with proper edge clearing. Added `find_sprite_webp_in_leveldesc` for accurate sprite layer binding and multi-tier pixel sampling (`sample_pixels`) for semi-transparent WebP animations.
+- **Extra Paths 4..10 Level Settings Synchronization (`zumaextrapath.dll` & `builder/patch_extrapath_stage2.py`)**: Dynamically synchronizes 96 bytes (`0x1C..0x7B`) of runtime settings (speed, start distance, repeat count, score, timers, colors) from `CurveDesc[0]` into `extra_desc[k]` via `zep_sync_level_desc_`, triggered automatically before `Board::AdvanceLevel` via Cave N at `STAGE2_ADVANCE_SYNC` (`0x0042173B`).
+- **Multi-Curve Color Progression Desynchronization (`builder/patch_extracolor.py`)**: Unified the `.zcol` color loop to walk all active curve descriptors and apply `ZEC_ApplyColors` across all curves, respecting manual `levels.xml` overrides (`[edi + 0xE4]`) and clamping Lite curves to `<= 6` colors without corrupting extra curve arrays.
+- **Testing Kit Crash on Middle-Click Cheat with > 3 Paths (`src/zumatestingkit.dll.c`)**: Corrected curve iteration loop in `ZTK_UpdateDevCheat` to read from `active_curves[i]` (`*(void***)((char*)board + 0x68)`) rather than flat struct indexing (`[board + 0x5C + i*4]`), eliminating Access Violation crashes at `0x0041132A` when clearing tracks with 4 to 10 curves.
+- **Testing Kit Floating Score Cursor Offset in Fullscreen (`src/zumatestingkit.dll.c`)**: Retrieved cursor position from widget manager coordinates (`wm->mX`, `wm->mY`) and mapped through `ZRH_ScreenToGameCoords`, ensuring `+<diff>` floating score text spawns squarely at the cursor in fullscreen and custom resolutions.
+- **True Geometric Dialog Centering (`src/zumatestingkit.dll.c`)**: Overrode PopCap's hardcoded vertical bias (`+210`) in `SetupDialog` to center modals symmetrically at `(screen_w - w)/2` and `(screen_h - h)/2`.
+- **Cave C Access Violation (`0x00592082`)**: Cave C in `.zcc` now emits `push ecx` / `push edx` before calling `ZCC_OnMouseDown` (`__cdecl`) and `pop edx` / `pop ecx` after, preserving `ecx` for the vanilla fallback `mov byte ptr [ecx+0x1f], 1`.
+- **GitHub Button Unresponsive in Fullscreen**: `open_github_url_()` now passes the game HWND to `ShellExecuteA` and calls `ShowWindow(hwnd, SW_MINIMIZE)` to bring the browser to the foreground.
+- **Credits Pop-In on Loop**: `CreditsScrollResetY` and `CreditsScrollStartY` AOB patches replace hardcoded `520` with `TARGET_H + 20`, eliminating abrupt credit title appearance on loop restart at any resolution.
+- **Unified Sidecar Logging into `zumatest.log`**: Replaced standalone `zuma_reshandler.log` with unified logging into `zumatest.log`, aligning `zumareshandler.dll` with all other sidecars and adhering strictly to Production Silent Mode.
 
 ### 1. GameHouse Retail DRM, Engine Spatial Hash & Survival Cheat (Resolved in v0.4.2)
 - **Safe Section-Bound IAT Directory**: Fixed `DataDirectory[12]` (IAT) calculation in `builder/patch_imports.py` to preserve original IAT bounds (`RVA=0xFE000, Size=0x398`) and restrict fallback calculations to `.rdata`, preventing Windows PE Loader from marking the GameHouse DRM `GARR` section as read-only and eliminating the fatal `0xC0000005` crash in `zumares.dll` (`xor byte ptr [eax], 0x83`).
@@ -213,7 +218,7 @@ ZuCompleluxe/
 │   ├── zumatestingkit.dll.c      # Virtual DevTester profile, Temple 5, MMB cheat & DevTester Guide
 │   ├── zumawebp.dll.c            # Animated WebP renderer and sprite manager
 │   ├── zumareshandler.dll.c      # Resolution & viewport handler, fullscreen toggle, outscreen border, menubar HUD
-│   ├── outscreen_data.h           # Embedded 160x160 brick texture for pillarbox/letterbox fill
+│   ├── outscreen_data.h          # Embedded 160x160 brick texture for pillarbox/letterbox fill
 │   └── zumawebp_player.c / .h    # libwebp demuxer and frame timer
 ├── build_full.bat                # 1-Click Direct Installation Folder Patcher & Builder (Full Edition)
 ├── build_lite.bat                # 1-Click Direct Installation Folder Patcher & Builder (Lite Edition)
@@ -249,7 +254,7 @@ The builder pipeline will automatically:
 1. Open the modern File Explorer folder selector (click **"Patch Folder"** on your Zuma Deluxe directory).
 2. Back up your original vanilla `Zuma.exe`, `resources.xml`, `levels.xml`, and `baDotz.gif` into `<ZumaDir>\modules\bak\`.
 3. Detect your 32-bit C compiler and Python runtime adaptively.
-4. Compile all 7 sidecar DLLs into `<ZumaDir>\modules\`:
+4. Compile all 8 sidecar DLLs into `<ZumaDir>\modules\`:
    - `modules\zumadllchecker.dll` *(Mandatory Gatekeeper)*
    - `modules\zumawebp.dll` *(Optional)*
    - `modules\zumaextrapath.dll` *(Optional)*
@@ -258,7 +263,7 @@ The builder pipeline will automatically:
    - `modules\zumacplxcredit.dll` *(Optional)*
    - `modules\zumatestingkit.dll` *(Optional)*
    - `modules\zumareshandler.dll` *(Optional — Resolution Engine)*
-5. Synthesize and patch `<ZumaDir>\Zuma.exe` with sections `.zdata`, `.zldr`, `.zcol`, `.anim`, `.zep`, `.zep2`, `.zcm`, `.zcc`, and `.ztk`.
+5. Synthesize and patch `<ZumaDir>\Zuma.exe` with sections `.zdata`, `.zldr`, `.zcol`, `.anim`, `.zep`, `.zep2`, `.zcm`, `.zcc`, `.ztk`, and `.zres`.
 6. Generate all 30 extra ball/powerup GIF assets, 11-dot `baDotz.gif`, locked button textures, Secret Temple 5 media, DevTester HelpScreen assets, and updated XML definitions via `builder/patch_assets.py`.
 7. Execute `verify_pe.py` to confirm PE section permissions, entry point integrity, and export tables.
 
