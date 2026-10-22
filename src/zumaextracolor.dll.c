@@ -62,6 +62,79 @@ static const char *const kColor[ZEC_NEXTRA]  = { "ORANGE", "NAVY", "CYAN", "BLAC
 static const char *const kKind[ZEC_NKINDS]   = { "BALL", "ACCURACY", "BACKWARDS", "SLOW", "BOMB", "LIGHT" };
 
 /* ---- 1. Resource extraction ------------------------------------------------------------ */
+static const char s_res_extra[] = "properties\\resource_extra.xml";
+static const char s_res_extra_alt[] = "properties\\resources_extra.xml";
+
+/* DIV11 replacement opcode sequence for Zuma.exe @ 0x0040499E (14 bytes) */
+static const unsigned char s_div11_code[14] = {
+    0x8B, 0xC2,                         /* mov eax, edx */
+    0x99,                               /* cdq */
+    0x51,                               /* push ecx */
+    0x6A, 0x0B,                         /* push 11 */
+    0x59,                               /* pop ecx */
+    0xF7, 0xF9,                         /* idiv ecx */
+    0x59,                               /* pop ecx */
+    0x8B, 0xD0,                         /* mov edx, eax */
+    0x90, 0x90                          /* nop nop */
+};
+
+static void zec_install_runtime_hooks(void)
+{
+    static int s_done = 0;
+    if (s_done) return;
+    s_done = 1;
+
+    HMODULE hExe = GetModuleHandleA(NULL);
+    if (!hExe) return;
+
+    /* Determine which extra manifest exists on disk */
+    const char *target_manifest = NULL;
+    if (GetFileAttributesA(s_res_extra) != INVALID_FILE_ATTRIBUTES) {
+        target_manifest = s_res_extra;
+    } else if (GetFileAttributesA(s_res_extra_alt) != INVALID_FILE_ATTRIBUTES) {
+        target_manifest = s_res_extra_alt;
+    }
+
+    if (target_manifest) {
+        /* 1. Redirect properties\resources.xml in FUN_0046e3b0 */
+        uint32_t *pMov  = (uint32_t *)((char *)hExe + 0x6E3CC);
+        uint32_t *pPush = (uint32_t *)((char *)hExe + 0x6E3F4);
+        DWORD old_prot;
+
+        if (VirtualProtect(pMov, sizeof(uint32_t), PAGE_EXECUTE_READWRITE, &old_prot)) {
+            *pMov = (uint32_t)target_manifest;
+            VirtualProtect(pMov, sizeof(uint32_t), old_prot, &old_prot);
+            zec_log("[ZEC] Redirected FUN_0046e3b0 mov eax -> %s\n", target_manifest);
+        }
+        if (VirtualProtect(pPush, sizeof(uint32_t), PAGE_EXECUTE_READWRITE, &old_prot)) {
+            *pPush = (uint32_t)target_manifest;
+            VirtualProtect(pPush, sizeof(uint32_t), old_prot, &old_prot);
+            zec_log("[ZEC] Redirected FUN_0046e3b0 push -> %s\n", target_manifest);
+        }
+    }
+
+    /* 2. Dynamically patch frog-dots divisor DIV6 -> DIV11 at 0x0040499E */
+    unsigned char *pDiv = (unsigned char *)((char *)hExe + 0x499E);
+    if (pDiv[0] == 0xB8 && pDiv[1] == 0xAB && pDiv[2] == 0xAA && pDiv[3] == 0xAA && pDiv[4] == 0x2A) {
+        DWORD old_prot;
+        if (VirtualProtect(pDiv, sizeof(s_div11_code), PAGE_EXECUTE_READWRITE, &old_prot)) {
+            memcpy(pDiv, s_div11_code, sizeof(s_div11_code));
+            VirtualProtect(pDiv, sizeof(s_div11_code), old_prot, &old_prot);
+            zec_log("[ZEC] Patched frog-dots divisor DIV6 -> DIV11 @ %p\n", pDiv);
+        }
+    }
+}
+
+BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
+{
+    (void)hinstDLL;
+    (void)lpvReserved;
+    if (fdwReason == DLL_PROCESS_ATTACH) {
+        zec_install_runtime_hooks();
+    }
+    return TRUE;
+}
+
 /* MSVC 7.1 std::map<std::string, ResInfo*> node, as used by the existing cave:
  *   +0x00 left, +0x04 parent, +0x08 right
  *   +0x0C std::string { alloc, buf[16] @+0x10, size @+0x20, res @+0x24 }  (res<16 => inline)
@@ -109,6 +182,7 @@ static void walk(uint8_t *n, uint8_t *head, int *budget)
 /* Called by the extraction stub AFTER the vanilla extractor ran. resMgr = the stub's argument. */
 ZEC_API void __cdecl ZEC_ExtractAll(void *resMgr, const ZecBlock *blk)
 {
+    zec_install_runtime_hooks();
     int k, i, budget = ZEC_NODE_CAP;
     uint8_t *head, *root;
     zec_log("[ZEC] ZEC_ExtractAll called: resMgr=%p, blk=%p\n", resMgr, blk);

@@ -409,13 +409,15 @@ def patch_extracolor(src, dst):
             p = i + 4
         print(f"[{'OK' if n else 'WARN'}] palette '{name}': {n} reference(s) repointed")
 
-    # 6. frog-dots indicator divisor 6 -> 11
-    i = D.find(DIV6, t_lo, t_hi)
-    if i != -1:
-        D[i:i + len(DIV6)] = DIV11
-        print("[OK] frog-dots divisor patched to 11")
+    # 6. frog-dots indicator divisor (dynamically patched at runtime by zumaextracolor.dll)
+    # We preserve vanilla DIV6 in Zuma.exe so that when zumaextracolor.dll is disabled
+    # or deleted, Zuma.exe seamlessly falls back to 6-color baDotz.gif without offset errors!
+    i11 = D.find(DIV11, t_lo, t_hi)
+    if i11 != -1:
+        D[i11:i11 + len(DIV11)] = DIV6
+        print("[OK] frog-dots divisor restored to DIV6 for dynamic runtime activation")
     else:
-        print("[WARN] frog-dots divisor pattern not found (already patched?)")
+        print("[OK] frog-dots divisor DIV6 preserved for dynamic runtime patching by zumaextracolor.dll")
 
     # 7. repoint particle cache references in 0x004035B0 to 11-slot array (prevents overflow into 0x00533D08)
     for p_va in (0x004035D1, 0x0040363F, 0x00403658):
