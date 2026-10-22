@@ -545,7 +545,6 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo -------------------------------------------------------
 echo  [FILE 9/10] Building zumadisplay.dll - Display ^& Window Driver ...
 echo -------------------------------------------------------
 set "OUT=zumadisplay.dll"
@@ -561,6 +560,7 @@ if errorlevel 1 (
 )
 echo.
 
+echo -------------------------------------------------------
 echo  [FILE 10/10] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
 echo -------------------------------------------------------
 set "OUT=zumareshandler.dll"
@@ -587,85 +587,85 @@ del /f /q "!PATCH_LOG!" >nul 2>&1
 set "ALL_OK=1"
 
 REM 1. Inject static sidecar imports into .zdata
-echo [PATCHING] Injecting static sidecar imports into .zdata...
+echo [PATCH 1/9] Injecting static sidecar imports into .zdata ...
 "!PYTHON_BIN!" "builder\patch_imports.py" "!SRC_VANILLA!" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_imports.py"
     goto PatchFailed
 )
-echo [OK] Static sidecar imports injected.
+echo [OK] Static sidecar imports injected successfully.
 
 REM 2. Apply 11-ball colors mod via .zcol and zumaextracolor.dll
-echo [PATCHING] Applying 11-ball colors mod via .zcol and zumaextracolor.dll...
+echo [PATCH 2/9] Applying 11-ball colors mod via .zcol and zumaextracolor.dll ...
 "!PYTHON_BIN!" "builder\patch_extracolor.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_extracolor.py"
     goto PatchFailed
 )
-echo [OK] Extra colors mod applied.
+echo [OK] Extra colors mod applied successfully.
 
 REM 3. Install animated WebP hooks into Zuma.exe
-echo [PATCHING] Applying animated WebP hook...
+echo [PATCH 3/9] Applying animated WebP hook ...
 "!PYTHON_BIN!" "builder\patch_anim_hook.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_anim_hook.py"
     goto PatchFailed
 )
-echo [OK] Animated WebP hook applied.
+echo [OK] Animated WebP hook applied successfully.
 
 REM 4. Extra paths STAGE 1: Board curve heap array expansion
-echo [PATCHING] Applying extra-path stage 1 - Board curve arrays...
+echo [PATCH 4/9] Applying extra-path stage 1 - Board curve arrays ...
 "!PYTHON_BIN!" "builder\patch_extrapath.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" "!SRC_VANILLA!" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_extrapath.py"
     goto PatchFailed
 )
-echo [OK] Extra-path stage 1 applied.
+echo [OK] Extra-path stage 1 applied successfully.
 
 REM 5. Extra paths STAGE 2: Curve4..10 runtime activation
-echo [PATCHING] Applying extra-path stage 2 - Curve4..10 runtime activation...
+echo [PATCH 5/9] Applying extra-path stage 2 - Curve4..10 runtime activation ...
 "!PYTHON_BIN!" "builder\patch_extrapath_stage2.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" "!SRC_VANILLA!" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_extrapath_stage2.py"
     goto PatchFailed
 )
-echo [OK] Extra-path stage 2 applied.
+echo [OK] Extra-path stage 2 applied successfully.
 
 REM 6. Custom Map Gauntlet support via .zcm and zumacustommap.dll
-echo [PATCHING] Applying Custom Map Gauntlet support via .zcm and zumacustommap.dll...
+echo [PATCH 6/9] Applying Custom Map Gauntlet support via .zcm and zumacustommap.dll ...
 "!PYTHON_BIN!" "builder\patch_custommap.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_custommap.py"
     goto PatchFailed
 )
-echo [OK] Custom Map Gauntlet support applied.
+echo [OK] Custom Map Gauntlet support applied successfully.
 
 REM 7. Developer Credits via .zcc and zumacplxcredit.dll
-echo [PATCHING] Applying Developer Credits support via .zcc and zumacplxcredit.dll...
+echo [PATCH 7/9] Applying Developer Credits support via .zcc and zumacplxcredit.dll ...
 "!PYTHON_BIN!" "builder\patch_zccredit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_zccredit.py"
     goto PatchFailed
 )
-echo [OK] Developer Credits support applied.
+echo [OK] Developer Credits support applied successfully.
 
 REM 8. Developer Testing Kit via .ztk and zumatestingkit.dll
-echo [PATCHING] Applying Developer Testing Kit support via .ztk and zumatestingkit.dll...
+echo [PATCH 8/9] Applying Developer Testing Kit support via .ztk and zumatestingkit.dll ...
 "!PYTHON_BIN!" "builder\patch_testingkit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_testingkit.py"
     goto PatchFailed
 )
-echo [OK] Developer Testing Kit support applied.
+echo [OK] Developer Testing Kit support applied successfully.
 
 REM 9. Resolution ^& Viewport Config via .zres and zumareshandler.dll
-echo [PATCHING] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumareshandler.dll...
+echo [PATCH 9/9] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumareshandler.dll ...
 "!PYTHON_BIN!" "builder\patch_customres.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" -W !CUSTOM_W! -H !CUSTOM_H! >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_customres.py"
     goto PatchFailed
 )
-echo [OK] Resolution ^& Viewport Config applied.
+echo [OK] Resolution ^& Viewport Config applied successfully.
 
 REM Deploy patched executable to target folder
 copy /y "!BUILD_TMP!\Zuma.exe" "!TARGET_ZUMA_DIR!\!TARGET_EXE_NAME!" >nul
