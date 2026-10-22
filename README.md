@@ -24,7 +24,7 @@ The framework is built upon four core reverse-engineering pillars:
 ### 1. `Zuma.exe`-Exclusive Binary Patching & `modules\` Isolation
 Modifications are isolated cleanly from vanilla game files:
 - **Exclusive Executable Modifications**: All engine modifications, hook stubs, and feature extensions are concentrated 100% within `Zuma.exe` through native PE section injection (`.zdata`, `.zldr`, `.zcol`, `.anim`, `.zep`, `.zep2`, `.zcm`, `.zcc`, `.ztk`).
-- **Dedicated `modules\` Subdirectory**: All 10 modular sidecar DLLs (`zumadllchecker.dll`, `zumawebp.dll`, `zumasprite.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumadisplay.dll`, `zumareshandler.dll`) are housed inside `modules\` to keep the root game directory clean, while original vanilla files are backed up automatically to `modules\bak\`.
+- **Dedicated `modules\` Subdirectory**: All 10 modular sidecar DLLs (`zumadllchecker.dll`, `zumawebpbg.dll`, `zumawebpsprite.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumadisplay.dll`, `zumareshandler.dll`) are housed inside `modules\` to keep the root game directory clean, while original vanilla files are backed up automatically to `modules\bak\`.
 - **Untouched Commercial Dependencies**: Third-party commercial retail dependencies—specifically `zumares.dll` (GameHouse DRM handshake and CRT startup decoder) and `bass.dll` (Un4seen audio engine)—remain 100% untouched vanilla.
 
 ### 2. Mandatory Gatekeeper (`zumadllchecker.dll`) & Pre-Launch Diagnostics
@@ -42,7 +42,7 @@ Every feature sidecar DLL in ZuCompleluxe is completely optional and independent
   - **Missing `zumacustommap.dll`**: Gauntlet mode falls back to the 12 vanilla stages and standard level pickers.
   - **Missing `zumacplxcredit.dll`**: Credits roll falls back to the vanilla credit table (`0x00503A08` / `0x0054948C`) and standard fonts.
   - **Missing `zumatestingkit.dll`**: User profile dialog, stage unlocking, Gauntlet defaults, Help screen, and button rendering run as pure vanilla.
-  - **Missing `zumawebp.dll`**: Image loader falls back directly to PopCap's built-in ImageLib (`.jpg`, `.png`, `.gif`).
+  - **Missing `zumawebpbg.dll` / `zumawebpsprite.dll`**: Image loader and sprite engine fall back directly to PopCap's built-in ImageLib (`.jpg`, `.png`, `.gif`).
 
 ### 4. Semantic Unique Attributes over Rigid Hardcoded Addresses (AOB Signature Scanning)
 Legacy patches rely on brittle hardcoded virtual addresses that break across binary re-alignments and distributor releases. ZuCompleluxe replaces static address patching with **Dynamic AOB (Array of Bytes) & Capstone Structural Scanning**:
@@ -100,17 +100,22 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Priority-aware layering (`Overlay [prio P] -> Skull [prio P] -> Balls [prio P]`) ensuring same-priority cutouts never occlude skulls while higher-priority cutouts cover lower-priority skulls naturally.
 - **Dedicated 11-Color Sidecar (`zumaextracolor.dll` & `.zcol`)**:
   - Expands Zuma's 6 ball colors to 11 colors (`Blue`, `Yellow`, `Red`, `Green`, `Purple`, `White`, `Orange`, `Navy`, `Cyan`, `Black`, `Cream`) with dynamic stage/rank progression and PopCap resource tree walking.
-- **Animated WebP Backgrounds & Sprites (`zumawebp.dll`, `zumasprite.dll` & `.anim`)**:
-  - Decoupled into `zumawebp.dll` (animated background playback at native 1:1 scale and PopCap ImageLib hook) and `zumasprite.dll` (multi-layer sprite playback across layers 0..4 with alpha transparency preservation).
+- **Animated WebP Backgrounds & Sprites (`zumawebpbg.dll`, `zumawebpsprite.dll` & `.anim`)**:
+  - Decoupled into `zumawebpbg.dll` (animated background playback at native 1:1 scale and PopCap ImageLib hook) and `zumawebpsprite.dll` (multi-layer sprite playback across layers 0..4 with alpha transparency preservation).
   - Integrated `libwebp` demuxing and decoding enabling animated backgrounds (`bg.webp`) and multi-layer sprites with extensionless XML resolution and `#1` WebP priority.
 - **Arbitrary Custom Resolution & Display Engine (`zumadisplay.dll`, `zumareshandler.dll` & `.zres`)** *(New in v0.5.0)*:
-  - Decoupled into two specialized sidecars: `zumadisplay.dll` (window subclassing, F11/Alt+Enter fullscreen, DirectDraw PrimarySurface letterbox Blt, mouse remapping, outscreen brick rendering, and `CreateFileA` asset redirection) and `zumareshandler.dll` (dynamic AOB coordinate scanning, screen layout patching, dialog centering, board clip rect expansion, and stone menubar HUD margins).
-  - Dynamically scales every screen, dialog, and UI element to any target resolution >= 480x320 at runtime. Passed as `-w <W> -h <H>` to `build_full.bat` or entered interactively.
+  - Decoupled into two specialized sidecars: `zumadisplay.dll` (window subclassing, F11/Alt+Enter fullscreen, 3D acceleration preservation, GPU hardware cursor handling, DirectDraw PrimarySurface letterbox Blt, mouse remapping, and outscreen brick rendering) and `zumareshandler.dll` (dynamic AOB coordinate scanning, screen layout patching, dialog centering, board clip rect expansion, stone menubar HUD margins, and `CreateFileA` asset redirection to `imagescustomres/` with fallback to `images/`).
+  - Dynamically scales every screen, dialog, and UI element to any target resolution >= 480x320 at runtime. Passed as `-w <W> -h <H>` to `build_full.bat` / `build_lite.bat` or entered interactively.
   - Letterboxed aspect-ratio fit: `scale = min(W/640, H/480)` with symmetric `X_offset`/`Y_offset` pillarbox margins. All 100+ coordinate patch sites resolved via AOB at load time with zero hardcoded addresses.
   - Exports `ZDISP_*` and `ZRH_*` coordinate mapping functions for external sidecar interop.
-- **Borderless Fullscreen & F11 Toggle (`zumadisplay.dll`)** *(New in v0.5.0)*:
+- **Borderless Fullscreen & F11 Toggle with 3D Acceleration Preservation (`zumadisplay.dll`)** *(New in v0.5.0)*:
   - Press **F11** (or **Alt+Enter**) during gameplay to toggle between windowed and borderless fullscreen without restarting the game.
+  - Hardware 3D acceleration (`mIs3D`) is 100% preserved during fullscreen toggling, ensuring crisp rendering across display modes.
   - A `PrimarySurface::Blt` hook letterboxes the game viewport onto the monitor with solid black borders. Hooked `ScreenToClient` / `ClientToScreen` remap all mouse coordinates through the letterbox transform — cursor tracking, button hit-testing, and projectile aiming remain pixel-perfect in fullscreen.
+- **Modernized True 32-bit ARGB GPU Hardware Cursors (`HCURSOR`)** *(New in v0.5.0)*:
+  - Replaces PopCap's legacy 2003 DirectDraw software cursor surface blits (`DDInterface::DrawCursor` & 10ms polling thread) with native Win32 hardware `HCURSOR`s dynamically generated from `MemoryImage` bitmaps.
+  - Silenced `DDInterface::SetCursorPos` with immediate `ret 8` to eliminate DirectDraw critical section contention.
+  - Completely eliminates custom cursor rendering lag, high CPU contention, and top-right ghost cursor artifacts in fullscreen.
 - **Outscreen Brick Border Renderer (`zumadisplay.dll` & `outscreen_data.h`)** *(New in v0.5.0)*:
   - Pillarbox/letterbox margins (windowed and fullscreen menu/credits screens) are filled with a tiling 160x160 px brick texture embedded as a C array in `src/outscreen_data.h` — no external file dependency at runtime.
 - **Smart Stone Menubar Generator (`builder/patch_menubar.py`)** *(New in v0.5.0)*:
@@ -216,15 +221,17 @@ ZuCompleluxe/
 │   ├── sidecar_dll_overview.md
 │   ├── toolchain_and_dll.md
 │   └── unique_attributes_and_signatures.md
-├── src/                          # C source files for the 7 modular sidecar DLLs
+├── src/                          # C source files for the 10 modular sidecar DLLs
 │   ├── zumadllchecker.dll.c      # Mandatory pre-launch gatekeeper, PE metadata reader & dependency UI
-│   ├── zumacplxcredit.dll.c      # Standalone Developer Credits & interactive GitHub button
-│   ├── zumacustommap.dll.c       # Gauntlet Custom Map discovery, carousel & progression
-│   ├── zumaextracolor.dll.c      # 11-ball color progression & PopCap resource tree walker
+│   ├── zumawebpbg.dll.c          # Animated WebP level background engine
+│   ├── zumawebpsprite.dll.c      # Multi-layer animated sprite engine
 │   ├── zumaextrapath.dll.c       # Dynamic curve 4..10, 10-hole HoleMgr & skull priority
+│   ├── zumaextracolor.dll.c      # 11-ball color progression & PopCap resource tree walker
+│   ├── zumacustommap.dll.c       # Gauntlet Custom Map discovery, carousel & progression
+│   ├── zumacplxcredit.dll.c      # Standalone Developer Credits & interactive GitHub button
 │   ├── zumatestingkit.dll.c      # Virtual DevTester profile, Temple 5, MMB cheat & DevTester Guide
-│   ├── zumawebp.dll.c            # Animated WebP renderer and sprite manager
-│   ├── zumareshandler.dll.c      # Resolution & viewport handler, fullscreen toggle, outscreen border, menubar HUD
+│   ├── zumadisplay.dll.c         # Display & window driver, F11 borderless fullscreen, GPU hardware cursor, outscreen border
+│   ├── zumareshandler.dll.c      # Resolution & viewport handler, screen repositioning, asset redirection
 │   ├── outscreen_data.h          # Embedded 160x160 brick texture for pillarbox/letterbox fill
 │   └── zumawebp_player.c / .h    # libwebp demuxer and frame timer
 ├── build_full.bat                # 1-Click Direct Installation Folder Patcher & Builder (Full Edition)
@@ -261,15 +268,17 @@ The builder pipeline will automatically:
 1. Open the modern File Explorer folder selector (click **"Patch Folder"** on your Zuma Deluxe directory).
 2. Back up your original vanilla `Zuma.exe`, `resources.xml`, `levels.xml`, and `baDotz.gif` into `<ZumaDir>\modules\bak\`.
 3. Detect your 32-bit C compiler and Python runtime adaptively.
-4. Compile all 8 sidecar DLLs into `<ZumaDir>\modules\`:
+4. Compile all 10 sidecar DLLs into `<ZumaDir>\modules\`:
    - `modules\zumadllchecker.dll` *(Mandatory Gatekeeper)*
-   - `modules\zumawebp.dll` *(Optional)*
-   - `modules\zumaextrapath.dll` *(Optional)*
-   - `modules\zumaextracolor.dll` *(Optional)*
-   - `modules\zumacustommap.dll` *(Optional)*
-   - `modules\zumacplxcredit.dll` *(Optional)*
-   - `modules\zumatestingkit.dll` *(Optional)*
-   - `modules\zumareshandler.dll` *(Optional — Resolution Engine)*
+   - `modules\zumawebpbg.dll` *(Optional — Animated Background Canvas)*
+   - `modules\zumawebpsprite.dll` *(Optional — Multi-Layer Animated Sprites)*
+   - `modules\zumaextrapath.dll` *(Optional — Multi-Path Engine 4..10)*
+   - `modules\zumaextracolor.dll` *(Optional — 11-Ball Color Pipeline)*
+   - `modules\zumacustommap.dll` *(Optional — Gauntlet Custom Maps)*
+   - `modules\zumacplxcredit.dll` *(Optional — Developer Credits)*
+   - `modules\zumatestingkit.dll` *(Optional — Developer Testing Kit & Temple 5)*
+   - `modules\zumadisplay.dll` *(Optional — Display & Window Driver, F11 Fullscreen, Hardware Cursors)*
+   - `modules\zumareshandler.dll` *(Optional — Resolution Engine & Asset Router)*
 5. Synthesize and patch `<ZumaDir>\Zuma.exe` with sections `.zdata`, `.zldr`, `.zcol`, `.anim`, `.zep`, `.zep2`, `.zcm`, `.zcc`, `.ztk`, and `.zres`.
 6. Generate all 30 extra ball/powerup GIF assets, 11-dot `baDotz.gif`, locked button textures, Secret Temple 5 media, DevTester HelpScreen assets, and updated XML definitions via `builder/patch_assets.py`.
 7. Execute `verify_pe.py` to confirm PE section permissions, entry point integrity, and export tables.
@@ -283,8 +292,9 @@ build_lite.bat
 *(Or pass your directory directly: `build_lite.bat "D:\Games\Zuma Deluxe" /yes`)*.
 
 **Key differences in Lite Edition**:
-- **4 Core Modules Deployed**: Compiles strictly `zumadllchecker.dll` (Lite Edition), `zumacustommap.dll`, `zumacplxcredit.dll`, and `zumatestingkit.dll`.
-- **Excluded Sidecars Omitted**: `zumawebp.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll` are omitted from `modules\`.
+- **6 Core Modules Deployed**: Compiles `zumadllchecker.dll` (Lite Edition), `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumadisplay.dll`, and `zumareshandler.dll`.
+- **4 Excluded Sidecars Omitted**: `zumawebpbg.dll`, `zumawebpsprite.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll` are omitted from `modules\`.
+- **Custom Resolution & Fullscreen Supported**: Lite Edition fully supports arbitrary resolutions (e.g. 800x600, 1080p) via `zumareshandler.dll`, F11 borderless fullscreen, GPU hardware cursors, and scaled UI assets (`imagescustomres/`).
 - **Pure Vanilla Gameplay Fallbacks**: Zuma Deluxe operates using PopCap's authentic vanilla image decoding, 3 native curves, and 6 original ball colors with zero crashes.
 - **Enforced Neutralization in Checker**: `zumadllchecker.dll` displays `ZuCompleluxe v0.5.0 Lite`, labels omitted sidecars as `[DISABLED]`, and actively neutralizes them in memory so they are never executed even if manually copied into `modules\`.
 - **Dedicated Lite Repository**: A standalone repository containing exclusively the Lite Edition source and pipeline is available at [ZuCompleluxe-lite](https://github.com/rizkybayuu/ZuCompleluxe-lite).

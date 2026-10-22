@@ -12,20 +12,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Arbitrary Custom Resolution Engine (`zumareshandler.dll` & `.zres` PE section)**:
-  - Dynamic resolution handler `zumareshandler.dll` injected via new `.zres` PE section, supporting any target resolution ≥ 480×320 (no upper ceiling). Configured via `-w <width> -h <height>` flags in `build_full.bat` or interactively at build time.
+  - Dynamic resolution handler `zumareshandler.dll` injected via new `.zres` PE section, supporting any target resolution ≥ 480×320 (no upper ceiling). Configured via `-w <width> -h <height>` flags in `build_full.bat` / `build_lite.bat` or interactively at build time.
   - Scales all UI coordinates, fonts, and gameplay viewports uniformly using letterboxed aspect-ratio fit: `scale = min(W/640, H/480)`, with pixel-exact `X_offset = (W - content_w) / 2` and `Y_offset = (H - content_h) / 2` margins.
   - Fully repositions every screen: `LoadingScreen`, `TitleScreen`, `MainMenu`, `AdventureMap`, `PracticeScreen` (Gauntlet), `UserDialog`, `OptionsScreen`, `HelpScreen`, `InGameHUD` (Board + Menubar), `CreditsScreen`, and `CompletionScreen`.
   - All 100+ coordinate patch sites resolved via dynamic AOB signature scanning at runtime — zero hardcoded virtual addresses in `zumareshandler.dll`.
-  - Exports `ZRH_Init`, `ZRH_GetScale`, `ZRH_Resize` for external sidecar interop.
+  - Exports `ZRH_IsActive`, `ZRH_ScreenToGameCoords`, `ZRH_GameToScreenCoords`, `ZRH_IsFullscreen`, `ZRH_ApplyPatches` for external sidecar interop.
 
-- **Borderless Fullscreen Mode & F11 Toggle (`zumareshandler.dll`)**:
-  - `zumareshandler.dll` subclasses the game window (`GWL_WNDPROC`) to intercept `WM_KEYDOWN`.
+- **Borderless Fullscreen Mode & F11 Toggle (`zumadisplay.dll`)**:
+  - `zumadisplay.dll` subclasses the game window (`GWL_WNDPROC`) to intercept `WM_KEYDOWN`.
   - Pressing **F11** (or **Alt+Enter**) calls `ToggleFullscreen()`: toggles between windowed and borderless fullscreen on-the-fly without restarting the game.
   - In fullscreen, applies `WS_POPUP`, spans `(0,0)` across full display dimensions via `GetSystemMetrics`, and synchronizes `ZumaApp` and DirectDraw cooperative flags in memory.
   - A hooked `PrimarySurface::Blt` executes a letterboxed `fit-to-screen` stretch blit to the physical monitor, while `ClearFullscreenBorders` fills pillarbox/letterbox margins with solid black.
   - Hooked `ScreenToClient` and `ClientToScreen` transparently remap all cursor coordinates through the letterbox transform, ensuring aiming, button hit-testing, and score popups remain pixel-accurate in fullscreen.
 
-- **Outscreen Brick Border Renderer (`outscreen_data.h` & `zumareshandler.dll`)**:
+- **Modernized True 32-bit ARGB GPU Hardware Cursors (`HCURSOR`)**:
+  - Replaced PopCap's legacy 2003 software cursor surface blits (`DDInterface::DrawCursor` and its 10ms `CursorThreadProc` loop) with native Win32 hardware `HCURSOR`s.
+  - Dynamically constructs 32-bit premultiplied ARGB icons via `CreateIconIndirect` from PopCap's loaded `MemoryImage` bitmaps (`IMAGE_CURSOR_POINTER`, `IMAGE_CURSOR_HAND`, etc.) on first request.
+  - Silenced `DDInterface::SetCursorPos` (`0x00450550`) with an immediate `ret 8` (`C2 08 00`), completely eliminating DirectDraw primary surface critical section contention.
+  - Hooked `SexyAppBase::RehookCursor` (`0x00465001`) and `WM_SETCURSOR` to maintain native hardware cursor locking across client areas.
+  - Completely eliminates gameplay stutter, CPU spinning, and top-right ghost cursor artifacts in fullscreen.
+
+- **Preserved 3D Hardware Acceleration on Fullscreen Toggle (`zumadisplay.dll`)**:
+  - Eliminated the direct overwrite of `mIs3D` (`dd + 0x10`) during `ToggleFullscreen()`, preserving the user's hardware 3D acceleration setting across windowed and fullscreen transitions.
+
+- **Outscreen Brick Border Renderer (`outscreen_data.h` & `zumadisplay.dll`)**:
   - In windowed letterbox/pillarbox margins or menu/credits screens, out-of-content areas are rendered with a seamless 160×160 px tiling brick texture (`outscreen.jpg`).
   - Embedded as a C array in `src/outscreen_data.h` and instantiated as an in-memory `PopCap MemoryImage` at runtime, completely eliminating external filesystem dependencies.
 
@@ -46,22 +56,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Diagnostic Checker UI Refinement (`zumadllchecker.dll`)**:
   - Highlighted `[OK] Required` badge in bold cyan (`#00E5FF`) in `zumadllchecker.dll`'s diagnostic window to visually distinguish the mandatory gatekeeper from optional sidecars.
+  - Added dedicated resolution category (Group 3) displaying target resolution, aspect ratio, minimum limit (480×320), and dynamic asset mode (`imagescustomres/` vs `images/`).
+  - Added interactive checkbox toggling allowing players to enable/disable optional sidecars on-the-fly before launching.
 
-- **New 8th Sidecar DLL: `zumareshandler.dll`**:
-  - Compiled as the 8th sidecar (`FILE 8/8`) by `build_full.bat` and dynamically loaded via `.zres` PE section (VA `0x00594000`, `[RX]`).
-  - `builder/patch_customres_assets.py` generates scaled high-resolution UI assets (`imagescustomres/`) via Bicubic interpolation.
+- **Aligned Lite Edition (`build_lite.bat`)**:
+  - Fully aligned `build_lite.bat` with `build_full.bat` — compiles 6 sidecars (`zumadllchecker.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumadisplay.dll`, `zumareshandler.dll`) and omits strictly the 4 content/heavy sidecars (`zumawebpbg.dll`, `zumawebpsprite.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`).
+  - Lite Edition now fully supports arbitrary custom resolutions, borderless fullscreen (F11), and high-resolution asset scaling (`imagescustomres/`).
+  - Added `--lite` CLI support to `builder/patch_imports.py` and `builder/verify_pe.py` for automated PE structural verification.
 
 - **New Technical Documentation**:
   - `docs/credits_system.md`: Cave A/B/C architecture, `__thiscall` calling convention analysis, loop fix, and fullscreen button routing.
-  - `docs/sidecar_dll_overview.md`: Complete matrix of all 8 sidecars (names, sources, PE sections, key exports, purposes).
+  - `docs/sidecar_dll_overview.md`: Complete matrix of all 10 sidecars (names, sources, PE sections, key exports, purposes).
   - `docs/repositioning_and_coordinate_spaces.md`: Exhaustive guide to coordinate spaces, child parenting rules, and macro hierarchy (`SX_VAL` / `SY_VAL` / `SDIM_VAL` / `PARENT_LOCAL_*`).
   - `docs/unique_attributes_and_signatures.md`: Complete AOB signature catalog updated for `zumareshandler.dll`.
 
+### Changed
+
+- **Total Modular Sidecar Count: 7 → 10 (Decoupled Architecture)**:
+  - Decoupled resolution & display engine into:
+    - **`zumadisplay.dll`**: Low-level DirectDraw & window driver (F11 & Alt+Enter borderless fullscreen toggle, 3D acceleration preservation, native 32-bit ARGB GPU hardware cursors, PrimarySurface::Blt fit-to-screen blit hook, ScreenToClient/ClientToScreen coordinate remapping, outscreen brick border rendering).
+    - **`zumareshandler.dll`**: Engine UI & coordinate layout patcher (dynamic AOB memory scanning and layout adjustments across 20+ screens, modal dialog universal centering VTable hook, gameplay board clip rect expansion, stone menubar HUD margin synchronization, and `CreateFileA` asset redirection to `imagescustomres/` with fallback to `images/`).
+  - Decoupled animated WebP engine into:
+    - **`zumawebpbg.dll`**: Animated WebP level background engine (`bg.webp` playback at native 1:1 aspect ratio) and PopCap ImageLib asset loader interceptor.
+    - **`zumawebpsprite.dll`**: Multi-layer animated sprite engine (layer 0..4 node traversal, `LevelDesc` coordinate matching, and alpha-preserving transparent playback).
+  - `build_full.bat` compiles and deploys all 10 modules (`zumadllchecker.dll`, `zumawebpbg.dll`, `zumawebpsprite.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumadisplay.dll`, `zumareshandler.dll`).
+  - `zumadllchecker.dll` pre-launch diagnostic window dynamically displays status checks for all 10 sidecars in real time.
+
 ### Fixed
 
-- **Animated WebP Canvas Stretching & Aspect Distortion (`src/zumawebp.dll.c`)**:
+- **DirectDraw 3D Acceleration Reset on F11 Fullscreen Toggle (`src/zumadisplay.dll.c`)**:
+  - Fixed an issue where `ToggleFullscreen()` inadvertently overwrote `mIs3D` (`dd + 0x10`) with `0`, causing 3D hardware acceleration to be silently disabled when toggling fullscreen via F11. 3D acceleration is now 100% preserved.
+
+- **Custom Cursor Rendering Lag & Fullscreen Ghost Artifacts (`src/zumadisplay.dll.c`)**:
+  - Replaced legacy DirectDraw software primary surface blits (`DDInterface::DrawCursor` & 10ms thread polling) with native Win32 hardware `HCURSOR`s. Silenced `DDInterface::SetCursorPos` (`0x00450550`) with `ret 8` (`C2 08 00`), hooked `SexyAppBase::RehookCursor` (`0x00465001`), and intercepted `WM_SETCURSOR`. Eliminates cursor latency, CPU contention, and top-right ghost cursor artifacts in fullscreen.
+
+- **Dynamic Asset Redirection & Clean Fallback (`src/zumareshandler.dll.c`)**:
+  - Hooked `CreateFileA` inside `zumareshandler.dll` to redirect asset loads to `imagescustomres/` only when custom resolution assets exist. When `zumareshandler.dll` is omitted or deleted, asset loading automatically and cleanly falls back to vanilla `images/`.
+
+- **Animated WebP Canvas Stretching & Aspect Distortion (`src/zumawebpbg.dll.c` & `src/zumawebpsprite.dll.c`)**:
   - Fixed a critical regression where animated WebP backgrounds and sprites were stretched to fill destination dimensions (`dw, dh`), causing distorted aspect ratios in custom resolutions.
-  - Rebuilt `blit()` to enforce native 1:1 pixel rendering (`apa adanya, tidak distretch`) bounded by `min(sw, dw)` and `min(sh, dh)` with clean edge clearing.
+  - Rebuilt `blit()` to enforce native 1:1 pixel rendering bounded by `min(sw, dw)` and `min(sh, dh)` with clean edge clearing.
   - Implemented `find_sprite_webp_in_leveldesc` to accurately resolve sprite WebP files per layer from `LevelDesc` coordinates `(x, y)` and priority `k`, eliminating fallback to background animations.
   - Added multi-tier pixel sampling (`sample_pixels`) supporting opaque (`alpha == 0xFF`), semi-transparent (`alpha > 0`), and uniform grid sampling, ensuring blended WebP animations maintain frame synchronization.
 
@@ -94,7 +128,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Floating Score Boundary Clamp (`src/zumatestingkit.dll.c`)**:
   - Clamped middle-click floating score text coordinates to prevent upward-drifting score labels from clipping or vanishing when clicking near screen edges.
 
-- **Cave C Access Violation (`0xc0000005` at `0x00592082`) in Developer Credits (`builder/patch_zccredit.py`)**:
+- **Cave C Access Violation (`0xC0000005` at `0x00592082`) in Developer Credits (`builder/patch_zccredit.py`)**:
   - `Widget::MouseDown` uses `__thiscall` (`ecx = this`). The C `__cdecl` call to `ZCC_OnMouseDown` clobbered `ecx` and `edx`. The vanilla fallback `mov byte ptr [ecx+0x1f], 1` then wrote to a corrupted address.
   - Fixed Cave C to emit `push ecx` / `push edx` before the call and `pop edx` / `pop ecx` after, with stack argument offsets adjusted for the two saved registers. Crash at `0x00592082` fully resolved.
 
@@ -106,18 +140,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Unified Sidecar Logging into `zumatest.log` (`src/zumareshandler.dll.c`)**:
   - Replaced standalone `zuma_reshandler.log` with unified logging into `zumatest.log`, aligning `zumareshandler.dll` with all other sidecars and adhering strictly to the framework's Production Silent Mode.
-
-### Changed
-
-- **Total Modular Sidecar Count: 7 → 10 (Decoupled Architecture)**:
-  - Decoupled `zumareshandler.dll` into:
-    - **`zumadisplay.dll`**: Low-level DirectDraw & window driver (`.zres`, F11 & Alt+Enter borderless fullscreen toggle, PrimarySurface::Blt fit-to-screen blit hook, ScreenToClient/ClientToScreen coordinate remapping, outscreen brick border rendering, and `CreateFileA` asset redirection).
-    - **`zumareshandler.dll`**: Engine UI & coordinate layout patcher (dynamic AOB memory scanning and layout adjustments across 20+ screens, modal dialog universal centering VTable hook, gameplay board clip rect expansion, and stone menubar HUD margin synchronization).
-  - Decoupled `zumawebp.dll` into:
-    - **`zumawebp.dll`**: Animated WebP level background engine (`bg.webp` playback at native 1:1 aspect ratio) and PopCap ImageLib asset loader interceptor.
-    - **`zumasprite.dll`**: Multi-layer animated sprite engine (layer 0..4 node traversal, `LevelDesc` coordinate matching, and alpha-preserving transparent playback).
-  - `build_full.bat` compiles and deploys all 10 modules (`zumadllchecker.dll`, `zumawebp.dll`, `zumasprite.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumadisplay.dll`, `zumareshandler.dll`).
-  - `zumadllchecker.dll` pre-launch diagnostic window dynamically displays status checks for all 10 sidecars in real time.
 
 ---
 
@@ -197,124 +219,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Ensured `DialogButtonLocked.jpg` and `_Dialogbuttonlocked.gif` are always regenerated from their respective base assets and replaced deterministically.
 
 ## [0.4.0] - 2026-10-18
-
-### Added
-- **7-Sidecar Modular Architecture & `modules\` Subdirectory Isolation**:
-  - Expanded the framework from 3 root DLLs to 7 specialized, single-responsibility DLLs isolated inside the `modules\` subdirectory (1 mandatory gatekeeper + 6 optional feature sidecars):
-    1. `modules\zumadllchecker.dll` (`.zldr` section): **Mandatory Pre-Launch Gatekeeper & Dependency Checker**.
-    2. `modules\zumawebp.dll` (`.anim` section): Animated WebP background and multi-layer sprite engine.
-    3. `modules\zumaextrapath.dll` (`.zep` & `.zep2` sections): Up to 10 simultaneous ball paths (`curve4`..`curve10`), 10-hole `HoleMgr`, and priority-aware skull rendering.
-    4. `modules\zumaextracolor.dll` (`.zcol` section): 11-color ball expansion, dynamic Adventure/Gauntlet color progression, and PopCap resource tree extraction.
-    5. `modules\zumacustommap.dll` (`.zcm` section): Gauntlet Custom Map expansion, unreferenced `levels.xml` map discovery, custom `<Gauntlet>` XML support, and 4-tier rank progression.
-    6. `modules\zumacplxcredit.dll` (`.zcc` section): Dedicated Developer Credits sidecar (decoupled from `zumaextrapath.dll`) with interactive `GitHub` stone button.
-    7. `modules\zumatestingkit.dll` (`.ztk` section): Conditional Developer Testing Kit (`DevTester` virtual profile) activated via `zumatest.log`.
-- **Lite Edition 1-Click Builder (`build_lite.bat`) & Dynamic Neutralization**:
-  - Added dedicated `build_lite.bat` pipeline for users desiring core gameplay additions without heavy sidecars (`zumawebp.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`).
-  - Automatically compiles and deploys the 4 core modules (`zumadllchecker.dll` with `-DZUCOMPLELUXE_LITE=1`, `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`), while purging excluded sidecars from `modules\`.
-  - In Lite Edition, `zumadllchecker.dll` displays `ZuCompleluxe v0.4 Lite`, informs users of the limited core mod scope via bottom notes, and marks omitted sidecars as `[DISABLED]`.
-  - Added `DisableLiteExcludedModules()` inside `src/zumadllchecker.dll.c`: upon pressing **Run**, actively neutralizes excluded DLL paths in `.zldr` memory so that `LoadLibraryA` is never invoked and excluded DLLs are completely ignored even if manually copied into `modules\`.
-- **Mandatory Pre-Launch Gatekeeper & Dependency Checker (`zumadllchecker.dll` & `builder/patch_imports.py`)**:
-  - **Hard Gatekeeper Enforcement in `.zldr` (`0x0058C000`)**: If `modules\zumadllchecker.dll` is missing, corrupt, or fails to export `ZDC_RunChecker`, `.zldr` displays a modal error dialog and immediately aborts via `ExitProcess(1)`.
-  - Dynamically queries `Zuma.exe`'s Win32 Version Resource (`GetFileVersionInfoA` / `VerQueryValueA`) with zero hardcoded game strings.
-  - Classic adaptive Win32 dialog with dependency table (`[OK] Required`, `[OK] Present`, `[MISSING]`) and automatic Windows Light/Dark mode theming (`AppsUseLightTheme` + DWM Immersive Dark Mode titlebar).
-- **100% Independent & Optional Feature Sidecars (Zero-Dependency Graceful Degradation)**:
-  - Dynamic Runtime Sidecar Loader (`.zldr` RX section @ `0x0058C000`) terminates `DataDirectory[1]` immediately after vanilla DLL imports and dynamically probes `modules\` via `LoadLibraryA`.
-  - Comprehensive per-hook IAT null-checking with vanilla fallbacks across `.zcol`, `.anim`, `.zep2`, `.zcm`, `.zcc`, and `.ztk`.
-- **Gauntlet Custom Map Sidecar (`zumacustommap.dll` & `builder/patch_custommap.py`)**.
-- **Developer Testing Kit Sidecar (`zumatestingkit.dll` & `builder/patch_testingkit.py`)** with DevTester virtual profile, Secret Temple 5 / Door 5 (Stage 13: "The Void"), Middle Mouse Button instant-win cheat, and custom DevTester Guide.
-- **Standalone Developer Credits Sidecar (`zumacplxcredit.dll` & `builder/patch_zccredit.py`)** with interactive 3-state GitHub stone button.
-- **Direct Installation Folder Patcher & Automated Asset Synthesis (`patch_assets.py`)**.
-
-### Fixed
-- Off-by-3 jump displacement crash in `.zcol` image getter thunks (`0x0058D083`).
-- Off-by-1 jump displacement in `.zcol` Adventure color clamp loop.
-- Off-by-1 jump displacement in `.zcc` Credits table fallback (Cave A).
-- Missing skulls when `zumaextrapath.dll` is removed (Cave M/L restoration).
-- Stage 13 banner occlusion & Temple 5 alpha mask (`0x0043653A` Hook Site O).
-- Play button launch dispatch for Stage 13 / Door 5 (`0x004334C0` Hook Site P).
-
----
-
-## [0.3.0.3] - 2026-10-16
-
-### Added
-- **Priority-Aware Skull (Hole) Rendering Subsystem**.
-- **Dynamic Patcher Site Expansion**: 59 → 63 resolved sites.
-- **Sidecar Hole Storage Expansion**: `ZepHoleData` expanded to 32 entries across 16 round-robin instances.
-
-### Fixed
-- **Credits Screen HoleMgr Buffer Overflow Crash (`0x004017A8`)**: Expanded `CreditsScreen` internal `HoleMgr` heap allocation from `0x12C` (300 B) to `0x308` (776 B) to match the 10-hole constructor.
-
----
-
-## [0.3.0.2] - 2026-10-16
-
-### Added
-- Adaptive executable staging in `build.bat`: accepts both direct `.exe` path and parent directory.
-- Polite compatibility advisory & centralized failure handling in `build.bat`.
-
-### Changed
-- Eliminated rigid upfront byte-size and hash gatekeeping; builder attempts AOB patching on any valid PE.
-- Eliminated hardcoded sibling directory sniffing.
-
----
-
-## [0.3.0.1] - 2026-10-15
-
-### Fixed
-- **Strict `levels.xml` Asset Resolution in `zumawebp.dll`**: Eliminated automatic folder-to-`bg.webp` redirection; WebP only loads when explicitly declared in `levels.xml`.
-
----
-
-## [0.3.0] - 2026-10-15
-
-### Added
-- **Dynamic AOB & Capstone Structural Signature Resolver (`site_resolver.py`)**: Resolves all 59 engine sites dynamically. Zero hardcoded virtual addresses.
-- **Dynamic Engine Config v2 (`.zdata` @ +0x400)**: 52-byte runtime config passing engine RVAs and `max_holes=10`.
-- **10-Hole Skull & Multi-Path Subsystem**: Full visual rendering and independent mouth-opening for all 10 paths.
-- **5-Gate Strict Acceptance Test Suite (`test_aob_scan.py`)**.
-
-### Fixed
-- Definitive resolution of Ball waypoint crash (PageHeap UAF / Out-of-Bounds).
-- Multi-curve loop clamping (`TreasurePoint`, `DescReset`) via pure RX cave in `.zep2`.
-- Multi-skull visual bug (missing skulls on path 9 & 10).
-
----
-
-## [0.2.0] - 2026-10-14
-
-### Added
-- **Dedicated 11-Color Sidecar (`zumaextracolor.dll`)** with dynamic ball color progression, explicit `colors="X"` XML override, and runtime `std::map` resource tree walker.
-- **Pure RX `.zcol` Trampoline Architecture**: Zero W+X code caves, zero `.text` padding abuse.
-- **PE Security & Integrity Audit Tool (`verify_pe.py`)**.
-
-### Removed
-- Legacy monolithic patcher `builder/build_mod_exe.py`.
-- Obsolete `src/zumares.dll.helper.c` and `src/zumares.dll.def`.
-
----
-
-## [0.1.1] - 2026-10-14
-
-### Added
-- Smart WebP asset resolution with extensionless XML reference support.
-- Format priority hierarchy: WebP > PNG > JPG > GIF with seamless fallback.
-
-### Changed
-- Relaxed string length constraints in `Anim_LoadImage` for short asset names.
-- Removed hardcoded extension filtering in level memory scanner.
-
----
-
-## [0.1.0] - 2026-10-13
-
-Initial milestone release establishing the core binary modification framework engineered to power the upcoming **Zuma Compleluxe** total conversion mod.
-
-### Added
-- **Multi-Curve Architecture**: Full support for up to 10 simultaneous ball paths per level.
-- **Dynamic Skull Hole Subsystem**: Expanded `HoleMgr` heap layout to `0x308` bytes (10 inline `Hole` objects).
-- **11-Color Ball Extension**: Custom palette definitions in `levels.xml`.
-- **Animated WebP Backgrounds & Multi-Layer Sprites** (`zumawebp.dll`).
-- **Automated Build Pipeline** (`build_binary.bat`, `builder/patch_*.py`).
-- **Comprehensive Technical Documentation** in `docs/`.
-- **Production Silent Mode**: All sidecar DLLs default to silent operation.

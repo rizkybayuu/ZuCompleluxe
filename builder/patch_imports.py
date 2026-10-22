@@ -92,12 +92,23 @@ NEW_DLLS = [
     ])
 ]
 
+LITE_EXCLUDED = {
+    'zumaextrapath.dll',
+    'zumawebpbg.dll',
+    'zumawebpsprite.dll',
+    'zumaextracolor.dll'
+}
+
 # Section characteristics: IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE | IMAGE_SCN_CNT_INITIALIZED_DATA
 ZDATA_CHARS = 0xC0000040
 ZDATA_RESERVE_SIZE = 0x2000  # 8192 bytes (leaves >7KB for data cave relocation)
 
-def patch_imports(src_path, dst_path):
+def patch_imports(src_path, dst_path, is_lite=False):
     pe = PEFile(src_path)
+
+    active_dlls = [d for d in NEW_DLLS if not (is_lite and d[0] in LITE_EXCLUDED)]
+    if is_lite:
+        print(f"[INFO] Lite Edition: {len(active_dlls)} sidecars enabled (excluded: {', '.join(sorted(LITE_EXCLUDED))})")
 
     # Check idempotency guard
     if pe.find_section_by_name('.zdata'):
@@ -173,7 +184,7 @@ def patch_imports(src_path, dst_path):
     blob = bytearray()
 
     # Descriptors: old_descs (11) + null terminator (1) + new_dlls (5) + null terminator (1)
-    num_descs = len(old_descs) + 1 + len(NEW_DLLS) + 1
+    num_descs = len(old_descs) + 1 + len(active_dlls) + 1
     desc_table_size = num_descs * 20
     blob.extend(b'\x00' * desc_table_size)
 
@@ -184,7 +195,7 @@ def patch_imports(src_path, dst_path):
 
     # Place DLL names
     dll_name_rvas = {}
-    for dll_name, _ in NEW_DLLS:
+    for dll_name, _ in active_dlls:
         dll_name_rvas[dll_name] = new_rva + len(blob)
         blob.extend(dll_name.encode('ascii') + b'\x00')
     while len(blob) % 4 != 0:
@@ -192,7 +203,7 @@ def patch_imports(src_path, dst_path):
 
     # Place Hint/Name entries
     hint_name_rvas = {}
-    for dll_name, funcs in NEW_DLLS:
+    for dll_name, funcs in active_dlls:
         hint_name_rvas[dll_name] = {}
         for fn in funcs:
             hint_name_rvas[dll_name][fn] = new_rva + len(blob)
@@ -206,7 +217,7 @@ def patch_imports(src_path, dst_path):
     # Place ILT and IAT entries
     ilt_rvas = {}
     iat_rvas = {}
-    for dll_name, funcs in NEW_DLLS:
+    for dll_name, funcs in active_dlls:
         ilt_rvas[dll_name] = new_rva + len(blob)
         for fn in funcs:
             blob.extend(struct.pack('<I', hint_name_rvas[dll_name][fn]))
@@ -219,7 +230,7 @@ def patch_imports(src_path, dst_path):
 
     # Fill new descriptors in the descriptor table starting after the null terminator
     cur_desc_idx = len(old_descs) + 1
-    for dll_name, _ in NEW_DLLS:
+    for dll_name, _ in active_dlls:
         desc = struct.pack('<IIIII',
                            ilt_rvas[dll_name],
                            0, 0,
@@ -352,7 +363,7 @@ def patch_imports(src_path, dst_path):
 
     dll_str_vas = {}
     func_str_vas = {}
-    for dll, funcs in NEW_DLLS:
+    for dll, funcs in active_dlls:
         dll_rel_path = f"modules\\{dll}".encode('ascii') + b"\x00"
         dll_str_vas[dll] = zldr_va + len(raw_zldr)
         raw_zldr.extend(dll_rel_path)
@@ -365,7 +376,7 @@ def patch_imports(src_path, dst_path):
 
     # DLL Table:
     table_va = zldr_va + len(raw_zldr)
-    for dll, funcs in NEW_DLLS:
+    for dll, funcs in active_dlls:
         raw_zldr.extend(struct.pack('<II', dll_str_vas[dll], len(funcs)))
         for idx, f in enumerate(funcs):
             slot_va = pe.image_base + iat_rvas[dll] + idx * 4
@@ -504,10 +515,12 @@ def patch_imports(src_path, dst_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit("Usage: python patch_imports.py <input_exe> <output_exe>")
+    is_lite = "--lite" in sys.argv
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if len(args) != 2:
+        sys.exit("Usage: python patch_imports.py <input_exe> <output_exe> [--lite]")
     try:
-        patch_imports(sys.argv[1], sys.argv[2])
+        patch_imports(args[0], args[1], is_lite=is_lite)
     except Exception as e:
         print("\n" + "=" * 67)
         print(" [COMPATIBILITY ERROR] Failed to detect required import structure.")

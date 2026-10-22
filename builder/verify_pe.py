@@ -61,11 +61,19 @@ def verify_pe(target_exe_path, vanilla_exe_path, binary_dir, is_lite=False):
 
     # 4. Check import resolution against built DLLs
     target_imports = pe.get_imports()
-    lite_excluded = {'zumaextrapath.dll', 'zumawebpbg.dll', 'zumawebpsprite.dll', 'zumaextracolor.dll', 'zumadisplay.dll', 'zumareshandler.dll'}
-    check_dlls = ['zumadllchecker.dll', 'zumaextrapath.dll', 'zumawebpbg.dll', 'zumawebpsprite.dll', 'zumaextracolor.dll', 'zumacustommap.dll', 'zumacplxcredit.dll', 'zumatestingkit.dll']
-    if pe.find_section_by_name('.zres') and not is_lite:
-        check_dlls.append('zumadisplay.dll')
-        check_dlls.append('zumareshandler.dll')
+    lite_excluded = {'zumaextrapath.dll', 'zumawebpbg.dll', 'zumawebpsprite.dll', 'zumaextracolor.dll'}
+    check_dlls = [
+        'zumadllchecker.dll',
+        'zumaextrapath.dll',
+        'zumawebpbg.dll',
+        'zumawebpsprite.dll',
+        'zumaextracolor.dll',
+        'zumacustommap.dll',
+        'zumacplxcredit.dll',
+        'zumatestingkit.dll',
+        'zumadisplay.dll',
+        'zumareshandler.dll'
+    ]
 
     for dll_name in check_dlls:
         if is_lite and dll_name in lite_excluded:

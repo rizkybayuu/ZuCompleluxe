@@ -46,8 +46,8 @@ static ModuleDep g_modules[] = {
     { "zumaextrapath.dll",  "zumaextrapath.dll",  "Multi-Path Curve Engine (4-10)",      false, false, true,  true,  {0}, {0}, false },
     { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false, true,  true,  {0}, {0}, false },
     /* Category 3: Resolution & Display Driver Modules (8..9) */
-    { "zumadisplay.dll",    "zumadisplay.dll",    "Display & Window Driver (F11/DD)",    false, false, true,  true,  {0}, {0}, false },
-    { "zumareshandler.dll", "zumareshandler.dll", "Resolution & UI Layout Patcher",      false, false, true,  true,  {0}, {0}, false }
+    { "zumadisplay.dll",    "zumadisplay.dll",    "Display & Window Driver (F11/DD)",    false, false, false, true,  {0}, {0}, false },
+    { "zumareshandler.dll", "zumareshandler.dll", "Resolution & UI Layout Patcher",      false, false, false, true,  {0}, {0}, false }
 };
 
 #define MODULE_COUNT           ((int)(sizeof(g_modules) / sizeof(g_modules[0])))
@@ -166,12 +166,7 @@ static void DetectResolutionInfo(void) {
     }
 #endif
 
-#ifdef ZUCOMPLELUXE_LITE
-    /* In Lite Edition, custom resolution engine is disabled */
-    has_zres = false;
-    w = 640;
-    h = 480;
-#endif
+/* In Lite Edition, custom resolution engine is fully supported */
 
     /* Strictly enforce minimum limit 480x320 */
     if (has_zres) {
@@ -808,7 +803,7 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         /* --- 3. Display & Custom Resolution System GroupBox --- */
         RECT rcGroup3 = { 16, 322, 630, 446 };
 #ifdef ZUCOMPLELUXE_LITE
-        DrawClassicGroupBox(hdc, &rcGroup3, " Display & Custom Resolution System [Lite - Vanilla 640x480 Only] ", colBorder, colBg, colTextPri, hFontSemibold);
+        DrawClassicGroupBox(hdc, &rcGroup3, " Display & Custom Resolution System (.zres) [Lite Edition] ", colBorder, colBg, colTextPri, hFontSemibold);
 #else
         DrawClassicGroupBox(hdc, &rcGroup3, " Display & Custom Resolution System (.zres) ", colBorder, colBg, colTextPri, hFontSemibold);
 #endif
@@ -843,21 +838,21 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         SetTextColor(hdc, colTextSec);
         TextOutA(hdc, 30, 356, "Asset Mode:", 11);
 
-#ifdef ZUCOMPLELUXE_LITE
-        SelectObject(hdc, hFontSemibold);
-        SetTextColor(hdc, colTextPri);
-        TextOutA(hdc, 114, 356, "images/", 7);
-        SelectObject(hdc, hFontNote);
-        SetTextColor(hdc, colTextSec);
-        TextOutA(hdc, 170, 358, "(Vanilla 640x480 standard assets; custom scaling disabled)", 58);
-#else
-        SelectObject(hdc, hFontSemibold);
-        SetTextColor(hdc, colTextPri);
-        TextOutA(hdc, 114, 356, "imagescustomres/", 16);
-        SelectObject(hdc, hFontNote);
-        SetTextColor(hdc, colTextSec);
-        TextOutA(hdc, 236, 358, "(Auto-loads scaled UI graphics; fallback to images/)", 52);
-#endif
+        if (g_res.has_zres && (g_res.w != 640 || g_res.h != 480)) {
+            SelectObject(hdc, hFontSemibold);
+            SetTextColor(hdc, colTextPri);
+            TextOutA(hdc, 114, 356, "imagescustomres/", 16);
+            SelectObject(hdc, hFontNote);
+            SetTextColor(hdc, colTextSec);
+            TextOutA(hdc, 236, 358, "(Auto-loads scaled UI graphics; fallback to images/)", 52);
+        } else {
+            SelectObject(hdc, hFontSemibold);
+            SetTextColor(hdc, colTextPri);
+            TextOutA(hdc, 114, 356, "images/", 7);
+            SelectObject(hdc, hFontNote);
+            SetTextColor(hdc, colTextSec);
+            TextOutA(hdc, 170, 358, "(Vanilla 640x480 standard assets)", 33);
+        }
 
         /* Separator line between resolution info and table 2 */
         HPEN hPenSep2 = CreatePen(PS_SOLID, 1, colBorder);
@@ -895,7 +890,7 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         SelectObject(hdc, hFontNote);
         SetTextColor(hdc, colTextSec);
 #ifdef ZUCOMPLELUXE_LITE
-        TextOutA(hdc, 20, 456, "Lite Edition: Core mods only. WebP, Multi-Path, 11-Colors & Custom Res disabled.", 80);
+        TextOutA(hdc, 20, 456, "Lite Edition: WebP, Multi-Path & 11-Colors omitted. Press F11 for borderless fullscreen.", 88);
         TextOutA(hdc, 20, 472, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
 #else
         TextOutA(hdc, 20, 456, "Tip: Click checkboxes to toggle optional sidecars. Press F11 for borderless fullscreen.", 87);
