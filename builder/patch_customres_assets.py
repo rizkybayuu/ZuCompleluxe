@@ -68,12 +68,11 @@ def generate_resized_images(w, h, game_dir, out_dir=None):
                             items.append((real_mask, os.path.join(img_dir, real_mask), cols, rows))
                             break
 
-    # Add standalone fullscreen backgrounds and frames (mmsunglow, happyending, nebula1, menubar)
+    # Add standalone fullscreen backgrounds and frames (mmsunglow, happyending, nebula1)
     extra_bases = [
         'mmsunglow', '_mmsunglow',
         'happyending', '_happyending',
-        'nebula1',
-        'menubar', '_menubar'
+        'nebula1'
     ]
     for base in extra_bases:
         for ext in ['.jpg', '.gif', '.png']:
@@ -124,6 +123,11 @@ def generate_resized_images(w, h, game_dir, out_dir=None):
             new_w = new_frame_w * c
             new_h = new_frame_h * r
 
+            # Nebula scrolling background: width strictly matches screen width X, height ratio-locked to X
+            if 'nebula1' in rel_name.lower():
+                new_w = w
+                new_h = max(1, round(orig_h * (float(w) / float(orig_w))))
+
             # Resample
             is_mask = os.path.basename(rel_name).startswith('_')
             if is_mask:
@@ -157,6 +161,42 @@ def generate_resized_images(w, h, game_dir, out_dir=None):
             print(f"[!] Error resizing {rel_name}: {e}")
 
     print(f"[+] Successfully scaled and saved {len(unique_items)} images to {target_img_dir}")
+
+    # Procedurally generate seamless menubar and mask
+    try:
+        try:
+            from builder.patch_menubar import generate_menubar, save_custom_menubar, ensure_master_assets
+        except ImportError:
+            from patch_menubar import generate_menubar, save_custom_menubar, ensure_master_assets
+        import numpy as np
+
+        v_mb_jpg = None
+        for cand in ['menubar.jpg', 'Menubar.jpg']:
+            p = os.path.join(img_dir, cand)
+            if os.path.exists(p):
+                v_mb_jpg = p
+                break
+        v_mb_gif = None
+        for cand in ['_menubar.gif', '_Menubar.gif']:
+            p = os.path.join(img_dir, cand)
+            if os.path.exists(p):
+                v_mb_gif = p
+                break
+
+        if v_mb_jpg and v_mb_gif:
+            assets_media = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'media')
+            ensure_master_assets(assets_media)
+            v_rgb = np.array(Image.open(v_mb_jpg).convert('RGB'))
+            v_mask = np.array(Image.open(v_mb_gif).convert('L'))
+            out_rgb, out_mask = generate_menubar(v_rgb, v_mask, w, h, assets_media)
+            save_custom_menubar(out_rgb, out_mask,
+                                os.path.join(target_img_dir, 'menubar.jpg'),
+                                os.path.join(target_img_dir, '_menubar.gif'))
+            print(f"[+] Procedurally reconstructed seamless menubar ({w}x{h}) into {target_img_dir}")
+        else:
+            print(f"[!] Warning: Menubar reference files not found in {img_dir}")
+    except Exception as e:
+        print(f"[!] Error generating menubar: {e}")
 
 if __name__ == '__main__':
     import argparse

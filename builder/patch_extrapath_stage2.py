@@ -105,6 +105,7 @@ def patch_extrapath_stage2(src, dst, base_exe=None):
     hole_bg_end_va  = sites['STAGE2_HOLE_BG_END']
     hole_loop_va    = sites['STAGE2_HOLE_DRAW_LOOP']
     static_board_va = sites['STAGE2_STATIC_BOARD_DRAW']
+    advance_sync_va = sites.get('STAGE1_ACTIVE_12', 0x0042173B)
     hole_funcs = {hole_hook1: 0x08, hole_hook2: 0x08, hole_hook3: 0x10}
     hole_prologues = {
         hole_hook1: (6, "752d295d4b35e84bb368c9514d4c5fc8dd12e5ea23bbc5bf50c4d518aca7d346"),
@@ -170,6 +171,7 @@ def patch_extrapath_stage2(src, dst, base_exe=None):
     check(hole_bg_end_va, HOLE_BG_END_EXPECT, "HoleMgr background end (FUN_00407250)")
     check(hole_loop_va, HOLE_LOOP_PREFIX, "HoleMgr draw loop head (FUN_00407250)")
     check(static_board_va, b"\xE9", "Static board draw jump (FUN_00407300)")
+    check(advance_sync_va, bytes.fromhex("8B7E688BFF"), "AdvanceLevel speed sync site (FUN_00421530)")
 
     if bad:
         sys.exit("[ABORT] Byte mismatch, nothing written:\n" + "\n".join(bad))
@@ -483,6 +485,22 @@ def patch_extrapath_stage2(src, dst, base_exe=None):
     a.jmp(epilogue_va)                                                     # jmp 0x004072F7 (epilogue ret 4)
     emit(a)
 
+    # Cave N: va_advance_sync (Synchronize extra curves right before Board::AdvanceLevel curve loop)
+    # Entry: advance_sync_va (0x0042173B) jumps here instead of mov edi, [esi + 0x68] ; mov edi, edi
+    a = Asm(); va_advance_sync = a.start
+    a.raw(b"\x60\x9C")                      # pushad ; pushfd
+    a.raw(b"\x83\x3D" + struct.pack("<I", va_ptr_getdesc) + b"\x00") # cmp dword ptr [va_ptr_getdesc], 0
+    jz_sync_skip = len(a.b); a.raw(b"\x74\x00") # jz skip
+    a.raw(b"\x6A\x03")                      # push 3 (curve_idx = 3)
+    a.raw(b"\xFF\xB6\xF8\x00\x00\x00")      # push dword ptr [esi + 0xf8] (LevelDesc*)
+    a.raw(b"\xFF\x15" + struct.pack("<I", va_ptr_getdesc)) # call [ZEP_GetCurveDesc] -> triggers ZEP sync!
+    a.raw(b"\x83\xC4\x08")                  # add esp, 8
+    a.b[jz_sync_skip+1] = len(a.b) - (jz_sync_skip+2) # skip:
+    a.raw(b"\x9D\x61")                      # popfd ; popad
+    a.raw(b"\x8B\x7E\x68")                  # mov edi, dword ptr [esi + 0x68] (stolen)
+    a.jmp(advance_sync_va + 5)              # jmp 0x00421740 (start of curve loop)
+    emit(a)
+
 
 
     # 5. Add section .zep2 (0x60000020: CODE | EXECUTE | READ)
@@ -570,7 +588,11 @@ def patch_extrapath_stage2(src, dst, base_exe=None):
     write_site('STAGE2_STATIC_BOARD_DRAW', static_board_va, static_board_expect,
                b"\xE9" + struct.pack("<i", va_draw_static_board - (static_board_va + 5)))
 
-    assert len(write_log) == 21, f"Expected 21 sites written in Stage 2, got {len(write_log)}"
+    # Synchronize extra curve descriptors before Board::AdvanceLevel curve loop
+    write_site('STAGE2_ADVANCE_SYNC', advance_sync_va, bytes.fromhex("8B7E688BFF"),
+               b"\xE9" + struct.pack("<i", va_advance_sync - (advance_sync_va + 5)))
+
+    assert len(write_log) == 22, f"Expected 22 sites written in Stage 2, got {len(write_log)}"
     print(f"[OK] All 21 Stage 2 sites written and logged cleanly.")
 
     pe.save(dst)

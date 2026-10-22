@@ -30,7 +30,7 @@ static ModuleDep g_modules[] = {
     { "zumawebp.dll",       "zumawebp.dll",       "Animated WebP Asset Loader",          false, false, true  },
     { "zumaextrapath.dll",  "zumaextrapath.dll",  "Multi-Path Curve Engine (4-10)",      false, false, true  },
     { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false, true  },
-    { "zumacustomres.dll",  "zumacustomres.dll",  "Arbitrary Resolution Engine",         false, false, true  }
+    { "zumareshandler.dll",  "zumareshandler.dll",  "Resolution & Letterbox Display Handler",         false, false, true  }
 };
 
 #define MODULE_COUNT ((int)(sizeof(g_modules) / sizeof(g_modules[0])))

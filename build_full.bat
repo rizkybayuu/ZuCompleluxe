@@ -1,6 +1,7 @@
-@echo off
+﻿@echo off
 setlocal EnableDelayedExpansion
 set "SCRIPT_PATH=%~f0"
+cd /d "%~dp0"
 
 REM =======================================================================
 REM 0. Check non-interactive / CI flag & parameters
@@ -65,8 +66,20 @@ if /i "%~1"=="--res" (
     shift
     goto ParseArgs
 )
+if /i "%~1"=="--dir" (
+    set "CLI_ZUMA_DIR=%~2"
+    shift
+    shift
+    goto ParseArgs
+)
+if /i "%~1"=="-d" (
+    set "CLI_ZUMA_DIR=%~2"
+    shift
+    shift
+    goto ParseArgs
+)
 if "!CLI_ZUMA_DIR!"=="" (
-    set "CLI_ZUMA_DIR=%~f1"
+    set "CLI_ZUMA_DIR=%~1"
     shift
     goto ParseArgs
 )
@@ -378,12 +391,12 @@ if not exist "!TARGET_ZUMA_DIR!\modules" (
 REM =======================================================================
 REM [PRIORITY 4] Building Sidecar DLLs (Full: 7 Sidecars)
 REM =======================================================================
-for %%D in (zumadllchecker.dll zumawebp.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll) do (
+for %%D in (zumadllchecker.dll zumawebp.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumareshandler.dll ) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
 echo -------------------------------------------------------
-echo  [FILE 1/7] Building zumadllchecker.dll - Module and Dependency Checker ...
+echo  [FILE 1/8] Building zumadllchecker.dll - Module and Dependency Checker ...
 echo -------------------------------------------------------
 set "OUT=zumadllchecker.dll"
 set "SRC=src\zumadllchecker.dll.c"
@@ -399,7 +412,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/7] Building zumawebp.dll - animated WebP sidecar ...
+echo  [FILE 2/8] Building zumawebp.dll - animated WebP sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumawebp.dll"
 set "SRC=src\zumawebp.dll.c src\zumawebp_player.c"
@@ -421,7 +434,7 @@ if "!WEBP_OK!"=="1" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/7] Building zumaextrapath.dll - extra path sidecar ...
+echo  [FILE 3/8] Building zumaextrapath.dll - extra path sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextrapath.dll"
 set "SRC=src\zumaextrapath.dll.c"
@@ -437,7 +450,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/7] Building zumaextracolor.dll - 11-color sidecar ...
+echo  [FILE 4/8] Building zumaextracolor.dll - 11-color sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextracolor.dll"
 set "SRC=src\zumaextracolor.dll.c"
@@ -453,7 +466,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/7] Building zumacustommap.dll - Gauntlet custom map sidecar ...
+echo  [FILE 5/8] Building zumacustommap.dll - Gauntlet custom map sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacustommap.dll"
 set "SRC=src\zumacustommap.dll.c"
@@ -469,7 +482,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 6/7] Building zumacplxcredit.dll - Developer Credits sidecar ...
+echo  [FILE 6/8] Building zumacplxcredit.dll - Developer Credits sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacplxcredit.dll"
 set "SRC=src\zumacplxcredit.dll.c"
@@ -485,7 +498,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 7/7] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
+echo  [FILE 7/8] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumatestingkit.dll"
 set "SRC=src\zumatestingkit.dll.c"
@@ -500,23 +513,21 @@ if errorlevel 1 (
 )
 echo.
 
-if "!CUSTOM_RES!"=="1" (
-    echo -------------------------------------------------------
-    echo  [FILE 8/8] Building zumacustomres.dll - Arbitrary Resolution sidecar ...
-    echo -------------------------------------------------------
-    set "OUT=zumacustomres.dll"
-    set "SRC=src\zumacustomres.dll.c"
-    set "EXPORT=ZCR_IsActive"
-    set "XFLAGS=-DTARGET_W=!CUSTOM_W! -DTARGET_H=!CUSTOM_H!"
-    set "LIBS=-luser32"
-    call builder\bootstrap.bat compile_dll
-    if errorlevel 1 (
-        echo [ERROR] zumacustomres.dll build failed.
-        if "!NON_INTERACTIVE!"=="0" pause
-        exit /b 1
-    )
-    echo.
+echo -------------------------------------------------------
+echo  [FILE 8/8] Building zumareshandler.dll - Resolution ^& Viewport Config ...
+echo -------------------------------------------------------
+set "OUT=zumareshandler.dll"
+set "SRC=src\zumareshandler.dll.c"
+set "EXPORT=ZRH_IsActive"
+set "XFLAGS=-DTARGET_W=!CUSTOM_W! -DTARGET_H=!CUSTOM_H!"
+set "LIBS=-luser32 -lgdi32"
+call builder\bootstrap.bat compile_dll
+if errorlevel 1 (
+    echo [ERROR] zumareshandler.dll build failed.
+    if "!NON_INTERACTIVE!"=="0" pause
+    exit /b 1
 )
+echo.
 
 REM =======================================================================
 REM [PRIORITY 5] Synthesizing and Patching Executable
@@ -600,16 +611,14 @@ if errorlevel 1 (
 )
 echo [OK] Developer Testing Kit support applied.
 
-if "!CUSTOM_RES!"=="1" (
-    REM 9. Arbitrary Resolution via .zres and zumacustomres.dll
-    echo [PATCHING] Applying Arbitrary Resolution support ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumacustomres.dll...
-    "!PYTHON_BIN!" "builder\patch_customres.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" -W !CUSTOM_W! -H !CUSTOM_H! >"!PATCH_LOG!" 2>&1
-    if errorlevel 1 (
-        set "FAILED_PATCH_STEP=builder\patch_customres.py"
-        goto PatchFailed
-    )
-    echo [OK] Arbitrary Resolution support applied.
+REM 9. Resolution ^& Viewport Config via .zres and zumareshandler.dll
+echo [PATCHING] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumareshandler.dll...
+"!PYTHON_BIN!" "builder\patch_customres.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" -W !CUSTOM_W! -H !CUSTOM_H! >"!PATCH_LOG!" 2>&1
+if errorlevel 1 (
+    set "FAILED_PATCH_STEP=builder\patch_customres.py"
+    goto PatchFailed
 )
+echo [OK] Resolution ^& Viewport Config applied.
 
 REM Deploy patched executable to target folder
 copy /y "!BUILD_TMP!\Zuma.exe" "!TARGET_ZUMA_DIR!\!TARGET_EXE_NAME!" >nul

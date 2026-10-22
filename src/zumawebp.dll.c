@@ -1,4 +1,4 @@
-/* zumawebp.dll.c - Sidecar DLL for animated WebP backgrounds and sprites for Zuma Deluxe v1.0.0.1 (Stage 3).
+﻿/* zumawebp.dll.c - Sidecar DLL for animated WebP backgrounds and sprites for Zuma Deluxe v1.0.0.1 (Stage 3).
  *
  * Convention: levels/<id>/bg.webp  -> played as background for level <id>.
  *             Without that file, original background is NOT modified.
@@ -383,28 +383,54 @@ static int    g_loaded_n = 0;      /* current entries count (up to MAX_LOADED) *
 static int    g_loaded_next = 0;
 static uint32_t g_seq = 0;
 
-static int sample_opaque(const uint32_t *p, size_t n, uint32_t *idx, uint32_t *val)
+static int sample_pixels(const uint32_t *p, size_t n, uint32_t *idx, uint32_t *val)
 {
+    if (!p || n == 0) return 0;
     size_t cnt = 0, i;
+    int mode = 0; /* 0: alpha == 0xFF, 1: alpha > 0, 2: even grid across image */
+
     for (i = 0; i < n; i++) if ((p[i] >> 24) == 0xFF) cnt++;
-    if (!cnt) return 0;
+    if (cnt > 0) {
+        mode = 0;
+    } else {
+        for (i = 0; i < n; i++) if ((p[i] >> 24) > 0) cnt++;
+        if (cnt > 0) mode = 1;
+        else mode = 2;
+    }
+
+    if (mode == 2) {
+        size_t take = n < NSAMPLES ? n : NSAMPLES;
+        for (size_t k = 0; k < take; k++) {
+            size_t pos = (k * n) / take;
+            idx[k] = (uint32_t)pos;
+            val[k] = p[pos];
+        }
+        return (int)take;
+    }
+
     size_t take = cnt < NSAMPLES ? cnt : NSAMPLES, seen = 0, k = 0;
     for (i = 0; i < n && k < take; i++) {
-        if ((p[i] >> 24) != 0xFF) continue;
-        if ((size_t)((uint64_t)k * cnt / take) == seen) { idx[k] = (uint32_t)i; val[k] = p[i]; k++; }
+        uint32_t a = p[i] >> 24;
+        if (mode == 0 && a != 0xFF) continue;
+        if (mode == 1 && a == 0) continue;
+        if ((size_t)((uint64_t)k * cnt / take) == seen) {
+            idx[k] = (uint32_t)i;
+            val[k] = p[i];
+            k++;
+        }
         seen++;
     }
     return (int)k;
 }
 
-/* Compare registry samples with DDImage pixels at matching index (RGB only, MATCH_TOL tolerance).
+/* Compare registry samples with DDImage pixels at matching index (ARGB channels, MATCH_TOL tolerance).
  * A few mismatches are normal: sprites with negative priority are drawn directly onto background bitmap. */
 static int sample_bad(const Loaded *L, const uint32_t *bits)
 {
     int bad = 0;
     for (int k = 0; k < L->n; k++) {
         uint32_t b = bits[L->idx[k]], a = L->val[k];
-        for (int sh = 0; sh <= 16; sh += 8) {
+        for (int sh = 0; sh <= 24; sh += 8) {
             int d = (int)((a >> sh) & 0xFF) - (int)((b >> sh) & 0xFF);
             if (d < 0) d = -d;
             if (d > MATCH_TOL) { bad++; break; }
@@ -425,8 +451,8 @@ static void register_loaded(const char *path, int w, int h, const uint32_t *pix)
     _snprintf(g_loaded[k].path, sizeof g_loaded[k].path, "%s", path);
     g_loaded[k].path[sizeof g_loaded[k].path - 1] = 0;
     g_loaded[k].w = w; g_loaded[k].h = h; g_loaded[k].seq = ++g_seq;
-    g_loaded[k].n = sample_opaque(pix, (size_t)w * (size_t)h, g_loaded[k].idx, g_loaded[k].val);
-    logf_("REGISTRY +%s %dx%d opaque-samples=%d", path, w, h, g_loaded[k].n);
+    g_loaded[k].n = sample_pixels(pix, (size_t)w * (size_t)h, g_loaded[k].idx, g_loaded[k].val);
+    logf_("REGISTRY +%s %dx%d samples=%d", path, w, h, g_loaded[k].n);
 }
 
 static void log_registry(int w, int h)
@@ -493,17 +519,41 @@ static void resolve_slot(Slot *s, DWORD now, const uint32_t *bits, int w, int h)
 
 static void blit(uint32_t *dst, int dw, int dh, const uint32_t *src, int sw, int sh, int keep_alpha)
 {
-    if (sw == dw && sh == dh) {
-        size_t n = (size_t)dw * (size_t)dh;
-        for (size_t i = 0; i < n; i++) dst[i] = keep_alpha ? src[i] : flat(src[i]);   /* bg: composite over black; sprite: preserve original alpha */
-        return;
-    }
-    for (int y = 0; y < dh; y++) {
-        const uint32_t *srow = src + (size_t)((int64_t)y * sh / dh) * sw;
+    /* Always process at native 1:1 pixel dimensions (apa adanya, tidak distretched).
+     * Bounded by min(sw, dw) and min(sh, dh). Excess areas are cleared properly. */
+    int copy_w = (sw < dw) ? sw : dw;
+    int copy_h = (sh < dh) ? sh : dh;
+
+    for (int y = 0; y < copy_h; y++) {
+        const uint32_t *srow = src + (size_t)y * sw;
         uint32_t *drow = dst + (size_t)y * dw;
-        for (int x = 0; x < dw; x++) {
-            uint32_t p = srow[(int64_t)x * sw / dw];
-            drow[x] = keep_alpha ? p : flat(p);
+        if (keep_alpha) {
+            memcpy(drow, srow, (size_t)copy_w * sizeof(uint32_t));
+            if (copy_w < dw) {
+                memset(drow + copy_w, 0, (size_t)(dw - copy_w) * sizeof(uint32_t));
+            }
+        } else {
+            for (int x = 0; x < copy_w; x++) {
+                drow[x] = flat(srow[x]);
+            }
+            for (int x = copy_w; x < dw; x++) {
+                drow[x] = 0xFF000000u;
+            }
+        }
+    }
+
+    if (copy_h < dh) {
+        if (keep_alpha) {
+            for (int y = copy_h; y < dh; y++) {
+                memset(dst + (size_t)y * dw, 0, (size_t)dw * sizeof(uint32_t));
+            }
+        } else {
+            for (int y = copy_h; y < dh; y++) {
+                uint32_t *drow = dst + (size_t)y * dw;
+                for (int x = 0; x < dw; x++) {
+                    drow[x] = 0xFF000000u;
+                }
+            }
         }
     }
 }
@@ -603,8 +653,36 @@ __declspec(dllexport) void * __cdecl Anim_LoadImage(const uint8_t *str, char alp
     return img;
 }
 
+static int find_sprite_webp_in_leveldesc(const uint8_t *level_desc, int pri, int x, int y, const char *cur_level_id, char *out_path, size_t cap)
+{
+    if (!level_desc || IsBadReadPtr(level_desc, 0x88)) return 0;
+    const uint8_t *head = *(const uint8_t * const *)(level_desc + 0x80);
+    if (!head || IsBadReadPtr(head, 8)) return 0;
+    const uint8_t *node = *(const uint8_t * const *)head;
+    for (int guard = 0; node && node != head && guard < 128; guard++) {
+        if (IsBadReadPtr(node, 0x3C)) break;
+        int spri = *(const int *)(node + 0x24);
+        int sx   = *(const int *)(node + 0x28);
+        int sy   = *(const int *)(node + 0x2C);
+        if (spri == pri && sx == x && sy == y) {
+            char img_name[260];
+            if (read_msvc_string(node + 0x08, img_name, sizeof(img_name))) {
+                if (resolve_webp_path(img_name, out_path, cap)) return 1;
+                if (cur_level_id && cur_level_id[0]) {
+                    char prefixed[300];
+                    _snprintf(prefixed, sizeof(prefixed), "levels/%s/%s", cur_level_id, img_name);
+                    prefixed[sizeof(prefixed) - 1] = 0;
+                    if (resolve_webp_path(prefixed, out_path, cap)) return 1;
+                }
+            }
+        }
+        node = *(const uint8_t * const *)node;
+    }
+    return 0;
+}
+
 /* Animate SINGLE image (DDImage/MemoryImage). is_sprite=0: level background; is_sprite=1: sprite layer. */
-static void animate_image(void *level_ptr, void *dd_image, int is_sprite, const uint8_t *level_desc, const char *cur_level_id)
+static void animate_image(void *level_ptr, void *dd_image, int is_sprite, const char *hint_path, const uint8_t *level_desc, const char *cur_level_id)
 {
     if (!dd_image) return;
     g_stage = is_sprite ? "animate_image(sprite)" : "animate_image(bg)";
@@ -652,7 +730,7 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite, const 
         reset_slot_player(s);
     }
 
-    /* Layer 1: Direct LevelDesc validation for level background (!is_sprite) */
+    /* Layer 1A: Direct LevelDesc validation for level background (!is_sprite) */
     if (!is_sprite && level_desc && !file_exists(FORCE_FILE)) {
         char bg_img_str[260];
         char expected_webp[300];
@@ -689,6 +767,29 @@ static void animate_image(void *level_ptr, void *dd_image, int is_sprite, const 
                           expected_webp, wp_width(np), wp_height(np), wp_frame_count(np),
                           s->level, s->img, cur_level_id ? cur_level_id : "?");
                 }
+            }
+        }
+    }
+
+    /* Layer 1B: Direct LevelDesc / hint_path validation for sprites (is_sprite) */
+    if (is_sprite && hint_path && hint_path[0] && !file_exists(FORCE_FILE)) {
+        if (s->player && _stricmp(s->path, hint_path) != 0) {
+            logf_("SWITCH-SPRITE stage '%s': '%s' -> '%s'",
+                  cur_level_id ? cur_level_id : "?", s->path, hint_path);
+            reset_slot_player(s);
+        }
+        if (!s->player) {
+            WebpPlayer *np = wp_open(hint_path);
+            if (np) {
+                s->player = np;
+                _snprintf(s->path, sizeof(s->path), "%s", hint_path);
+                s->path[sizeof(s->path) - 1] = 0;
+                s->dirty = 1;
+                s->resolved_at = now ? now : 1;
+                s->checked_crc = cur_crc;
+                logf_("OPEN-SPRITE %s %dx%d frames=%u level=%p img=%p via=LevelDesc(%s)",
+                      hint_path, wp_width(np), wp_height(np), wp_frame_count(np),
+                      s->level, s->img, cur_level_id ? cur_level_id : "?");
             }
         }
     }
@@ -736,13 +837,19 @@ static void animate_sprites(void *level_ptr, const uint8_t *level_desc, const ch
             if (simg) {
                 static int nlog = 0;
                 total++;
+                int x = *(const int *)(node + 0x0C);
+                int y = *(const int *)(node + 0x10);
+                char hint_webp[300] = {0};
+                if (level_desc) {
+                    find_sprite_webp_in_leveldesc(level_desc, k, x, y, cur_level_id, hint_webp, sizeof(hint_webp));
+                }
                 if (g_log_on && nlog < 40 && !IsBadReadPtr(simg, 0x18)) {
                     nlog++;
-                    logf_("SPRITE layer=%d node=%p img=%p vt=%08X w=%d h=%d bits=%p", k, (const void *)node, simg,
+                    logf_("SPRITE layer=%d node=%p img=%p vt=%08X w=%d h=%d bits=%p hint=%s", k, (const void *)node, simg,
                           (unsigned)*(uintptr_t *)simg, *(int *)((uint8_t *)simg + 4), *(int *)((uint8_t *)simg + 8),
-                          (void *)*(uint32_t **)((uint8_t *)simg + 0x14));
+                          (void *)*(uint32_t **)((uint8_t *)simg + 0x14), hint_webp[0] ? hint_webp : "(none)");
                 }
-                animate_image(level_ptr, simg, 1, level_desc, cur_level_id);
+                animate_image(level_ptr, simg, 1, hint_webp[0] ? hint_webp : NULL, level_desc, cur_level_id);
             }
             node = *(const uint8_t * const *)node;                        /* node->next */
         }
@@ -767,7 +874,7 @@ __declspec(dllexport) void __cdecl Anim_PreDraw(void *level_ptr, void *dd_image)
         }
     }
 
-    animate_image(level_ptr, dd_image, 0, level_desc, cur_level_id);     /* background */
+    animate_image(level_ptr, dd_image, 0, NULL, level_desc, cur_level_id); /* background */
     animate_sprites(level_ptr, level_desc, cur_level_id);                /* sprite layer 0..4 */
 }
 

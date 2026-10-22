@@ -170,21 +170,55 @@ ZEC_API void *__cdecl ZEC_GetPowerupImage(int color, int baseId)
 }
 
 /* ---- 3. Color progression --------------------------------------------------------------- */
-/* PLACEHOLDER table, tune freely. Index = the value the game keeps at [level+0xA4] in Adventure
- * (the same number vanilla divides by 3). Whether it is 0- or 1-based is still unverified. */
-static const uint8_t kAdvByStage[15] = { 4, 4, 4, 5, 5, 6, 6, 7, 8, 9, 10, 10, 11, 11, 11 };
+/*
+ * Color progression rules:
+ * In build_full:
+ * - Default Adventure:
+ *     Stage 1 - 3 (stage 0..2)   : 4 colors
+ *     Stage 4 - 6 (stage 3..5)   : 6 colors
+ *     Stage 7 - 9 (stage 6..8)   : 8 colors
+ *     Stage 10 - 12 (stage 9..11): 10 colors
+ *     Stage 13+ (stage >= 12)    : 11 colors
+ * - Default Gauntlet:
+ *     Rabbit (tier 0)            : 4 colors
+ *     Eagle (tier 1)             : 6 colors
+ *     Jaguar (tier 2)            : 8 colors
+ *     Sun God 1 - 7 (tier 3, sub 0..6): 10 colors
+ *     Sun God 8+ (tier 3, sub >= 7)   : 11 colors
+ *     Beyond Sun God (tier > 3)       : 11 colors
+ * - Manual XML Override:
+ *     If xmlColors > 0 (manually specified in levels.xml), default is ignored!
+ *     The level uses the manual XML setting (clamped between 1 and 11).
+ */
+static const uint8_t kAdvByStage[15] = {
+    4, 4, 4,       /* Stage 1, 2, 3   -> 4 colors */
+    6, 6, 6,       /* Stage 4, 5, 6   -> 6 colors */
+    8, 8, 8,       /* Stage 7, 8, 9   -> 8 colors */
+    10, 10, 10,    /* Stage 10, 11, 12-> 10 colors */
+    11, 11, 11     /* Stage 13+       -> 11 colors */
+};
 
 ZEC_API int __cdecl ZEC_NumColors(int tier, int sub, int stage, int isGauntlet, int xmlColors)
 {
-    if (isGauntlet) {                              /* same rule as the existing cave */
+    if (isGauntlet) {
         if (tier < 0) tier = 0;
-        if (tier < 3) return 4 + 2 * tier;         /* Rabbit 4 / Eagle 6 / Jaguar 8  */
-        if (tier == 3) return sub >= 7 ? 11 : 10;  /* Sun God 1-7 -> 10, Sun God 8+ -> 11 (Cream) */
-        return 11;                                 /* Beyond Sun God -> 11 */
+        if (tier == 0) return 4;
+        if (tier == 1) return 6;
+        if (tier == 2) return 8;
+        if (tier == 3) return (sub >= 7) ? 11 : 10;
+        return 11;
     }
-    if (xmlColors > 0) return xmlColors > ZEC_NSLOTS ? ZEC_NSLOTS : xmlColors;
+
+    /* Adventure mode: if manual color variable in levels.xml, ignore default */
+    if (xmlColors > 0) {
+        if (xmlColors > ZEC_NSLOTS) return ZEC_NSLOTS;
+        if (xmlColors < 1) return 1;
+        return xmlColors;
+    }
+
+    /* Default Adventure progression */
     if (stage < 0) stage = 0;
-    if (stage > 14) stage = 14;
+    if (stage >= 14) return 11;
     return kAdvByStage[stage];
 }
 
@@ -193,14 +227,33 @@ ZEC_API int __cdecl ZEC_NumColors(int tier, int sub, int stage, int isGauntlet, 
  * Slot i colors field = level + 0xE4 + i*0x7C. */
 ZEC_API void __cdecl ZEC_ApplyColors(uint8_t *level, int count, int isGauntlet)
 {
-    int i, n, stage, sub;
+    int i, n, stage, sub, xml_colors;
     if (!level || count <= 0) return;
-    if (!isGauntlet) return; /* In Adventure mode, levels.xml colors are strictly preserved */
+
     stage = *(int *)(level + 0xA4);
-    sub = *(int *)(level + 0xA8);
-    n = ZEC_NumColors(stage, sub, stage, isGauntlet, 0);
-    zec_log("[ZEC] ApplyColors: isGauntlet=%d, stage=%d, sub=%d -> result=%d (curves=%d)\n",
-            isGauntlet, stage, sub, n, count);
-    for (i = 0; i < count; i++)
+    sub   = *(int *)(level + 0xA8);
+    xml_colors = *(int *)(level + 0xE4);
+
+    n = ZEC_NumColors(stage, sub, stage, isGauntlet, xml_colors);
+    zec_log("[ZEC] ApplyColors: isGauntlet=%d, stage=%d, sub=%d, xml=%d -> result=%d (curves=%d)\n",
+            isGauntlet, stage, sub, xml_colors, n, count);
+
+    for (i = 0; i < count; i++) {
         *(int *)(level + 0xE4 + i * 0x7C) = n;
+    }
+
+    /* Keep sidecar extra curves (curve4+) instantly synchronized */
+    typedef void (__cdecl *ZepSyncFn)(void *);
+    static ZepSyncFn s_pZepSync = NULL;
+    static int s_zepLookupDone = 0;
+    if (!s_zepLookupDone) {
+        HMODULE hZep = GetModuleHandleA("zumaextrapath.dll");
+        if (hZep) {
+            s_pZepSync = (ZepSyncFn)GetProcAddress(hZep, "ZEP_SyncLevelDesc");
+        }
+        s_zepLookupDone = 1;
+    }
+    if (s_pZepSync) {
+        s_pZepSync(level);
+    }
 }

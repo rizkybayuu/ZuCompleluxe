@@ -209,16 +209,13 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
     pad()
 
     # colors loop:
-    # If ZEC_ApplyColors is absent: clamp colors to <= 6 and execute vanilla behavior!
-    # In Adventure mode ([flag] == 0): clamp every curve's mNumColors <= 6!
-    # In Gauntlet mode ([flag] != 0): call ZEC_ApplyColors(level=edi, count=eax, isGauntlet=[flag])
+    # If ZEC_ApplyColors is absent: execute vanilla behavior with XML override check
+    # If ZEC_ApplyColors is present: call ZEC_ApplyColors(level=edi, count=eax, isGauntlet=[flag])
     vas['colors'] = here()
     blob += b'\x83\x3D' + struct.pack('<I', iat['ZEC_ApplyColors']) + b'\x00' # cmp dword [iat['ZEC_ApplyColors']], 0
     jz_vanilla_colors = len(blob); blob += b'\x74\x00'  # jz .vanilla_colors
 
-    # DLL is present: modded logic
-    blob += b'\x83\x3D' + struct.pack('<I', va_flag) + b'\x00' # cmp dword [flag], 0
-    blob += b'\x0F\x84' + rel32(loop_back_va, here() + 6)       # je loop_back_va (Adventure preserves levels.xml)
+    # DLL is present: modded logic (Full build) - call ZEC_ApplyColors for all modes!
     blob += b'\x60\x9C'                                         # pushad ; pushfd
     blob += b'\xFF\x35' + struct.pack('<I', va_flag)            # push [flag]
     blob += b'\x50\x57'                                         # push eax ; push edi
@@ -226,39 +223,29 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
     blob += b'\x83\xC4\x0C\x9D\x61'                             # add esp,12 ; popfd ; popad
     blob += b'\xE9' + rel32(loop_back_va, here() + 5)
 
-    # .vanilla_colors:
+    # .vanilla_colors (Lite build / DLL absent):
     blob[jz_vanilla_colors + 1] = len(blob) - (jz_vanilla_colors + 2)
-    blob += b'\x85\xC0'                                         # test eax, eax (curve count)
+    blob += b'\x85\xC0'                                         # test eax, eax
     blob += b'\x0F\x8E' + rel32(loop_back_va, here() + 6)       # jle loop_back_va
-    blob += b'\x83\x3D' + struct.pack('<I', va_flag) + b'\x00' # cmp dword [flag], 0
-    j_gaunt = len(blob); blob += b'\x75\x00'                    # jne .vanilla_gaunt
-
-    # .vanilla_adv: Adventure mode without DLL -> clamp each curve's mNumColors <= 6
-    blob += b'\x50\x57'                                         # push eax ; push edi
-    blob += b'\x89\xC1'                                         # mov ecx, eax (ecx = curve count)
+    # Check if levels.xml had manual color override in [edi + 0xE4]
+    blob += b'\x8B\x8F\xE4\x00\x00\x00'                         # mov ecx, dword ptr [edi + 0xE4]
+    blob += b'\x85\xC9'                                         # test ecx, ecx
+    jz_use_esi = len(blob); blob += b'\x74\x00'                 # jz .use_esi
+    # Manual XML color present: clamp to min(ecx, 6)
+    blob += b'\x89\xCE'                                         # mov esi, ecx
+    blob += b'\x83\xFE\x06'                                     # cmp esi, 6
+    jle_clamp = len(blob); blob += b'\x7E\x00'                  # jle .use_esi
+    blob += b'\xBE\x06\x00\x00\x00'                             # mov esi, 6
+    blob[jle_clamp + 1] = len(blob) - (jle_clamp + 2)
+    # .use_esi: apply esi to all curves (CurveDesc[0..count-1].mNumColors)
+    blob[jz_use_esi + 1] = len(blob) - (jz_use_esi + 2)
     blob += b'\x81\xC7\xE4\x00\x00\x00'                         # add edi, 0xE4
-    adv_loop_top = len(blob)
-    blob += b'\x83\x3F\x06'                                     # cmp dword ptr [edi], 6
-    jle_adv = len(blob); blob += b'\x7E\x00'                    # jle skip_clamp
-    blob += b'\xC7\x07\x06\x00\x00\x00'                         # mov dword ptr [edi], 6
-    blob[jle_adv + 1] = len(blob) - (jle_adv + 2)               # target skip_clamp (+6 bytes)
-    blob += b'\x83\xC7\x7C'                                     # add edi, 0x7C
-    blob += b'\x49'                                             # dec ecx
-    rel_adv_loop = adv_loop_top - (len(blob) + 2)
-    blob += b'\x75' + struct.pack('b', rel_adv_loop)            # jnz adv_loop_top
-    blob += b'\x5F\x58'                                         # pop edi ; pop eax
-    blob += b'\xE9' + rel32(loop_back_va, here() + 5)
-
-    # .vanilla_gaunt: Gauntlet mode without DLL -> vanilla PopCap loop
-    blob[j_gaunt + 1] = len(blob) - (j_gaunt + 2)
-    blob += b'\x83\xFE\x06\x7E\x05\xBE\x06\x00\x00\x00'        # cmp esi, 6; jle +5; mov esi, 6
-    blob += b'\x81\xC7\xE4\x00\x00\x00'                         # add edi, 0xE4
-    gaunt_loop_top = len(blob)
+    loop_top = len(blob)
     blob += b'\x89\x37'                                         # mov [edi], esi
     blob += b'\x83\xC7\x7C'                                     # add edi, 0x7C
     blob += b'\x48'                                             # dec eax
-    rel_gaunt_loop = gaunt_loop_top - (len(blob) + 2)
-    blob += b'\x75' + struct.pack('b', rel_gaunt_loop)          # jnz gaunt_loop_top
+    rel_loop = loop_top - (len(blob) + 2)
+    blob += b'\x75' + struct.pack('b', rel_loop)                # jnz loop_top
     blob += b'\xE9' + rel32(loop_back_va, here() + 5)
     pad()
     return bytes(blob), vas
@@ -406,7 +393,8 @@ def patch_extracolor(src, dst):
     D[mode_off:mode_off + 6] = b'\xE8' + rel32(vas['mode'], mode_va + 5) + b'\x90'
     D[loop_off:loop_off + len(LOOP_PAT)] = b'\xE9' + rel32(vas['colors'], loop_va + 5) + b'\x90' * (len(LOOP_PAT) - 5)
 
-    # 4. sentinel: Keep vanilla default mNumColors = 4 intact (do NOT zero it out)
+    # 4. sentinel: Curve-slot constructor default mNumColors = 0 (0 = not set in levels.xml)
+    D[sent_off:sent_off + len(SENT_PAT)] = bytes.fromhex("c7403800000000")
 
     # 5. palettes: repoint imm32 operands in .text
     for name, old in OLD_PAL.items():

@@ -766,12 +766,68 @@ EXPORT void TC ZEP_SetHoleSomething(void *m, int idx, uint32_t v)
 static uint8_t g_extra_curve_desc_default[7][0x7C];
 static int     g_extra_desc_initialized = 0;
 
+static void zep_sync_level_desc_(void *desc)
+{
+    if (!desc || !init_engine_config_()) return;
+
+    const char *desc0 = (const char *)desc + 0xAC; /* CurveDesc[0] */
+
+    /* Also keep fallback default descriptors in sync */
+    if (!g_extra_desc_initialized) {
+        for (int k = 0; k < 7; k++) {
+            g_fn_curvedesc_ctor(g_extra_curve_desc_default[k]);
+        }
+        g_extra_desc_initialized = 1;
+    }
+    for (int k = 0; k < 7; k++) {
+        memcpy(g_extra_curve_desc_default[k] + 0x1C, desc0 + 0x1C, 0x7C - 0x1C);
+    }
+
+    char *id = NULL;
+    size_t id_cap = *(size_t *)((char *)desc + 0x1C);
+    if (id_cap < 16) {
+        id = (char *)desc + 0x08;
+    } else {
+        id = *(char **)((char *)desc + 0x08);
+    }
+    if (!id || !id[0]) return;
+
+    ZepLevel *lv = find_level_(id);
+    if (!lv) return;
+
+    if (!lv->desc_initialized) {
+        for (int k = 0; k < 7; k++) {
+            g_fn_curvedesc_ctor(lv->extra_desc[k]);
+        }
+        lv->desc_initialized = 1;
+    }
+
+    int extra_bound = (lv->num_curves > 7) ? 7 : lv->num_curves;
+    for (int k = 0; k < extra_bound; k++) {
+        /* Preserve std::string mPath at bytes 0x00..0x1B.
+         * Copy speed, start, score, colors, repeat, acceleration, timers:
+         * 0x1C .. 0x7B (0x7C - 0x1C = 96 bytes) */
+        memcpy(lv->extra_desc[k] + 0x1C, desc0 + 0x1C, 0x7C - 0x1C);
+    }
+}
+
+EXPORT void __cdecl ZEP_SyncLevelDesc(void *desc)
+{
+    zep_sync_level_desc_(desc);
+}
+
 EXPORT void * __cdecl ZEP_GetCurveDesc(void *desc, int curve_idx)
 {
     if (!init_engine_config_()) {
         if (!desc) return NULL;
         return (char *)desc + 0xAC + curve_idx * 0x7C;
     }
+
+    /* Synchronize all extra curve descriptors whenever LevelDesc is provided */
+    if (desc) {
+        zep_sync_level_desc_(desc);
+    }
+
     if (curve_idx < 3) {
         if (!desc) return NULL;
         return (char *)desc + 0xAC + curve_idx * 0x7C;
