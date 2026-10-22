@@ -269,7 +269,6 @@ if !UNPACK_CODE! NEQ 0 (
     exit /b 1
 )
 
-set "SRC_VANILLA=!BAK_BASE!"
 for %%A in ("!SRC_VANILLA!") do set "ZUMA_SIZE=%%~zA"
 echo [INFO] Vanilla baseline confirmed: !ZUMA_SIZE! bytes.
 echo.

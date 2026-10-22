@@ -5,8 +5,6 @@
  *  - F11 & Alt+Enter Borderless Fullscreen Driver
  *  - DirectDraw PrimarySurface::Blt Letterbox Fit & Border Clearing Hook
  *  - ScreenToClient / ClientToScreen Coordinate Remapping
- *  - Outscreen Brick Border Rendering (outscreen_data.h)
- *  - Asset Redirection Hook (CreateFileA: images/ -> imagescustomres/)
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -451,55 +449,6 @@ static void ApplyWindowGeometry(HWND h, int is_fullscreen) {
     s_in_geometry = 0;
 }
 
-typedef HANDLE (WINAPI *fCreateFileA)(
-    LPCSTR lpFileName,
-    DWORD dwDesiredAccess,
-    DWORD dwShareMode,
-    LPSECURITY_ATTRIBUTES lpSecurityAttributes,
-    DWORD dwCreationDisposition,
-    DWORD dwFlagsAndAttributes,
-    HANDLE hTemplateFile
-);
-static fCreateFileA g_real_CreateFileA = NULL;
-
-static HANDLE WINAPI hk_CreateFileA(
-    LPCSTR lpFileName,
-    DWORD dwDesiredAccess,
-    DWORD dwShareMode,
-    LPSECURITY_ATTRIBUTES lpSecurityAttributes,
-    DWORD dwCreationDisposition,
-    DWORD dwFlagsAndAttributes,
-    HANDLE hTemplateFile
-) {
-    if (lpFileName && g_real_CreateFileA) {
-        char redirected[MAX_PATH];
-        const char *p = NULL;
-        if (strnicmp(lpFileName, "images\\", 7) == 0 || strnicmp(lpFileName, "images/", 7) == 0) {
-            snprintf(redirected, sizeof(redirected), "imagescustomres\\%s", lpFileName + 7);
-            p = redirected;
-        } else if ((p = strstr(lpFileName, "\\images\\")) != NULL) {
-            int prefix_len = (int)(p - lpFileName);
-            snprintf(redirected, sizeof(redirected), "%.*s\\imagescustomres\\%s", prefix_len, lpFileName, p + 8);
-            p = redirected;
-        } else if ((p = strstr(lpFileName, "/images/")) != NULL) {
-            int prefix_len = (int)(p - lpFileName);
-            snprintf(redirected, sizeof(redirected), "%.*s/imagescustomres/%s", prefix_len, lpFileName, p + 8);
-            p = redirected;
-        }
-        if (p) {
-            DWORD attr = GetFileAttributesA(p);
-            if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
-                return g_real_CreateFileA(p, dwDesiredAccess, dwShareMode,
-                                         lpSecurityAttributes, dwCreationDisposition,
-                                         dwFlagsAndAttributes, hTemplateFile);
-            }
-        }
-    }
-    return g_real_CreateFileA(lpFileName, dwDesiredAccess, dwShareMode,
-                             lpSecurityAttributes, dwCreationDisposition,
-                             dwFlagsAndAttributes, hTemplateFile);
-}
-
 typedef HWND (WINAPI *fCreateWindowExA)(
     DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle,
     int X, int Y, int nWidth, int nHeight,
@@ -607,48 +556,6 @@ static void InstallScreenHooks(void)
     }
 }
 
-static void InstallFileHook(void)
-{
-    char *base = (char *)GetModuleHandleA(NULL);
-    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
-    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
-    DWORD impRVA = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
-    if (!impRVA) return;
-
-    FARPROC pTarget = GetProcAddress(GetModuleHandleA("kernel32.dll"), "CreateFileA");
-    if (!pTarget) return;
-
-    IMAGE_IMPORT_DESCRIPTOR *imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + impRVA);
-    for (; imp->Name; imp++) {
-        if (stricmp(base + imp->Name, "kernel32.dll") == 0) {
-            IMAGE_THUNK_DATA *iat = (IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
-            IMAGE_THUNK_DATA *oft = imp->OriginalFirstThunk ? (IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk) : NULL;
-
-            for (int idx = 0; iat[idx].u1.Function; idx++) {
-                int match = 0;
-                if ((FARPROC)iat[idx].u1.Function == pTarget) {
-                    match = 1;
-                } else if (oft && !IMAGE_SNAP_BY_ORDINAL(oft[idx].u1.Ordinal)) {
-                    IMAGE_IMPORT_BY_NAME *ibn = (IMAGE_IMPORT_BY_NAME *)(base + oft[idx].u1.AddressOfData);
-                    if (strcmp((char *)ibn->Name, "CreateFileA") == 0) {
-                        match = 1;
-                    }
-                }
-
-                if (match) {
-                    DWORD old;
-                    VirtualProtect(&iat[idx].u1.Function, sizeof(void *), PAGE_EXECUTE_READWRITE, &old);
-                    g_real_CreateFileA = (fCreateFileA)iat[idx].u1.Function;
-                    iat[idx].u1.Function = (DWORD)hk_CreateFileA;
-                    VirtualProtect(&iat[idx].u1.Function, sizeof(void *), old, &old);
-                    LogF("[Display] Hooked CreateFileA in IAT: %p (orig=%p)", &iat[idx].u1.Function, g_real_CreateFileA);
-                    return;
-                }
-            }
-        }
-    }
-}
-
 __declspec(dllexport) void __cdecl ZDISP_OnDDInit(void *dd, HWND hwnd, int win, int w, int h) {
     g_W = w; g_H = h;
     g_hGameWnd = hwnd;
@@ -715,9 +622,6 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         DisableThreadLibraryCalls(h);
         LogF("zumadisplay.dll loaded (Display & Window Enhancements active: %dx%d)", TARGET_W, TARGET_H);
         InstallScreenHooks();
-        if (TARGET_W != 640 || TARGET_H != 480) {
-            InstallFileHook();
-        }
     }
     return TRUE;
 }

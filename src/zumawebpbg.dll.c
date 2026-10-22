@@ -1,7 +1,13 @@
-/* zumawebpbg.dll.c - Sidecar DLL for animated WebP background canvas for Zuma Deluxe v1.0.0.1.
+/* zumawebpbg.dll.c - Animated WebP Background Canvas Engine for Zuma Deluxe.
  *
- * Convention: levels/<id>/bg.webp -> played as background for level <id>.
- * Completely standalone; independent of zumawebpsprite.dll.
+ * Responsibilities:
+ *  - Animated background canvas player (.webp) for level backgrounds
+ *  - Intercepts GetImage via Anim_LoadImage (allocates PopCap Image on game CRT heap)
+ *  - Registers loaded WebP frames in g_loaded for pixel signature matching
+ *  - Flattens transparent pixels to black (flat()) for background canvas
+ *  - Exports Anim_PreDraw, Anim_LoadImage, Anim_LevelLoad, Anim_MatchLoaded
+ *
+ * Derived strictly from proven 8-module baseline (d926d91).
  */
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0501
@@ -16,11 +22,11 @@
 #define VTBL_DDIMAGE          0x005039A4u
 #define VTBL_MEMIMAGE         0x005034DCu
 #define VA_MEMIMG_BITSCHANGED 0x00448390u   /* MemoryImage::BitsChanged */
-#define VA_DDIMG_BITSCHANGED  0x0044CD10u   /* DDImage::BitsChanged */
+#define VA_DDIMG_BITSCHANGED  0x0044CD10u   /* DDImage::BitsChanged (release mSurface) */
 #define FORCE_FILE            "zuma_anim_force.webp"
 #define LEVEL_SCAN_BYTES      0x200
 #define RESOLVE_INTERVAL_MS   3000
-#define MAX_SLOTS             16
+#define MAX_SLOTS             64
 
 typedef void (__fastcall *BitsChangedFn)(void *img);
 
@@ -34,11 +40,16 @@ typedef struct {
     uint32_t    last_blit_crc; /* checksum of bits right after our last blit */
     uint32_t    checked_crc;   /* checksum of bits when last resolved */
     int         used, dirty;
-    unsigned    ticks;         /* frame change counter */
+    unsigned    ticks;         /* frame change counter (for logging) */
 } Slot;
 
 static Slot g_slots[MAX_SLOTS];
 static int  g_next_victim = 0;
+static int  g_dumps = 0;
+
+static int  g_log_on = 0;
+static int  g_verbose = 0;
+static char g_log_path[MAX_PATH] = "zumawebp.log";
 static const char *volatile g_stage = "init";
 
 static void logf_(const char *fmt, ...)
@@ -46,7 +57,7 @@ static void logf_(const char *fmt, ...)
     if (GetFileAttributesA("zumatest.log") == INVALID_FILE_ATTRIBUTES) return;
     FILE *f = fopen("zumatest.log", "a");
     if (!f) return;
-    fprintf(f, "[%8lu][WebP] ", (unsigned long)GetTickCount());
+    fprintf(f, "[%8lu][WebP-BG] ", (unsigned long)GetTickCount());
     va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);
     fputc('\n', f);
     fflush(f);
@@ -68,7 +79,7 @@ static LONG CALLBACK veh_(PEXCEPTION_POINTERS ep)
     static LONG n = 0;
     if (InterlockedIncrement(&n) > 6) return EXCEPTION_CONTINUE_SEARCH;
     logf_("CRASH code=%08lX addr=%p (%s+0x%lX) stage=%s", (unsigned long)code, addr,
-          mbi.AllocationBase == (void *)self ? "zumawebp.dll" : "Zuma.exe",
+          mbi.AllocationBase == (void *)self ? "zumawebpbg.dll" : "Zuma.exe",
           (unsigned long)((uint8_t *)addr - (uint8_t *)mbi.AllocationBase), g_stage);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -162,86 +173,111 @@ static const char *string_at(const uint8_t *o, size_t len, size_t off, uint32_t 
     if (off + 0x18 > len) return NULL;
     uint32_t size = *(const uint32_t *)(o + off + 0x10);
     uint32_t res  = *(const uint32_t *)(o + off + 0x14);
-    if (size == 0 || size > 260 || res < size) return NULL;
-    const char *chars = (res >= 16) ? *(const char * const *)(o + off) : (const char *)(o + off);
-    if (!chars || IsBadReadPtr(chars, size)) return NULL;
-    *psize = size;
-    return chars;
+    if (size < 1 || size > res) return NULL;
+    if (res == 15) {
+        if (o[off + size] != 0) return NULL;
+        *psize = size;
+        return (const char *)(o + off);
+    }
+    if (res > 15 && res < 0x10000) {
+        uintptr_t p = *(const uintptr_t *)(o + off);
+        if (p < 0x10000 || IsBadReadPtr((void *)p, size + 1)) return NULL;
+        if (((const char *)p)[size] != 0) return NULL;
+        *psize = size;
+        return (const char *)p;
+    }
+    return NULL;
 }
 
-static int scan_object(const uint8_t *o, size_t len, char *path_out, size_t cap, int is_level)
+static int scan_object(const uint8_t *o, size_t len, char *path_out, size_t cap, size_t *off_out)
 {
-    if (!o || len < 0x18 || IsBadReadPtr(o, len)) return 0;
     for (size_t off = 0; off + 0x18 <= len; off += 4) {
-        uint32_t sz = 0;
-        const char *s = string_at(o, len, off, &sz);
+        uint32_t size;
+        const char *s = string_at(o, len, off, &size);
         if (!s) continue;
-        if (try_explicit_path(s, sz, path_out, cap)) return 1;
-    }
-    return 0;
-}
-
-static int find_bg_path(const void *level, char *path_out, size_t cap)
-{
-    if (file_exists(FORCE_FILE)) {
-        _snprintf(path_out, cap, "%s", FORCE_FILE);
-        path_out[cap - 1] = 0;
-        return 1;
-    }
-    if (!level) return 0;
-    const uint8_t *lv = (const uint8_t *)level;
-    if (scan_object(lv, LEVEL_SCAN_BYTES, path_out, cap, 1)) return 1;
-
-    for (size_t off = 0; off + 4 <= LEVEL_SCAN_BYTES; off += 4) {
-        const uint8_t *sub = *(const uint8_t * const *)(lv + off);
-        if (sub && !IsBadReadPtr(sub, 0x80)) {
-            if (scan_object(sub, 0x80, path_out, cap, 0)) return 1;
+        if (try_explicit_path(s, size, path_out, cap)) {
+            if (off_out) *off_out = off;
+            return 1;
         }
     }
     return 0;
 }
 
+static char g_how[64];
+
+static int find_bg_path(const void *level, char *path_out, size_t cap)
+{
+    if (file_exists(FORCE_FILE)) { _snprintf(path_out, cap, "%s", FORCE_FILE); path_out[cap - 1] = 0; _snprintf(g_how, sizeof g_how, "force-file"); return 1; }
+    if (!level || IsBadReadPtr(level, LEVEL_SCAN_BYTES)) return 0;
+    const uint8_t *lv = (const uint8_t *)level;
+    size_t off = 0;
+    if (scan_object(lv, LEVEL_SCAN_BYTES, path_out, cap, &off)) {
+        _snprintf(g_how, sizeof g_how, "level+0x%X xml-path", (unsigned)off);
+        return 1;
+    }
+    for (size_t po = 0; po + 4 <= LEVEL_SCAN_BYTES; po += 4) {
+        uintptr_t p = *(const uintptr_t *)(lv + po);
+        if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3)) continue;
+        if (IsBadReadPtr((void *)p, LEVEL_SCAN_BYTES)) continue;
+        if (scan_object((const uint8_t *)p, LEVEL_SCAN_BYTES, path_out, cap, &off)) {
+            _snprintf(g_how, sizeof g_how, "level+0x%X->+0x%X xml-path", (unsigned)po, (unsigned)off);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+#define VA_G_APP 0x0057EF00u
+
 static uint32_t calc_bits_crc(const uint32_t *bits, int w, int h)
 {
     if (!bits || w <= 0 || h <= 0) return 0;
-    size_t total = (size_t)w * (size_t)h;
-    uint32_t crc = 0x811C9DC5u;
-    size_t step = total > 256 ? total / 256 : 1;
-    for (size_t i = 0; i < total; i += step) {
-        uint32_t p = bits[i];
-        crc = (crc ^ (p & 0xFF)) * 0x01000193u;
-        crc = (crc ^ ((p >> 8) & 0xFF)) * 0x01000193u;
-        crc = (crc ^ ((p >> 16) & 0xFF)) * 0x01000193u;
-        crc = (crc ^ ((p >> 24) & 0xFF)) * 0x01000193u;
+    size_t n = (size_t)w * (size_t)h;
+    uint32_t hval = 2166136261u;
+    size_t step = n / 64;
+    if (step < 1) step = 1;
+    for (size_t i = 0; i < n; i += step) {
+        hval ^= bits[i];
+        hval *= 16777619u;
     }
-    return crc;
+    return hval ? hval : 1;
 }
 
 static int read_msvc_string(const uint8_t *str_obj, char *out, size_t cap)
 {
-    if (!str_obj || !out || cap == 0) return 0;
-    if (IsBadReadPtr(str_obj, 0x18)) return 0;
-    uint32_t size = *(const uint32_t *)(str_obj + 0x10);
-    uint32_t res  = *(const uint32_t *)(str_obj + 0x14);
-    if (size == 0 || size > 260 || res < size) return 0;
-
-    const char *chars = (res >= 16) ? *(const char * const *)str_obj : (const char *)str_obj;
-    if (!chars || IsBadReadPtr(chars, size)) return 0;
-
-    size_t copy_len = size < (cap - 1) ? size : (cap - 1);
-    memcpy(out, chars, copy_len);
-    out[copy_len] = '\0';
-    return 1;
+    if (!out || cap == 0) return 0;
+    out[0] = 0;
+    if (!str_obj || IsBadReadPtr(str_obj, 0x1C)) return 0;
+    uint32_t size = *(const uint32_t *)(str_obj + 0x14);
+    uint32_t res  = *(const uint32_t *)(str_obj + 0x18);
+    if (size == 0 || size >= cap || size > 255 || size > res) return 0;
+    const char *s = (res < 0x10) ? (const char *)(str_obj + 4) : *(const char **)(str_obj + 4);
+    if (!s || IsBadReadPtr(s, size)) return 0;
+    memcpy(out, s, size);
+    out[size] = 0;
+    return (int)size;
 }
 
 static const uint8_t *get_level_desc_for_holemgr(const void *hole_mgr)
 {
-    if (!hole_mgr || IsBadReadPtr(hole_mgr, 0x120)) return NULL;
-    const uint8_t *board = *(const uint8_t * const *)((const uint8_t *)hole_mgr + 0x118);
-    if (!board || IsBadReadPtr(board, 0x150)) return NULL;
-    const uint8_t *level_desc = *(const uint8_t * const *)(board + 0x148);
-    if (!level_desc || IsBadReadPtr(level_desc, 0x80)) return NULL;
-    return level_desc;
+    if (!hole_mgr) return NULL;
+    void **app_ptr = (void **)(uintptr_t)VA_G_APP;
+    if (IsBadReadPtr(app_ptr, sizeof(void *)) || !*app_ptr) return NULL;
+    uint8_t *app = (uint8_t *)*app_ptr;
+    if (IsBadReadPtr(app + 0x5E4, sizeof(void *))) return NULL;
+    uint8_t *board = *(uint8_t **)(app + 0x5E4);
+    if (!board || IsBadReadPtr(board, 0x100)) return NULL;
+
+    const void *active_hm  = *(const void **)(board + 0x74);
+    const void *staging_hm = *(const void **)(board + 0x78);
+    const uint8_t *desc = NULL;
+    if (hole_mgr == active_hm) {
+        desc = *(const uint8_t **)(board + 0xF8);
+    } else if (hole_mgr == staging_hm) {
+        desc = *(const uint8_t **)(board + 0xFC);
+    }
+    if (!desc || IsBadReadPtr(desc, 0x90)) return NULL;
+    return desc;
 }
 
 static void reset_slot_player(Slot *s)
@@ -251,52 +287,41 @@ static void reset_slot_player(Slot *s)
         wp_close(s->player);
         s->player = NULL;
     }
-    s->path[0] = '\0';
-    s->level_id[0] = '\0';
     s->bits = NULL;
+    s->path[0] = 0;
+    s->resolved_at = 0;
     s->last_blit_crc = 0;
     s->checked_crc = 0;
-    s->resolved_at = 0;
-    s->ticks = 0;
     s->dirty = 0;
+    s->ticks = 0;
 }
 
-static void invalidate_holemgr_slots_if_changed(void *level_ptr, const char *cur_lvl_id)
+static void invalidate_holemgr_slots_if_changed(void *level_ptr, const char *cur_level_id)
 {
-    if (!cur_lvl_id || !cur_lvl_id[0]) return;
+    if (!level_ptr || !cur_level_id || !cur_level_id[0]) return;
     for (int i = 0; i < MAX_SLOTS; i++) {
         if (g_slots[i].used && g_slots[i].level == level_ptr) {
-            if (g_slots[i].level_id[0] && _stricmp(g_slots[i].level_id, cur_lvl_id) != 0) {
+            if (g_slots[i].level_id[0] != 0 && strcmp(g_slots[i].level_id, cur_level_id) != 0) {
+                logf_("LEVEL-CHANGE on holeMgr=%p: '%s' -> '%s' (closing slot %d path=%s)",
+                      level_ptr, g_slots[i].level_id, cur_level_id, i, g_slots[i].path);
                 reset_slot_player(&g_slots[i]);
-                _snprintf(g_slots[i].level_id, sizeof(g_slots[i].level_id), "%s", cur_lvl_id);
-                g_slots[i].level_id[sizeof(g_slots[i].level_id) - 1] = 0;
             }
+            _snprintf(g_slots[i].level_id, sizeof(g_slots[i].level_id), "%s", cur_level_id);
+            g_slots[i].level_id[sizeof(g_slots[i].level_id) - 1] = 0;
         }
     }
 }
 
 static Slot *get_slot(void *level, void *img)
 {
-    for (int i = 0; i < MAX_SLOTS; i++) {
-        if (g_slots[i].used && g_slots[i].level == level && g_slots[i].img == img) {
-            return &g_slots[i];
-        }
-    }
-    for (int i = 0; i < MAX_SLOTS; i++) {
-        if (!g_slots[i].used) {
-            g_slots[i].used = 1;
-            g_slots[i].level = level;
-            g_slots[i].img = img;
-            return &g_slots[i];
-        }
-    }
-    int v = g_next_victim;
+    for (int i = 0; i < MAX_SLOTS; i++)
+        if (g_slots[i].used && g_slots[i].level == level && g_slots[i].img == img) return &g_slots[i];
+    Slot *s = &g_slots[g_next_victim];
     g_next_victim = (g_next_victim + 1) % MAX_SLOTS;
-    reset_slot_player(&g_slots[v]);
-    g_slots[v].used = 1;
-    g_slots[v].level = level;
-    g_slots[v].img = img;
-    return &g_slots[v];
+    if (s->player) wp_close(s->player);
+    memset(s, 0, sizeof *s);
+    s->used = 1; s->level = level; s->img = img;
+    return s;
 }
 
 #define MAX_LOADED 64
@@ -375,26 +400,33 @@ static void register_loaded(const char *path, int w, int h, const uint32_t *pix)
     g_loaded[k].path[sizeof g_loaded[k].path - 1] = 0;
     g_loaded[k].w = w; g_loaded[k].h = h; g_loaded[k].seq = ++g_seq;
     g_loaded[k].n = sample_pixels(pix, (size_t)w * (size_t)h, g_loaded[k].idx, g_loaded[k].val);
+    logf_("REGISTRY +%s %dx%d samples=%d", path, w, h, g_loaded[k].n);
 }
 
-static int match_loaded(const uint32_t *bits, int w, int h, char *path_out, size_t cap)
+static int match_loaded(const uint32_t *bits, int w, int h, int is_sprite, char *path_out, size_t cap)
 {
     if (!g_loaded_n || !bits) return 0;
-    int best = -1, best_bad = 1 << 30;
-    for (int k = 0; k < g_loaded_n; k++) {
-        if (g_loaded[k].w != w || g_loaded[k].h != h || g_loaded[k].n < 1) continue;
-        int bad = sample_bad(&g_loaded[k], bits);
-        if (bad < best_bad || (bad == best_bad && best >= 0 && g_loaded[k].seq > g_loaded[best].seq)) {
-            best_bad = bad; best = k;
+    for (int pass = 0; pass < (is_sprite ? 2 : 1); pass++) {
+        int best = -1, best_bad = 1 << 30;
+        for (int k = 0; k < g_loaded_n; k++) {
+            if (g_loaded[k].w != w || g_loaded[k].h != h || g_loaded[k].n < 1) continue;
+            int bad = sample_bad(&g_loaded[k], bits);
+            if (bad < best_bad || (bad == best_bad && best >= 0 && g_loaded[k].seq > g_loaded[best].seq)) { best_bad = bad; best = k; }
+        }
+        if (best < 0) break;
+        int n = g_loaded[best].n;
+        if (pass == 0 ? best_bad * 8 <= n : best_bad * 2 <= n) {
+            _snprintf(path_out, cap, "%s", g_loaded[best].path); path_out[cap - 1] = 0;
+            _snprintf(g_how, sizeof g_how, "loader-match%s bad=%d/%d", pass ? "-loose" : "", best_bad, n);
+            return 1;
         }
     }
-    if (best < 0) return 0;
-    int n = g_loaded[best].n;
-    if (best_bad * 8 <= n) {
-        _snprintf(path_out, cap, "%s", g_loaded[best].path); path_out[cap - 1] = 0;
-        return 1;
-    }
     return 0;
+}
+
+__declspec(dllexport) int __cdecl Anim_MatchLoaded(const uint32_t *bits, int w, int h, int is_sprite, char *path_out, size_t cap)
+{
+    return match_loaded(bits, w, h, is_sprite, path_out, cap);
 }
 
 static void resolve_slot(Slot *s, DWORD now, const uint32_t *bits, int w, int h)
@@ -403,7 +435,7 @@ static void resolve_slot(Slot *s, DWORD now, const uint32_t *bits, int w, int h)
     s->resolved_at = now ? now : 1;
     if (s->player) return;
     int found = 0;
-    if (!file_exists(FORCE_FILE)) found = match_loaded(bits, w, h, path, sizeof path);
+    if (!file_exists(FORCE_FILE)) found = match_loaded(bits, w, h, 0, path, sizeof path);
     if (!found) found = find_bg_path(s->level, path, sizeof path);
     if (!found) return;
 
@@ -416,7 +448,7 @@ static void resolve_slot(Slot *s, DWORD now, const uint32_t *bits, int w, int h)
     _snprintf(s->path, sizeof s->path, "%s", path);
     s->path[sizeof s->path - 1] = 0;
     s->dirty = 1;
-    logf_("OPEN %s %dx%d frames=%u level=%p img=%p", path, wp_width(np), wp_height(np), wp_frame_count(np), s->level, s->img);
+    logf_("OPEN-BG %s %dx%d frames=%u level=%p img=%p via=%s", path, wp_width(np), wp_height(np), wp_frame_count(np), s->level, s->img, g_how);
 }
 
 static void blit(uint32_t *dst, int dw, int dh, const uint32_t *src, int sw, int sh)
@@ -450,21 +482,45 @@ __declspec(dllexport) void __cdecl Anim_LevelLoad(const char *level_id, void *dd
     (void)level_id; (void)dd_image;
 }
 
+#define VA_OPERATOR_NEW  0x004D1910u   /* game's operator new(uint) (game CRT heap) */
+#define VA_IMAGE_CTOR    0x00499660u   /* ImageLib::Image::Image() - fastcall, ecx=this */
+typedef void *(__cdecl *GameNewFn)(unsigned);
+typedef void  (__fastcall *ImageCtorFn)(void *self);
+
 static int resolve_webp_path(const char *name, char *out, size_t cap)
 {
-    if (!name || !name[0]) return 0;
-    if (check_webp_candidate(name, out, cap)) return 1;
+    char t[300];
+    size_t i;
+    for (i = 0; name[i] && i < sizeof t - 1; i++) t[i] = (name[i] == '\\') ? '/' : name[i];
+    t[i] = 0;
 
-    char tmp[300];
-    const char *slash = strrchr(name, '/');
-    if (!slash) slash = strrchr(name, '\\');
-    const char *base = slash ? slash + 1 : name;
+    if (check_webp_candidate(t, out, cap)) return 1;
 
-    _snprintf(tmp, sizeof(tmp), "images/%s", base);
-    if (check_webp_candidate(tmp, out, cap)) return 1;
+    char *last_slash = strrchr(t, '/');
+    char *dot = strrchr(last_slash ? last_slash : t, '.');
+    if (dot && dot != (last_slash ? last_slash + 1 : t)) {
+        *dot = 0;
+        if (check_webp_candidate(t, out, cap)) return 1;
+    }
 
-    _snprintf(tmp, sizeof(tmp), "levels/%s", base);
-    if (check_webp_candidate(tmp, out, cap)) return 1;
+    if (!last_slash) {
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA("levels/*", &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.') {
+                    char candidate[300];
+                    _snprintf(candidate, sizeof(candidate), "levels/%s/%s", fd.cFileName, t);
+                    candidate[sizeof(candidate) - 1] = 0;
+                    if (check_webp_candidate(candidate, out, cap)) {
+                        FindClose(h);
+                        return 1;
+                    }
+                }
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
+    }
 
     return 0;
 }
@@ -472,26 +528,44 @@ static int resolve_webp_path(const char *name, char *out, size_t cap)
 __declspec(dllexport) void * __cdecl Anim_LoadImage(const uint8_t *str, char alpha)
 {
     (void)alpha;
-    if (!str || IsBadReadPtr(str, 0x18)) return NULL;
+    g_stage = "Anim_LoadImage";
+    if (!str || IsBadReadPtr(str, 0x1C)) return NULL;
+    uint32_t size = *(const uint32_t *)(str + 0x14);
+    uint32_t res  = *(const uint32_t *)(str + 0x18);
+    if (size < 1 || size > 255 || size > res) return NULL;
+    const char *s = (res < 0x10) ? (const char *)(str + 4) : *(const char **)(str + 4);
+    if (!s || IsBadReadPtr(s, size)) return NULL;
+
     char name[260];
-    if (!read_msvc_string(str, name, sizeof name)) return NULL;
+    if (size >= sizeof name) return NULL;
+    memcpy(name, s, size); name[size] = 0;
 
-    char webp_path[300];
-    if (!resolve_webp_path(name, webp_path, sizeof webp_path)) return NULL;
+    char path[300];
+    if (!resolve_webp_path(name, path, sizeof path)) return NULL;
 
-    WebpPlayer *p = wp_open(webp_path);
-    if (!p) return NULL;
+    logf_("LOADIMG request: %s -> %s", name, path);
+    WebpPlayer *p = wp_open(path);
+    if (!p) { logf_("LOADIMG-OPEN-FAIL %s : %s", path, wp_last_error()); return NULL; }
+    wp_update(p, 0);
+    const uint32_t *src = wp_pixels(p);
     int w = wp_width(p), h = wp_height(p);
-    const uint32_t *pix = wp_pixels(p);
-    if (!pix) { wp_close(p); return NULL; }
+    if (!src || w <= 0 || h <= 0) { wp_close(p); return NULL; }
 
-    register_loaded(webp_path, w, h, pix);
+    uint32_t *pix = (uint32_t *)((GameNewFn)(uintptr_t)VA_OPERATOR_NEW)((unsigned)w * (unsigned)h * 4u);
+    uint32_t *img = (uint32_t *)((GameNewFn)(uintptr_t)VA_OPERATOR_NEW)(0x10);
+    if (!pix || !img) { wp_close(p); return NULL; }
+    for (size_t i = 0, n = (size_t)w * (size_t)h; i < n; i++) pix[i] = src[i];
+    ((ImageCtorFn)(uintptr_t)VA_IMAGE_CTOR)(img);
+    img[1] = (uint32_t)w;
+    img[2] = (uint32_t)h;
+    img[3] = (uint32_t)(uintptr_t)pix;
+    register_loaded(path, w, h, pix);
     wp_close(p);
-    return NULL;
+    logf_("LOADIMG ok %s %dx%d", path, w, h);
+    return img;
 }
 
-static void animate_image(void *level_ptr, void *dd_image, const char *hint_path,
-                          const uint8_t *level_desc, const char *cur_level_id)
+static void animate_image(void *level_ptr, void *dd_image, const uint8_t *level_desc, const char *cur_level_id)
 {
     if (!dd_image) return;
     g_stage = "animate_image(bg)";
@@ -523,6 +597,7 @@ static void animate_image(void *level_ptr, void *dd_image, const char *hint_path
 
     uint32_t cur_crc = calc_bits_crc(bits, w, h);
     if (s->player && s->bits == bits && s->last_blit_crc != 0 && cur_crc != s->last_blit_crc) {
+        logf_("RESET-SLOT external pixel overwrite on bg (%s) level=%p img=%p", s->path, level_ptr, dd_image);
         reset_slot_player(s);
     }
 
@@ -534,6 +609,8 @@ static void animate_image(void *level_ptr, void *dd_image, const char *hint_path
 
         if (!has_bg_webp) {
             if (s->player) {
+                logf_("CLOSE-BG stage '%s' (image='%s') has no WebP, closing stuck %s",
+                      cur_level_id ? cur_level_id : "?", bg_img_str, s->path);
                 reset_slot_player(s);
             }
             s->resolved_at = now ? now : 1;
@@ -541,6 +618,8 @@ static void animate_image(void *level_ptr, void *dd_image, const char *hint_path
             return;
         } else {
             if (s->player && _stricmp(s->path, expected_webp) != 0) {
+                logf_("SWITCH-BG stage '%s': '%s' -> '%s'",
+                      cur_level_id ? cur_level_id : "?", s->path, expected_webp);
                 reset_slot_player(s);
             }
             if (!s->player) {
@@ -581,7 +660,7 @@ static void animate_image(void *level_ptr, void *dd_image, const char *hint_path
     s->last_blit_crc = calc_bits_crc(bits, w, h);
     g_stage = "BitsChanged";
     notify(dd_image);
-    if (s->ticks++ < 3) logf_("TICK %s #%u img=%p %dx%d", s->path, s->ticks, dd_image, w, h);
+    if (s->ticks++ < 3) logf_("ANIM-TICK bg %s #%u img=%p %dx%d", s->path, s->ticks, dd_image, w, h);
 }
 
 __declspec(dllexport) void __cdecl Anim_PreDraw(void *level_ptr, void *dd_image)
@@ -596,7 +675,12 @@ __declspec(dllexport) void __cdecl Anim_PreDraw(void *level_ptr, void *dd_image)
         }
     }
 
-    animate_image(level_ptr, dd_image, NULL, level_desc, cur_level_id); /* background canvas */
+    animate_image(level_ptr, dd_image, level_desc, cur_level_id);
+}
+
+__declspec(dllexport) int __cdecl ZWB_IsActive(void)
+{
+    return 1;
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
@@ -605,7 +689,12 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
         AddVectoredExceptionHandler(1, veh_);
-        logf_("zumawebp.dll loaded (Animated WebP Background Engine active)");
+        logf_("zumawebpbg.dll loaded (Animated WebP Background Canvas Engine active)");
+    }
+    if (reason == DLL_PROCESS_DETACH) {
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (g_slots[i].player) wp_close(g_slots[i].player);
+        }
     }
     return TRUE;
 }
