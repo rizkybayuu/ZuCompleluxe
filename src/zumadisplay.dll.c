@@ -286,6 +286,150 @@ static void **GetAppPtr(void) {
     return s_app_ptr;
 }
 
+/* Custom Hardware Cursor Support (GPU-accelerated, zero CPU blits, zero artifacts) */
+static HCURSOR g_hCustomCursors[8] = {0};
+
+static HCURSOR CreateHardwareCursorFromPopCapImage(void *img) {
+    if (!img || IsBadReadPtr(img, 0x30)) return NULL;
+    int w = *(int *)((char *)img + 4);
+    int h = *(int *)((char *)img + 8);
+    if (w <= 0 || h <= 0 || w > 256 || h > 256) return NULL;
+
+    uint32_t *src_bits = *(uint32_t **)((char *)img + 0x14);
+    if (!src_bits) {
+        src_bits = *(uint32_t **)((char *)img + 0x24);
+    }
+    if (!src_bits || IsBadReadPtr(src_bits, (size_t)w * (size_t)h * sizeof(uint32_t))) return NULL;
+
+    BITMAPV5HEADER bi;
+    ZeroMemory(&bi, sizeof(bi));
+    bi.bV5Size = sizeof(BITMAPV5HEADER);
+    bi.bV5Width = w;
+    bi.bV5Height = -h; /* top-down DIB */
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask   = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask  = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
+
+    HDC hdc = GetDC(NULL);
+    void *lpBits = NULL;
+    HBITMAP hColorBmp = CreateDIBSection(hdc, (BITMAPINFO *)&bi, DIB_RGB_COLORS, &lpBits, NULL, 0);
+    HBITMAP hMaskBmp  = CreateBitmap(w, h, 1, 1, NULL);
+    ReleaseDC(NULL, hdc);
+
+    if (!hColorBmp || !hMaskBmp || !lpBits) {
+        if (hColorBmp) DeleteObject(hColorBmp);
+        if (hMaskBmp)  DeleteObject(hMaskBmp);
+        return NULL;
+    }
+
+    memcpy(lpBits, src_bits, (size_t)w * (size_t)h * sizeof(uint32_t));
+
+    ICONINFO ii;
+    ZeroMemory(&ii, sizeof(ii));
+    ii.fIcon = FALSE; /* FALSE = Cursor */
+    ii.xHotspot = w / 2;
+    ii.yHotspot = h / 2;
+    ii.hbmMask = hMaskBmp;
+    ii.hbmColor = hColorBmp;
+
+    HCURSOR hCursor = (HCURSOR)CreateIconIndirect(&ii);
+
+    DeleteObject(hColorBmp);
+    DeleteObject(hMaskBmp);
+
+    return hCursor;
+}
+
+static void __cdecl OnRehookCustomCursor(void *app, void *img) {
+    if (!app) return;
+
+    /* 1. Ensure DDInterface software cursor is completely turned OFF so it NEVER touches primary surface */
+    void *dd = *(void **)((char *)app + 0x31c);
+    if (dd) {
+        *(void **)((char *)dd + 0xcb8) = NULL;      /* mCursorImage = NULL */
+        *(unsigned char *)((char *)dd + 0xcbc) = 0; /* mCursorActive = 0 */
+    }
+
+    /* 2. Read current cursor index */
+    int cursor_num = *(int *)((char *)app + 0x4bc);
+    if (cursor_num < 0 || cursor_num >= 8) cursor_num = 0;
+
+    void *real_img = img ? img : *(void **)((char *)app + 0x3bc + cursor_num * 4);
+
+    /* 3. Create or reuse cached hardware cursor */
+    if (!g_hCustomCursors[cursor_num] && real_img) {
+        g_hCustomCursors[cursor_num] = CreateHardwareCursorFromPopCapImage(real_img);
+        if (g_hCustomCursors[cursor_num]) {
+            LogF("[Display] Created hardware HCURSOR for cursor %d (%p)", cursor_num, g_hCustomCursors[cursor_num]);
+        }
+    }
+
+    /* 4. Set OS hardware cursor */
+    if (g_hCustomCursors[cursor_num]) {
+        SetCursor(g_hCustomCursors[cursor_num]);
+    } else {
+        if (cursor_num == 1 || cursor_num == 4) {
+            SetCursor(LoadCursorA(NULL, IDC_HAND));
+        } else {
+            SetCursor(LoadCursorA(NULL, IDC_ARROW));
+        }
+    }
+}
+
+static void InstallCursorHooks(void) {
+    /* 1. Hook SexyAppBase::RehookCursor custom-cursor branch (0x00465001) */
+    void *pRehookCustom = FindPattern("51 8B 8E 1C 03 00 00 E8 ?? ?? ?? ?? 6A 00 FF 15 44 E2 4F 00");
+    if (pRehookCustom) {
+        DWORD old;
+        if (VirtualProtect(pRehookCustom, 24, PAGE_EXECUTE_READWRITE, &old)) {
+            unsigned char hook_bytes[24];
+            memset(hook_bytes, 0x90, sizeof(hook_bytes));
+
+            hook_bytes[0] = 0x51; /* push ecx (Image*) */
+            hook_bytes[1] = 0x56; /* push esi (app) */
+            hook_bytes[2] = 0xE8; /* call OnRehookCustomCursor */
+            DWORD rel = (DWORD)OnRehookCustomCursor - ((DWORD)pRehookCustom + 7);
+            memcpy(&hook_bytes[3], &rel, 4);
+            hook_bytes[7] = 0x83; hook_bytes[8] = 0xC4; hook_bytes[9] = 0x08; /* add esp, 8 */
+            hook_bytes[10] = 0xB3; hook_bytes[11] = 0x01; /* mov bl, 1 */
+            hook_bytes[12] = 0xEB; hook_bytes[13] = 0x6B; /* jmp 0x0046507A */
+
+            memcpy(pRehookCustom, hook_bytes, sizeof(hook_bytes));
+            VirtualProtect(pRehookCustom, 24, old, &old);
+            LogF("[Display] Installed Hardware Custom Cursor Hook at %p", pRehookCustom);
+        }
+    } else {
+        LogF("[Display] WARNING: Could not find RehookCustom pattern");
+    }
+
+    /* 2. Patch DDInterface::SetCursorPos (0x00450550) with 'ret 8' (C2 08 00) to silence CursorThreadProc */
+    void *pSetCursorPos = FindPattern("55 8B EC 6A FF 68 58 84 4F 00 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 56 57 8B F1 8D 7E 14");
+    if (pSetCursorPos) {
+        DWORD old;
+        if (VirtualProtect(pSetCursorPos, 3, PAGE_EXECUTE_READWRITE, &old)) {
+            unsigned char ret8[3] = { 0xC2, 0x08, 0x00 };
+            memcpy(pSetCursorPos, ret8, 3);
+            VirtualProtect(pSetCursorPos, 3, old, &old);
+            LogF("[Display] Silenced DDInterface::SetCursorPos at %p with 'ret 8'", pSetCursorPos);
+        }
+    } else {
+        LogF("[Display] WARNING: Could not find SetCursorPos pattern");
+    }
+}
+
+static void CleanupCustomCursors(void) {
+    for (int i = 0; i < 8; i++) {
+        if (g_hCustomCursors[i]) {
+            DestroyIcon(g_hCustomCursors[i]);
+            g_hCustomCursors[i] = NULL;
+        }
+    }
+}
+
 static void ApplyWindowGeometry(HWND h, int is_fullscreen);
 static void ToggleFullscreen(void);
 
@@ -299,6 +443,19 @@ static LRESULT CALLBACK SubclassWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         if (wParam == VK_F11) {
             ToggleFullscreen();
             return 0;
+        }
+    }
+
+    if (uMsg == WM_SETCURSOR) {
+        if (LOWORD(lParam) == HTCLIENT) {
+            void **app_ptr = GetAppPtr();
+            if (app_ptr && *app_ptr) {
+                void *app = *app_ptr;
+                typedef void (THISCALL *RehookFn)(void *self);
+                RehookFn rehook = (RehookFn)0x00464FB0;
+                rehook(app);
+                return TRUE;
+            }
         }
     }
 
@@ -374,10 +531,8 @@ static void ToggleFullscreen(void) {
     if (app_ptr && *app_ptr) {
         void *app = *app_ptr;
         *((unsigned char *)app + 0x2F2) = g_IsFullscreen ? 0 : 1;
-        void *dd = *(void **)((char *)app + 0x31c);
-        if (dd) {
-            *((unsigned char *)dd + 0x10) = g_IsFullscreen ? 0 : 1;
-        }
+        /* Note: dd + 0x10 is mIs3D (3D hardware acceleration flag), NOT windowed flag!
+         * Never overwrite dd + 0x10 during fullscreen toggle! */
     }
     ApplyWindowGeometry(g_hGameWnd, g_IsFullscreen);
     if (g_IsFullscreen) {
@@ -622,6 +777,9 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
         DisableThreadLibraryCalls(h);
         LogF("zumadisplay.dll loaded (Display & Window Enhancements active: %dx%d)", TARGET_W, TARGET_H);
         InstallScreenHooks();
+        InstallCursorHooks();
+    } else if (reason == DLL_PROCESS_DETACH) {
+        CleanupCustomCursors();
     }
     return TRUE;
 }
