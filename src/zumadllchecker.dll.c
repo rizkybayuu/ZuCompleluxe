@@ -7,7 +7,7 @@
 #include <stdlib.h>
 
 #ifndef ZUCOMPLELUXE_VERSION
-#define ZUCOMPLELUXE_VERSION "v0.4.2"
+#define ZUCOMPLELUXE_VERSION "v0.5"
 #endif
 
 #ifndef TARGET_W
@@ -37,7 +37,6 @@ typedef struct {
 } ModuleDep;
 
 static ModuleDep g_modules[] = {
-    /* Category 2: Gameplay & Content Sidecar Modules (0..7) */
     { "zumadllchecker.dll", "zumadllchecker.dll", "Core Gatekeeper & Integrity Checker", true,  false, false, true,  {0}, {0}, false },
     { "zumacplxcredit.dll", "zumacplxcredit.dll", "Developer Credits Screen Mod",        false, false, false, true,  {0}, {0}, false },
     { "zumacustommap.dll",  "zumacustommap.dll",  "Gauntlet Custom Map Extender",        false, false, false, true,  {0}, {0}, false },
@@ -46,16 +45,11 @@ static ModuleDep g_modules[] = {
     { "zumasprite.dll",     "zumasprite.dll",     "Multi-Layer Animated Sprite Engine",  false, false, true,  true,  {0}, {0}, false },
     { "zumaextrapath.dll",  "zumaextrapath.dll",  "Multi-Path Curve Engine (4-10)",      false, false, true,  true,  {0}, {0}, false },
     { "zumaextracolor.dll", "zumaextracolor.dll", "11-Ball Color Pipeline Engine",       false, false, true,  true,  {0}, {0}, false },
-
-    /* Category 3: Resolution & Display Driver Modules (8..9) */
     { "zumadisplay.dll",    "zumadisplay.dll",    "Display & Window Driver (F11/DD)",    false, false, true,  true,  {0}, {0}, false },
     { "zumareshandler.dll", "zumareshandler.dll", "Resolution & UI Layout Patcher",      false, false, true,  true,  {0}, {0}, false }
 };
 
-#define MODULE_COUNT           ((int)(sizeof(g_modules) / sizeof(g_modules[0])))
-#define GAMEPLAY_MODULE_COUNT  8
-#define RES_MODULE_START       8
-#define RES_MODULE_COUNT       2
+#define MODULE_COUNT ((int)(sizeof(g_modules) / sizeof(g_modules[0])))
 
 typedef struct {
     char fileName[MAX_PATH];
@@ -85,6 +79,7 @@ static RECT g_rcLink = { 0, 0, 0, 0 };
 static bool g_linkHover = false;
 static HCURSOR g_hCurArrow = NULL;
 static HCURSOR g_hCurHand = NULL;
+static HBRUSH g_hBrDlgBg = NULL;
 
 /* Detect Windows System App Theme (0 = Dark, 1 = Light) */
 static BOOL DetectSystemDarkMode(void) {
@@ -113,6 +108,14 @@ static void ApplyDwmTitleBarTheme(HWND hwnd, BOOL isDark) {
         }
         FreeLibrary(hDwm);
     }
+}
+
+/* Linear color blending for precise alpha opacity */
+static inline COLORREF BlendColor(COLORREF fg, COLORREF bg, float alpha) {
+    int r = (int)(GetRValue(fg) * alpha + GetRValue(bg) * (1.0f - alpha) + 0.5f);
+    int g = (int)(GetGValue(fg) * alpha + GetGValue(bg) * (1.0f - alpha) + 0.5f);
+    int b = (int)(GetBValue(fg) * alpha + GetBValue(bg) * (1.0f - alpha) + 0.5f);
+    return RGB(r, g, b);
 }
 
 /* Detect target resolution and aspect ratio directly from PE section .zres and build configuration */
@@ -364,15 +367,17 @@ static void DrawClassicGroupBox(HDC hdc, RECT *rc, const char *title, COLORREF b
     SelectObject(hdc, oldFont);
 }
 
-/* Draw modern interactive checkbox */
-static void DrawModernCheckbox(HDC hdc, RECT *rc, bool isChecked, bool isMandatory, bool isMissing, bool isHover, BOOL isDark) {
+/* Draw modern checkbox with strict 50% opacity when unusable/unclickable */
+static void DrawModernCheckbox(HDC hdc, RECT *rc, bool isChecked, bool isMandatory, bool isMissing, bool isLiteExcluded, bool isHover, BOOL isDark, COLORREF dlgBg) {
     int boxSize = 14;
     int boxX = rc->left + ((rc->right - rc->left) - boxSize) / 2;
     int boxY = rc->top + ((rc->bottom - rc->top) - boxSize) / 2;
 
+    bool isUnusable = isMandatory || isMissing || isLiteExcluded;
+
     COLORREF bgCol, borderCol, checkCol;
     if (isDark) {
-        if (isMissing) {
+        if (isMissing || isLiteExcluded) {
             bgCol = RGB(45, 25, 25);
             borderCol = RGB(160, 45, 45);
             checkCol = RGB(239, 68, 68);
@@ -390,7 +395,7 @@ static void DrawModernCheckbox(HDC hdc, RECT *rc, bool isChecked, bool isMandato
             checkCol = RGB(0, 0, 0);
         }
     } else {
-        if (isMissing) {
+        if (isMissing || isLiteExcluded) {
             bgCol = RGB(254, 242, 242);
             borderCol = RGB(239, 68, 68);
             checkCol = RGB(220, 38, 38);
@@ -409,6 +414,13 @@ static void DrawModernCheckbox(HDC hdc, RECT *rc, bool isChecked, bool isMandato
         }
     }
 
+    /* Apply strict 50% opacity (faded/disabled) when module cannot be toggled */
+    if (isUnusable) {
+        bgCol     = BlendColor(bgCol, dlgBg, 0.50f);
+        borderCol = BlendColor(borderCol, dlgBg, 0.50f);
+        checkCol  = BlendColor(checkCol, dlgBg, 0.50f);
+    }
+
     HBRUSH hBr = CreateSolidBrush(bgCol);
     HPEN hPen = CreatePen(PS_SOLID, 1, borderCol);
     HBRUSH oldBr = (HBRUSH)SelectObject(hdc, hBr);
@@ -423,7 +435,7 @@ static void DrawModernCheckbox(HDC hdc, RECT *rc, bool isChecked, bool isMandato
         LineTo(hdc, boxX + 6, boxY + 10);
         LineTo(hdc, boxX + 11, boxY + 4);
         DeleteObject(hCheckPen);
-    } else if (isMissing) {
+    } else if (isMissing || isLiteExcluded) {
         HPEN hXPen = CreatePen(PS_SOLID, 1, checkCol);
         SelectObject(hdc, hXPen);
         MoveToEx(hdc, boxX + 4, boxY + 4, NULL);
@@ -439,11 +451,17 @@ static void DrawModernCheckbox(HDC hdc, RECT *rc, bool isChecked, bool isMandato
     DeleteObject(hPen);
 }
 
-/* Draw classic button with proper theme adaptation */
+/* Draw classic button with pixel-perfect background clear (no bright corner dots) */
 static void DrawClassicButton(DRAWITEMSTRUCT *dis, const char *label, bool isDefault, bool isHover, BOOL isDark, HFONT hFont) {
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
     bool isPressed = (dis->itemState & ODS_SELECTED) != 0;
+
+    /* 1. Pre-fill entire button DC with exact dialog background color to prevent light corner artifacts */
+    COLORREF dlgBg = isDark ? RGB(32, 32, 36) : GetSysColor(COLOR_BTNFACE);
+    HBRUSH hBrDlg = CreateSolidBrush(dlgBg);
+    FillRect(hdc, &rc, hBrDlg);
+    DeleteObject(hBrDlg);
 
     COLORREF bgCol, borderCol, textCol;
     if (isDark) {
@@ -494,7 +512,14 @@ static void DrawClassicButton(DRAWITEMSTRUCT *dis, const char *label, bool isDef
 }
 
 /* Render a single module table row (checkbox, name, description, status) */
-static void DrawModuleRow(HDC hdc, int i, int rowY, COLORREF colTextPri, COLORREF colTextSec, COLORREF colSuccess, COLORREF colError, COLORREF colDisabled, COLORREF colBadgeBg, COLORREF colBadgeBorder, COLORREF colBadgeText, HFONT hFontNormal, HFONT hFontSemibold, HFONT hFontBold) {
+static void DrawModuleRow(HDC hdc, int i, int rowY, COLORREF colTextPri, COLORREF colTextSec, COLORREF colSuccess, COLORREF colError, COLORREF colDisabled, COLORREF colBadgeBg, COLORREF colBadgeBorder, COLORREF colBadgeText, COLORREF dlgBg, HFONT hFontNormal, HFONT hFontSemibold, HFONT hFontBold) {
+#ifdef ZUCOMPLELUXE_LITE
+    bool isExcluded = g_modules[i].is_lite_excluded;
+#else
+    bool isExcluded = false;
+#endif
+    bool isUnusable = g_modules[i].is_mandatory || !g_modules[i].exists || isExcluded;
+
     /* Checkbox clickable rect */
     g_modules[i].rc_checkbox.left   = 34;
     g_modules[i].rc_checkbox.top    = rowY - 1;
@@ -507,21 +532,25 @@ static void DrawModuleRow(HDC hdc, int i, int rowY, COLORREF colTextPri, COLORRE
     g_modules[i].rc_row.right  = 620;
     g_modules[i].rc_row.bottom = rowY + 18;
 
-    /* Draw Checkbox */
+    /* Draw Checkbox with strict 50% opacity when unusable (required, missing, or excluded) */
     DrawModernCheckbox(hdc, &g_modules[i].rc_checkbox,
                        g_modules[i].enabled,
                        g_modules[i].is_mandatory,
                        !g_modules[i].exists,
-                       g_modules[i].hover,
-                       g_isDarkMode);
+                       isExcluded,
+                       isUnusable ? false : g_modules[i].hover,
+                       g_isDarkMode,
+                       dlgBg);
 
     /* Column 2: Module name */
     SelectObject(hdc, hFontNormal);
-    SetTextColor(hdc, g_modules[i].enabled ? colTextPri : colDisabled);
+    COLORREF nameCol = isUnusable ? BlendColor(colTextPri, dlgBg, 0.70f) : (g_modules[i].enabled ? colTextPri : colDisabled);
+    SetTextColor(hdc, nameCol);
     TextOutA(hdc, 88, rowY, g_modules[i].disp_name, (int)strlen(g_modules[i].disp_name));
 
     /* Column 3: Description */
-    SetTextColor(hdc, g_modules[i].enabled ? colTextSec : colDisabled);
+    COLORREF descCol = isUnusable ? BlendColor(colTextSec, dlgBg, 0.70f) : (g_modules[i].enabled ? colTextSec : colDisabled);
+    SetTextColor(hdc, descCol);
     TextOutA(hdc, 232, rowY, g_modules[i].desc, (int)strlen(g_modules[i].desc));
 
     /* Column 4: Status */
@@ -575,12 +604,21 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
         g_hBtnQuit = CreateWindowExA(0, "BUTTON", "Quit",
                                      WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
-                                     484, 478, 68, 25, hwnd, (HMENU)IDC_BTN_QUIT, GetModuleHandle(NULL), NULL);
+                                     484, 468, 68, 25, hwnd, (HMENU)IDC_BTN_QUIT, GetModuleHandle(NULL), NULL);
 
         g_hBtnRun = CreateWindowExA(0, "BUTTON", "Run",
                                     WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
-                                    562, 478, 68, 25, hwnd, (HMENU)IDC_BTN_RUN, GetModuleHandle(NULL), NULL);
+                                    562, 468, 68, 25, hwnd, (HMENU)IDC_BTN_RUN, GetModuleHandle(NULL), NULL);
         return 0;
+    }
+
+    case WM_CTLCOLORBTN: {
+        HDC hdcBtn = (HDC)wParam;
+        COLORREF colBg = g_isDarkMode ? RGB(32, 32, 36) : GetSysColor(COLOR_BTNFACE);
+        SetBkColor(hdcBtn, colBg);
+        if (g_hBrDlgBg) DeleteObject(g_hBrDlgBg);
+        g_hBrDlgBg = CreateSolidBrush(colBg);
+        return (LRESULT)g_hBrDlgBg;
     }
 
     case WM_SETTINGCHANGE: {
@@ -729,114 +767,105 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
         TextOutA(hdc, 432, 68, "MIT License", 11);
         TextOutA(hdc, 432, 88, g_meta.fileName, (int)strlen(g_meta.fileName));
 
-        /* --- 2. Sidecar Module Dependencies GroupBox --- */
-        RECT rcGroup2 = { 16, 120, 630, 332 };
+        /* --- 2. Sidecar Module Dependencies GroupBox (All 10 Modules) --- */
+        RECT rcGroup2 = { 16, 120, 630, 362 };
 #ifdef ZUCOMPLELUXE_LITE
         DrawClassicGroupBox(hdc, &rcGroup2, " Sidecar Module Dependencies (modules\\) [Lite Edition] ", colBorder, colBg, colTextPri, hFontSemibold);
 #else
         DrawClassicGroupBox(hdc, &rcGroup2, " Sidecar Module Dependencies (modules\\) ", colBorder, colBg, colTextPri, hFontSemibold);
 #endif
 
-        /* Table 1 Column Headers */
+        /* Table Column Headers */
         SelectObject(hdc, hFontSemibold);
         SetTextColor(hdc, colTextSec);
-        TextOutA(hdc, 30, 138, "Enable", 6);
-        TextOutA(hdc, 88, 138, "Module", 6);
-        TextOutA(hdc, 232, 138, "Description", 11);
-        TextOutA(hdc, 495, 138, "Status", 6);
+        TextOutA(hdc, 30, 137, "Enable", 6);
+        TextOutA(hdc, 88, 137, "Module", 6);
+        TextOutA(hdc, 232, 137, "Description", 11);
+        TextOutA(hdc, 495, 137, "Status", 6);
 
         /* Separator line under table header */
         HPEN hPenSep = CreatePen(PS_SOLID, 1, colBorder);
         HPEN oldPen = (HPEN)SelectObject(hdc, hPenSep);
-        MoveToEx(hdc, 26, 157, NULL);
-        LineTo(hdc, 620, 157);
+        MoveToEx(hdc, 26, 155, NULL);
+        LineTo(hdc, 620, 155);
         SelectObject(hdc, oldPen);
         DeleteObject(hPenSep);
 
-        /* Render 8 Gameplay & Mod Sidecars (indices 0..7) */
-        int rowY = 164;
-        int rowGap = 20;
+        /* Render All 10 Sidecar Modules (0..9) with clean 19px pitch */
+        int rowY = 162;
+        int rowGap = 19;
 
-        for (int i = 0; i < GAMEPLAY_MODULE_COUNT; i++) {
+        for (int i = 0; i < MODULE_COUNT; i++) {
             DrawModuleRow(hdc, i, rowY, colTextPri, colTextSec, colSuccess, colError, colDisabled,
-                          colBadgeBg, colBadgeBorder, colBadgeText, hFontNormal, hFontSemibold, hFontBold);
+                          colBadgeBg, colBadgeBorder, colBadgeText, colBg, hFontNormal, hFontSemibold, hFontBold);
             rowY += rowGap;
         }
 
-        /* --- 3. Display & Custom Resolution System GroupBox --- */
-        RECT rcGroup3 = { 16, 340, 630, 464 };
+        /* --- 3. Custom Resolution & Display Engine GroupBox (Balanced Dashboard) --- */
+        RECT rcGroup3 = { 16, 370, 630, 458 };
 #ifdef ZUCOMPLELUXE_LITE
-        DrawClassicGroupBox(hdc, &rcGroup3, " Display & Resolution System [Lite - Vanilla 640x480 Only] ", colBorder, colBg, colTextPri, hFontSemibold);
+        DrawClassicGroupBox(hdc, &rcGroup3, " Custom Resolution & Display Engine [Lite - Vanilla 640x480 Only] ", colBorder, colBg, colTextPri, hFontSemibold);
 #else
-        DrawClassicGroupBox(hdc, &rcGroup3, " Display & Custom Resolution System (.zres) ", colBorder, colBg, colTextPri, hFontSemibold);
+        DrawClassicGroupBox(hdc, &rcGroup3, " Custom Resolution & Display Engine (.zres) ", colBorder, colBg, colTextPri, hFontSemibold);
 #endif
 
         /* Resolution Summary Top Row */
         SelectObject(hdc, hFontNormal);
         SetTextColor(hdc, colTextSec);
-        TextOutA(hdc, 30, 356, "Resolution:", 11);
+        TextOutA(hdc, 30, 388, "Resolution:", 11);
 
         char resStr[48];
         snprintf(resStr, sizeof(resStr), "%d x %d", g_res.w, g_res.h);
         SelectObject(hdc, hFontBold);
         SetTextColor(hdc, colTextPri);
-        TextOutA(hdc, 108, 356, resStr, (int)strlen(resStr));
+        TextOutA(hdc, 108, 388, resStr, (int)strlen(resStr));
 
         SelectObject(hdc, hFontNormal);
         SetTextColor(hdc, colTextSec);
-        TextOutA(hdc, 204, 356, "Ratio:", 6);
+        TextOutA(hdc, 196, 388, "Aspect Ratio:", 13);
         SelectObject(hdc, hFontSemibold);
         SetTextColor(hdc, colTextPri);
-        TextOutA(hdc, 246, 356, g_res.ratioStr, (int)strlen(g_res.ratioStr));
+        TextOutA(hdc, 286, 388, g_res.ratioStr, (int)strlen(g_res.ratioStr));
 
         SelectObject(hdc, hFontNormal);
         SetTextColor(hdc, colTextSec);
-        TextOutA(hdc, 410, 356, "Limits:", 7);
+        TextOutA(hdc, 442, 388, "Limits:", 7);
         SelectObject(hdc, hFontSemibold);
         SetTextColor(hdc, colWarning);
-        TextOutA(hdc, 458, 356, "Min 480x320 (Enforced)", 22);
+        TextOutA(hdc, 492, 388, "Min 480x320 (Enforced)", 22);
 
-        /* Separator line between summary and resolution sidecars */
+        /* Separator line between resolution info rows */
         HPEN hPenSep2 = CreatePen(PS_SOLID, 1, colBorder);
         HPEN oldPen2 = (HPEN)SelectObject(hdc, hPenSep2);
-        MoveToEx(hdc, 26, 375, NULL);
-        LineTo(hdc, 620, 375);
+        MoveToEx(hdc, 26, 411, NULL);
+        LineTo(hdc, 620, 411);
         SelectObject(hdc, oldPen2);
         DeleteObject(hPenSep2);
 
-        /* Table 2 Column Headers */
-        SelectObject(hdc, hFontSemibold);
+        /* Resolution Engine Capabilities Row */
+        SelectObject(hdc, hFontNormal);
         SetTextColor(hdc, colTextSec);
-        TextOutA(hdc, 30, 381, "Enable", 6);
-        TextOutA(hdc, 88, 381, "Module", 6);
-        TextOutA(hdc, 232, 381, "Description", 11);
-        TextOutA(hdc, 495, 381, "Status", 6);
+        TextOutA(hdc, 30, 423, "Display Driver:", 15);
+        SelectObject(hdc, hFontSemibold);
+        SetTextColor(hdc, colTextPri);
+        TextOutA(hdc, 130, 423, "Windowed / Borderless (F11/Alt+Enter)", 37);
 
-        /* Separator line under table 2 header */
-        HPEN hPenSep3 = CreatePen(PS_SOLID, 1, colBorder);
-        HPEN oldPen3 = (HPEN)SelectObject(hdc, hPenSep3);
-        MoveToEx(hdc, 26, 399, NULL);
-        LineTo(hdc, 620, 399);
-        SelectObject(hdc, oldPen3);
-        DeleteObject(hPenSep3);
-
-        /* Render 2 Resolution Sidecars (indices 8..9) */
-        int rowY2 = 405;
-        for (int i = RES_MODULE_START; i < RES_MODULE_START + RES_MODULE_COUNT; i++) {
-            DrawModuleRow(hdc, i, rowY2, colTextPri, colTextSec, colSuccess, colError, colDisabled,
-                          colBadgeBg, colBadgeBorder, colBadgeText, hFontNormal, hFontSemibold, hFontBold);
-            rowY2 += rowGap;
-        }
+        SelectObject(hdc, hFontNormal);
+        SetTextColor(hdc, colTextSec);
+        TextOutA(hdc, 420, 423, "Asset Mode:", 11);
+        SelectObject(hdc, hFontSemibold);
+        SetTextColor(hdc, colTextPri);
+        TextOutA(hdc, 502, 423, "imagescustomres/", 16);
 
         /* --- 4. Bottom Footer Note --- */
         SelectObject(hdc, hFontNote);
         SetTextColor(hdc, colTextSec);
 #ifdef ZUCOMPLELUXE_LITE
-        TextOutA(hdc, 20, 473, "Lite Edition: Core mods only. WebP, Multi-Path, 11-Colors & Custom Res disabled.", 80);
-        TextOutA(hdc, 20, 489, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
+        TextOutA(hdc, 20, 468, "Lite Edition: Core mods only. WebP, Multi-Path, 11-Colors & Custom Res disabled.", 80);
+        TextOutA(hdc, 20, 484, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
 #else
-        TextOutA(hdc, 20, 473, "Tip: Click check boxes to enable/disable optional sidecars before launch.", 73);
-        TextOutA(hdc, 20, 489, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
+        TextOutA(hdc, 20, 468, "Tip: Click checkboxes to toggle optional sidecars. Press F11 for borderless fullscreen.", 87);
+        TextOutA(hdc, 20, 484, "Press Run to start Zuma Deluxe, or Quit to exit.", 48);
 #endif
 
         DeleteObject(hFontBold);
@@ -880,13 +909,23 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
         bool overClickable = newLinkHover;
         for (int i = 0; i < MODULE_COUNT; i++) {
+#ifdef ZUCOMPLELUXE_LITE
+            bool isExcluded = g_modules[i].is_lite_excluded;
+#else
+            bool isExcluded = false;
+#endif
+            bool canToggle = !g_modules[i].is_mandatory && g_modules[i].exists && !isExcluded;
             bool isOverRow = PtInRect(&g_modules[i].rc_row, pt);
-            if (isOverRow != g_modules[i].hover) {
-                g_modules[i].hover = isOverRow;
-                InvalidateRect(hwnd, &g_modules[i].rc_row, FALSE);
-            }
-            if (isOverRow && !g_modules[i].is_mandatory && g_modules[i].exists && !g_modules[i].is_lite_excluded) {
-                overClickable = true;
+            if (canToggle) {
+                if (isOverRow != g_modules[i].hover) {
+                    g_modules[i].hover = isOverRow;
+                    InvalidateRect(hwnd, &g_modules[i].rc_row, FALSE);
+                }
+                if (isOverRow) {
+                    overClickable = true;
+                }
+            } else {
+                g_modules[i].hover = false;
             }
         }
 
@@ -926,7 +965,13 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
             bool overClickable = PtInRect(&g_rcLink, pt);
             if (!overClickable) {
                 for (int i = 0; i < MODULE_COUNT; i++) {
-                    if (PtInRect(&g_modules[i].rc_row, pt) && !g_modules[i].is_mandatory && g_modules[i].exists && !g_modules[i].is_lite_excluded) {
+#ifdef ZUCOMPLELUXE_LITE
+                    bool isExcluded = g_modules[i].is_lite_excluded;
+#else
+                    bool isExcluded = false;
+#endif
+                    bool canToggle = !g_modules[i].is_mandatory && g_modules[i].exists && !isExcluded;
+                    if (canToggle && PtInRect(&g_modules[i].rc_row, pt)) {
                         overClickable = true;
                         break;
                     }
@@ -947,12 +992,16 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 
         /* Check module row click / checkbox toggle */
         for (int i = 0; i < MODULE_COUNT; i++) {
-            if (PtInRect(&g_modules[i].rc_row, pt)) {
-                if (!g_modules[i].is_mandatory && g_modules[i].exists && !g_modules[i].is_lite_excluded) {
-                    g_modules[i].enabled = !g_modules[i].enabled;
-                    InvalidateRect(hwnd, NULL, FALSE);
-                    return 0;
-                }
+#ifdef ZUCOMPLELUXE_LITE
+            bool isExcluded = g_modules[i].is_lite_excluded;
+#else
+            bool isExcluded = false;
+#endif
+            bool canToggle = !g_modules[i].is_mandatory && g_modules[i].exists && !isExcluded;
+            if (canToggle && PtInRect(&g_modules[i].rc_row, pt)) {
+                g_modules[i].enabled = !g_modules[i].enabled;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
             }
         }
         break;
@@ -965,6 +1014,10 @@ static LRESULT CALLBACK CheckerWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
     }
 
     case WM_DESTROY: {
+        if (g_hBrDlgBg) {
+            DeleteObject(g_hBrDlgBg);
+            g_hBrDlgBg = NULL;
+        }
         PostQuitMessage(0);
         return 0;
     }
@@ -1039,7 +1092,7 @@ __declspec(dllexport) int __cdecl ZDC_RunChecker(void) {
     wc.hbrBackground = NULL;
     RegisterClassExA(&wc);
 
-    RECT rc = { 0, 0, 646, 514 };
+    RECT rc = { 0, 0, 646, 502 };
     DWORD dwStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     DWORD dwExStyle = WS_EX_DLGMODALFRAME;
     AdjustWindowRectEx(&rc, dwStyle, FALSE, dwExStyle);
@@ -1054,9 +1107,9 @@ __declspec(dllexport) int __cdecl ZDC_RunChecker(void) {
         dwExStyle,
         wc.lpszClassName,
 #ifdef ZUCOMPLELUXE_LITE
-        "ZuCompleluxe v0.4.2 Lite - Module & Dependency Checker",
+        "ZuCompleluxe v0.5 Lite - Module & Dependency Checker",
 #else
-        "ZuCompleluxe v0.4.2 - Module & Dependency Checker",
+        "ZuCompleluxe v0.5 - Module & Dependency Checker",
 #endif
         dwStyle | WS_VISIBLE,
         posX, posY, winW, winH,

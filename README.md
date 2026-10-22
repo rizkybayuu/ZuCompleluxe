@@ -140,7 +140,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **Credits Pop-In on Loop**: `CreditsScrollResetY` and `CreditsScrollStartY` AOB patches replace hardcoded `520` with `TARGET_H + 20`, eliminating abrupt credit title appearance on loop restart at any resolution.
 - **Unified Sidecar Logging into `zumatest.log`**: Replaced standalone `zuma_reshandler.log` with unified logging into `zumatest.log`, aligning `zumareshandler.dll` with all other sidecars and adhering strictly to Production Silent Mode.
 
-### 1. GameHouse Retail DRM, Engine Spatial Hash & Survival Cheat (Resolved in v0.4.2)
+### 1. GameHouse Retail DRM, Engine Spatial Hash & Survival Cheat (Resolved in v0.5)
 - **Safe Section-Bound IAT Directory**: Fixed `DataDirectory[12]` (IAT) calculation in `builder/patch_imports.py` to preserve original IAT bounds (`RVA=0xFE000, Size=0x398`) and restrict fallback calculations to `.rdata`, preventing Windows PE Loader from marking the GameHouse DRM `GARR` section as read-only and eliminating the fatal `0xC0000005` crash in `zumares.dll` (`xor byte ptr [eax], 0x83`).
 - **Engine Spatial Hash Priority Overflow Fix (`0x00401EEA`)**: Injected in-place assembly clamping (`cmp eax, 4; jbe .ok; push 4; pop eax`) into `0x00401EA0` and `0x00401ED0`, preventing memory corruption when balls approach the skull pit on multi-path maps (`tripleserpent-3.dat`).
 - **Survival Mode Middle-Click Cheat (`CurveMgr::DestroyAll`)**: Dynamically resolved `0x00411310` via AOB signature scanning to destroy all curve chains instantly in Survival mode.
