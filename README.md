@@ -114,6 +114,8 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **Smart Stone Menubar Generator (`builder/patch_menubar.py`)** *(New in v0.5.0)*:
   - Synthesizes `menubar.jpg` + `_menubar.gif` for any target width from reference tiles in `assets/media/`. HUD compartments (Lives, Stage, Score, Zuma Bar, Menu) are always native `1:1` scale; only bridge fill segments are stretched. Bridge alpha smoothstep-blended to zero at narrow widths.
   - Menubar HUD element positions are synchronized with `zumareshandler.dll` coordinate patches via `calc_hud_coords(w)`.
+- **Dynamic Centering for Victory & Help Screens (`zumareshandler.dll` & `zumatestingkit.dll`)** *(New in v0.5.0)*:
+  - Dynamically centers `Stage Complete`, `Temple Cleared`, and multi-page `HelpScreen` (How-To-Play & DevTester Guide) layouts across any target resolution while preserving native 1:1 tutorial icons and ball sprites.
 - **Pure RX Code Caves & Clean PE Compliance (`verify_pe.py`)**:
   - Zero code caves in `.text` padding, zero writable-executable (W+X) code caves, `.rdata` strictly read-only (`0x40000040`), and authentic PopCap DRM entry point `0x00589000`.
 
@@ -128,6 +130,9 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **Testing Kit Crash on Middle-Click Cheat with > 3 Paths (`src/zumatestingkit.dll.c`)**: Corrected curve iteration loop in `ZTK_UpdateDevCheat` to read from `active_curves[i]` (`*(void***)((char*)board + 0x68)`) rather than flat struct indexing (`[board + 0x5C + i*4]`), eliminating Access Violation crashes at `0x0041132A` when clearing tracks with 4 to 10 curves.
 - **Testing Kit Floating Score Cursor Offset in Fullscreen (`src/zumatestingkit.dll.c`)**: Retrieved cursor position from widget manager coordinates (`wm->mX`, `wm->mY`) and mapped through `ZRH_ScreenToGameCoords`, ensuring `+<diff>` floating score text spawns squarely at the cursor in fullscreen and custom resolutions.
 - **True Geometric Dialog Centering (`src/zumatestingkit.dll.c`)**: Overrode PopCap's hardcoded vertical bias (`+210`) in `SetupDialog` to center modals symmetrically at `(screen_w - w)/2` and `(screen_h - h)/2`.
+- **Board Clipping Rect & Starfield Bounds (`zumareshandler.dll`)**: Expanded vanilla `Board::Draw` 640x480 clip rect (`mClipRect`) and starfield Y bounds to full canvas (`TARGET_W x TARGET_H`), preventing premature ball, effect, and projectile clipping in widescreen.
+- **Testing Kit Button Locking & State Hardening (`src/zumatestingkit.dll.c`)**: Hardened `UserDialog::ButtonListener` vtable signature scanning to guarantee grayscale `DialogButtonLocked` textures reliably display on `Rename` and `Delete` buttons when `DevTester` is active.
+- **Floating Score Boundary Clamp (`src/zumatestingkit.dll.c`)**: Clamped middle-click floating score text coordinates to prevent labels from clipping off-screen when clicked near window borders.
 - **Cave C Access Violation (`0x00592082`)**: Cave C in `.zcc` now emits `push ecx` / `push edx` before calling `ZCC_OnMouseDown` (`__cdecl`) and `pop edx` / `pop ecx` after, preserving `ecx` for the vanilla fallback `mov byte ptr [ecx+0x1f], 1`.
 - **GitHub Button Unresponsive in Fullscreen**: `open_github_url_()` now passes the game HWND to `ShellExecuteA` and calls `ShowWindow(hwnd, SW_MINIMIZE)` to bring the browser to the foreground.
 - **Credits Pop-In on Loop**: `CreditsScrollResetY` and `CreditsScrollStartY` AOB patches replace hardcoded `520` with `TARGET_H + 20`, eliminating abrupt credit title appearance on loop restart at any resolution.

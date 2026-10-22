@@ -37,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`HappyEnding` Fit-To-Viewport Hook (`zumareshandler.dll`)**:
   - Intercepts `happyending.jpg` credits rendering to fit and center the graphic within the content viewport, applying tiling outscreen brick margins to match other full-screen sequences.
 
+- **Dynamic Centering for Victory & Transition Screens (`zumareshandler.dll`)**:
+  - Dynamically centers `Stage Complete` and `Temple Cleared` screens across any target resolution, maintaining consistent letterbox and outscreen border fill.
+
+- **HelpScreen Multi-Page Layout Adaptation (`zumareshandler.dll` & `zumatestingkit.dll`)**:
+  - Centers and scales How-To-Play instruction pages (w1, w2, w3), lower compartments, aiming target demo, and checkbox layout while preserving native 1:1 unscaled tutorial ball/mouse sprites (`tut_mouse_m`, `tut_ball_*`) and Cancun fonts.
+  - Dynamically adapts the DevTester Guide two-column layout with responsive column centering (`col1_cx`, `col2_cx`) and interactive ball roll animations.
+
+- **Diagnostic Checker UI Refinement (`zumadllchecker.dll`)**:
+  - Highlighted `[OK] Required` badge in bold cyan (`#00E5FF`) in `zumadllchecker.dll`'s diagnostic window to visually distinguish the mandatory gatekeeper from optional sidecars.
+
 - **New 8th Sidecar DLL: `zumareshandler.dll`**:
   - Compiled as the 8th sidecar (`FILE 8/8`) by `build_full.bat` and dynamically loaded via `.zres` PE section (VA `0x00594000`, `[RX]`).
   - `builder/patch_customres_assets.py` generates scaled high-resolution UI assets (`imagescustomres/`) via Bicubic interpolation.
@@ -74,6 +84,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **True Geometric Dialog Centering (`src/zumatestingkit.dll.c`)**:
   - Overrode PopCap's hardcoded vertical bias (`+210`) in `SetupDialog` to center modals symmetrically at `(screen_w - w)/2` and `(screen_h - h)/2`.
+
+- **Board Clipping Rect & Starfield Y Bounds (`zumareshandler.dll`)**:
+  - Vanilla `Board::Draw` hardcoded the clipping rectangle to `640x480`, prematurely clipping balls, particle effects, and frog projectiles when traveling beyond vanilla boundaries in widescreen. Patched `mClipRect` and starfield Y-bounds to span the full canvas (`TARGET_W x TARGET_H`).
+
+- **Testing Kit `DialogButtonLocked` Texture & Button State Hardening (`src/zumatestingkit.dll.c`)**:
+  - Hardened `UserDialog::ButtonListener` vtable signature scanning (`push 1; push 7; ... mov [esi + 0x58], vtable`), capturing active dialog and listbox handles on init to guarantee locked grayscale textures render reliably on `Rename`/`Delete` buttons when `DevTester` is selected.
+
+- **Floating Score Boundary Clamp (`src/zumatestingkit.dll.c`)**:
+  - Clamped middle-click floating score text coordinates to prevent upward-drifting score labels from clipping or vanishing when clicking near screen edges.
 
 - **Cave C Access Violation (`0xc0000005` at `0x00592082`) in Developer Credits (`builder/patch_zccredit.py`)**:
   - `Widget::MouseDown` uses `__thiscall` (`ecx = this`). The C `__cdecl` call to `ZCC_OnMouseDown` clobbered `ecx` and `edx`. The vanilla fallback `mov byte ptr [ecx+0x1f], 1` then wrote to a corrupted address.
