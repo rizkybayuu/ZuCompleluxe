@@ -62,8 +62,7 @@ static const char *const kColor[ZEC_NEXTRA]  = { "ORANGE", "NAVY", "CYAN", "BLAC
 static const char *const kKind[ZEC_NKINDS]   = { "BALL", "ACCURACY", "BACKWARDS", "SLOW", "BOMB", "LIGHT" };
 
 /* ---- 1. Resource extraction ------------------------------------------------------------ */
-static const char s_res_extra[] = "properties\\resource_extra.xml";
-static const char s_res_extra_alt[] = "properties\\resources_extra.xml";
+static const char s_res_extra[] = "properties\\resources_extra.xml";
 
 /* DIV11 replacement opcode sequence for Zuma.exe @ 0x0040499E (14 bytes) */
 static const unsigned char s_div11_code[14] = {
@@ -91,8 +90,6 @@ static void zec_install_runtime_hooks(void)
     const char *target_manifest = NULL;
     if (GetFileAttributesA(s_res_extra) != INVALID_FILE_ATTRIBUTES) {
         target_manifest = s_res_extra;
-    } else if (GetFileAttributesA(s_res_extra_alt) != INVALID_FILE_ATTRIBUTES) {
-        target_manifest = s_res_extra_alt;
     }
 
     if (target_manifest) {
