@@ -235,6 +235,100 @@ static int FC hk_initdx(void *app, void *edx)
     return r;
 }
 
+#include "outscreen_data.h"
+
+typedef void (THISCALL *fMemCtor)(void *this, void *app);
+static fMemCtor GetMemoryImageCtor(void) {
+    static fMemCtor s_ctor = NULL;
+    if (s_ctor) return s_ctor;
+    void *p = FindPattern("8B 4D 08 33 C0 56 89 45 FC C7 06 ?? ?? ?? ?? 89 4E 40");
+    if (p) s_ctor = (fMemCtor)((char *)p - 0x24);
+    return s_ctor;
+}
+
+static void *s_pOutscreenImg = NULL;
+static void *InitOutscreenImage(void) {
+    if (s_pOutscreenImg) return s_pOutscreenImg;
+    void **app_ptr = GetAppPtr();
+    if (!app_ptr || !*app_ptr) return NULL;
+    void *app = *app_ptr;
+
+    void *mem = malloc(0x60);
+    if (!mem) return NULL;
+    memset(mem, 0, 0x60);
+    typedef void (THISCALL *fMemCreate)(void *this, int w, int h);
+    typedef uint32_t *(THISCALL *fMemGetBits)(void *this);
+    typedef void (THISCALL *fMemBitsChanged)(void *this);
+
+    fMemCtor fnMemCtor = GetMemoryImageCtor();
+    if (fnMemCtor) fnMemCtor(mem, app);
+    void **vt = *(void ***)mem;
+    ((fMemCreate)vt[0x54 / 4])(mem, 160, 160);
+    uint32_t *bits = ((fMemGetBits)vt[0x58 / 4])(mem);
+    if (!bits) {
+        bits = *(uint32_t **)((char *)mem + 0x14);
+    }
+    if (bits) {
+        memcpy(bits, s_outscreen_pixels, 160 * 160 * sizeof(uint32_t));
+    }
+    ((fMemBitsChanged)vt[0x40 / 4])(mem);
+    *(int *)((char *)mem + 0x18) += 1;
+    *(char *)((char *)mem + 0x3c) = 1;
+    s_pOutscreenImg = mem;
+    LogF("[ZRES] InitOutscreenImage: successfully created 160x160 MemoryImage @ %p", s_pOutscreenImg);
+    return s_pOutscreenImg;
+}
+
+typedef void (THISCALL *fWMResize)(void *wm, int width, int height);
+typedef void (THISCALL *fDrawImage)(void *g, void *img, int x, int y);
+typedef void (THISCALL *fDrawImageStretch)(void *g, void *img, const int *destRect, const int *srcRect);
+static fWMResize         g_pfnWMResize = NULL;
+static fDrawImage        g_pfnDrawImage = NULL;
+static fDrawImageStretch g_pfnDrawImageStretch = NULL;
+
+static void EnsureGraphicsFns(void) {
+    if (!g_pfnDrawImage) {
+        g_pfnDrawImage        = (fDrawImage)FindPattern("55 8B EC 83 EC 20 53 56 8B F1 8B 5E 08 8B 56 0C");
+        g_pfnDrawImageStretch = (fDrawImageStretch)FindPattern("55 8B EC 83 EC 50 8B 45 0C 53 8B 18 56 8B F1 8B 56 0C");
+        g_pfnWMResize         = (fWMResize)FindPattern("55 8B EC 8B 45 08 56 8B F1 39 46 1C 8B 4D 0C");
+    }
+}
+
+static void DrawOutscreenBorders(void *g, int W, int H, int xo, int yo, int cw, int ch) {
+    void *img = InitOutscreenImage();
+    EnsureGraphicsFns();
+    if (!img || !g_pfnDrawImage) return;
+
+    if (xo > 0) {
+        for (int x = 0; x < xo; x += 160) {
+            for (int y = 0; y < H; y += 160) {
+                g_pfnDrawImage(g, img, x, y);
+            }
+        }
+    }
+    if (W > xo + cw) {
+        for (int x = xo + cw; x < W; x += 160) {
+            for (int y = 0; y < H; y += 160) {
+                g_pfnDrawImage(g, img, x, y);
+            }
+        }
+    }
+    if (yo > 0) {
+        for (int y = 0; y < yo; y += 160) {
+            for (int x = xo; x < xo + cw; x += 160) {
+                g_pfnDrawImage(g, img, x, y);
+            }
+        }
+    }
+    if (H > yo + ch) {
+        for (int y = yo + ch; y < H; y += 160) {
+            for (int x = xo; x < xo + cw; x += 160) {
+                g_pfnDrawImage(g, img, x, y);
+            }
+        }
+    }
+}
+
 /* H1b: DDInterface::Init (3 call sites) */
 static int FC hk_ddinit(void *dd, void *edx, HWND h, int win)
 {
@@ -247,7 +341,13 @@ static int FC hk_ddinit(void *dd, void *edx, HWND h, int win)
 
     r = ((fDDInit)P->ddinit)(dd, 0, h, 1);
 
-    if (h) {
+    HMODULE hDisp = GetModuleHandleA("zumadisplay.dll");
+    if (!hDisp) hDisp = LoadLibraryA("modules\\zumadisplay.dll");
+    if (hDisp) {
+        typedef void (__cdecl *fZDISP_OnDDInit)(void *dd, HWND hwnd, int win, int w, int h);
+        fZDISP_OnDDInit fn = (fZDISP_OnDDInit)GetProcAddress(hDisp, "ZDISP_OnDDInit");
+        if (fn) fn(dd, h, win, g_W, g_H);
+    } else if (h) {
         RECT rc = { 0, 0, g_W, g_H };
         AdjustWindowRect(&rc, (DWORD)GetWindowLongA(h, GWL_STYLE), FALSE);
         int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
@@ -278,6 +378,7 @@ static void *FC hk_rootgfx(void *g, void *edx, void *img)
     }
 
     if (xo > 0 || yo > 0) {
+        DrawOutscreenBorders(g, W, H, xo, yo, cw, ch);
         *(int *)((char *)g + 0x08) += xo;
         *(int *)((char *)g + 0x0C) += yo;
         *(int *)((char *)g + 0x10) = xo;
@@ -310,12 +411,7 @@ static int Unclip(void *wm, Saved *sv, int max)
     return n;
 }
 
-typedef void (THISCALL *fWMResize)(void *wm, int width, int height);
-typedef void (THISCALL *fDrawImage)(void *g, void *img, int x, int y);
-typedef void (THISCALL *fDrawImageStretch)(void *g, void *img, const int *destRect, const int *srcRect);
-static fWMResize         g_pfnWMResize = NULL;
-static fDrawImage        g_pfnDrawImage = NULL;
-static fDrawImageStretch g_pfnDrawImageStretch = NULL;
+
 
 /* H7: unclip, lalu DrawScreen asli, lalu restore flag */
 static unsigned char FC hk_drawscreen(void *wm, void *edx)
@@ -343,6 +439,12 @@ static unsigned char FC hk_drawscreen(void *wm, void *edx)
                 typedef void (THISCALL *fMarkDirty)(void *this);
                 ((fMarkDirty)bvt[0xAC / 4])(board);
             }
+        }
+        HMODULE hDisp = GetModuleHandleA("zumadisplay.dll");
+        if (hDisp) {
+            typedef void (__cdecl *fZDISP_OnDrawScreen)(void *app);
+            fZDISP_OnDrawScreen fn = (fZDISP_OnDrawScreen)GetProcAddress(hDisp, "ZDISP_OnDrawScreen");
+            if (fn) fn(app);
         }
     }
 
@@ -388,6 +490,7 @@ static void THISCALL hk_DrawHappyEnding(void *g, void *img, int x, int y)
     int yo = (H - content_h) / 2;
 
     FillBlack((unsigned char *)g, 0, 0, W, H);
+    DrawOutscreenBorders(g, W, H, xo, yo, content_w, content_h);
 
     int img_w = *(int *)((char *)img + 4);
     int img_h = *(int *)((char *)img + 8);

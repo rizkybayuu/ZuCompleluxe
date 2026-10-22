@@ -649,154 +649,41 @@ static void InstallFileHook(void)
     }
 }
 
-#include "outscreen_data.h"
+__declspec(dllexport) void __cdecl ZDISP_OnDDInit(void *dd, HWND hwnd, int win, int w, int h) {
+    g_W = w; g_H = h;
+    g_hGameWnd = hwnd;
+    g_IsFullscreen = (win == 0);
+    LogF("[Display] ZDISP_OnDDInit: dd=%p, hwnd=%p, win=%d, fs=%d, res=%dx%d", dd, hwnd, win, g_IsFullscreen, w, h);
 
-typedef void (THISCALL *fMemCtor)(void *this, void *app);
-static fMemCtor GetMemoryImageCtor(void) {
-    static fMemCtor s_ctor = NULL;
-    if (s_ctor) return s_ctor;
-    void *p = FindPattern("8B 4D 08 33 C0 56 89 45 FC C7 06 ?? ?? ?? ?? 89 4E 40");
-    if (p) s_ctor = (fMemCtor)((char *)p - 0x24);
-    return s_ctor;
-}
-
-static void *s_pOutscreenImg = NULL;
-static void *InitOutscreenImage(void) {
-    if (s_pOutscreenImg) return s_pOutscreenImg;
-    void **app_ptr = GetAppPtr();
-    if (!app_ptr || !*app_ptr) return NULL;
-    void *app = *app_ptr;
-
-    void *mem = malloc(0x60);
-    if (!mem) return NULL;
-    memset(mem, 0, 0x60);
-    typedef void (THISCALL *fMemCreate)(void *this, int w, int h);
-    typedef uint32_t *(THISCALL *fMemGetBits)(void *this);
-    typedef void (THISCALL *fMemBitsChanged)(void *this);
-
-    fMemCtor fnMemCtor = GetMemoryImageCtor();
-    if (fnMemCtor) fnMemCtor(mem, app);
-    void **vt = *(void ***)mem;
-    ((fMemCreate)vt[0x54 / 4])(mem, 160, 160);
-    uint32_t *bits = ((fMemGetBits)vt[0x58 / 4])(mem);
-    if (!bits) {
-        bits = *(uint32_t **)((char *)mem + 0x14);
-    }
-    if (bits) {
-        memcpy(bits, s_outscreen_pixels, 160 * 160 * sizeof(uint32_t));
-    }
-    ((fMemBitsChanged)vt[0x40 / 4])(mem);
-    *(int *)((char *)mem + 0x18) += 1;
-    *(char *)((char *)mem + 0x3c) = 1;
-    s_pOutscreenImg = mem;
-    LogF("[Display] InitOutscreenImage: created 160x160 MemoryImage @ %p", s_pOutscreenImg);
-    return s_pOutscreenImg;
-}
-
-typedef void (THISCALL *fDrawImage)(void *this, void *img, int x, int y);
-typedef void (THISCALL *fDrawImageStretch)(void *this, void *img, int *dest_rect, int *src_rect);
-typedef void (THISCALL *fWMResize)(void *this, int w, int h);
-typedef void (FC *fFillRect)(void *this, void *edx, int x, int y, int w, int h);
-
-static fDrawImage        g_pfnDrawImage = NULL;
-static fDrawImageStretch g_pfnDrawImageStretch = NULL;
-static fWMResize         g_pfnWMResize = NULL;
-static fFillRect         g_pfnFillRect = NULL;
-
-static void EnsureGraphicsFns(void) {
-    if (!g_pfnDrawImage) {
-        g_pfnDrawImage        = (fDrawImage)FindPattern("55 8B EC 83 EC 20 53 56 8B F1 8B 5E 08 8B 56 0C");
-        g_pfnDrawImageStretch = (fDrawImageStretch)FindPattern("55 8B EC 83 EC 50 8B 45 0C 53 8B 18 56 8B F1 8B 56 0C");
-        g_pfnWMResize         = (fWMResize)FindPattern("55 8B EC 8B 45 08 56 8B F1 39 46 1C 8B 4D 0C");
-        g_pfnFillRect         = (fFillRect)FindPattern("55 8B EC 83 EC 20 56 8B F1");
-    }
-}
-
-static void DrawOutscreenBorders(void *g, int W, int H, int xo, int yo, int cw, int ch) {
-    void *img = InitOutscreenImage();
-    EnsureGraphicsFns();
-    if (!img || !g_pfnDrawImage) return;
-
-    if (xo > 0) {
-        for (int x = 0; x < xo; x += 160) {
-            for (int y = 0; y < H; y += 160) {
-                g_pfnDrawImage(g, img, x, y);
-            }
+    if (hwnd) {
+        WNDPROC old_proc = (WNDPROC)GetWindowLongA(hwnd, GWL_WNDPROC);
+        if (old_proc && old_proc != SubclassWndProc) {
+            g_pfnOrigWndProc = old_proc;
+            SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)SubclassWndProc);
+            LogF("[Display] Subclassed game HWND %p for fullscreen borderless", hwnd);
         }
     }
-    if (W > xo + cw) {
-        for (int x = xo + cw; x < W; x += 160) {
-            for (int y = 0; y < H; y += 160) {
-                g_pfnDrawImage(g, img, x, y);
-            }
-        }
+
+    if (dd) {
+        void *p34 = *(void **)((char *)dd + 0x34);
+        if (p34) HookPrimarySurface(p34);
     }
-    if (yo > 0) {
-        for (int y = 0; y < yo; y += 160) {
-            for (int x = xo; x < xo + cw; x += 160) {
-                g_pfnDrawImage(g, img, x, y);
-            }
-        }
-    }
-    if (H > yo + ch) {
-        for (int y = yo + ch; y < H; y += 160) {
-            for (int x = xo; x < xo + cw; x += 160) {
-                g_pfnDrawImage(g, img, x, y);
-            }
-        }
-    }
+
+    ApplyWindowGeometry(hwnd, g_IsFullscreen);
 }
 
-static void FillBlack(unsigned char *g, int x, int y, int w, int h)
-{
-    EnsureGraphicsFns();
-    if (w <= 0 || h <= 0 || !g) return;
-    *(int *)((char *)g + 0x20) = 0;
-    *(int *)((char *)g + 0x24) = 0;
-    *(int *)((char *)g + 0x28) = 0;
-    *(int *)((char *)g + 0x2C) = 255;
-    if (g_pfnFillRect) {
-        g_pfnFillRect(g, 0, x, y, w, h);
+__declspec(dllexport) void __cdecl ZDISP_OnDrawScreen(void *app) {
+    if (!app) return;
+    int app_is_win = *(unsigned char *)((char *)app + 0x2F2);
+    int want_fs = (app_is_win == 0);
+    if (g_IsFullscreen != want_fs) {
+        g_IsFullscreen = want_fs;
+        ApplyWindowGeometry(g_hGameWnd, g_IsFullscreen);
     }
-}
-
-__declspec(dllexport) void THISCALL ZDISP_DrawHappyEnding(void *g, void *img, int x, int y)
-{
-    (void)x; (void)y;
-    if (!g || !img) return;
-
-    int W = g_W > 0 ? g_W : TARGET_W;
-    int H = g_H > 0 ? g_H : TARGET_H;
-
-    float sw = (float)W / 640.0f;
-    float sh = (float)H / 480.0f;
-    float scale = sw < sh ? sw : sh;
-    int content_w = (int)(640.0f * scale + 0.5f);
-    int content_h = (int)(480.0f * scale + 0.5f);
-    int xo = (W - content_w) / 2;
-    int yo = (H - content_h) / 2;
-
-    if (g) {
-        *(int *)((char *)g + 0x20) = 0;
-        *(int *)((char *)g + 0x24) = 0;
-        *(int *)((char *)g + 0x28) = 0;
-        *(int *)((char *)g + 0x2C) = 255;
-        FillBlack((unsigned char *)g, 0, 0, W, H);
-    }
-
-    DrawOutscreenBorders(g, W, H, xo, yo, content_w, content_h);
-
-    int img_w = *(int *)((char *)img + 4);
-    int img_h = *(int *)((char *)img + 8);
-    if (img_w <= 0 || img_h <= 0) return;
-
-    EnsureGraphicsFns();
-    if (g_pfnDrawImageStretch) {
-        int dest[4] = { xo, yo, content_w, content_h };
-        int src[4]  = { 0, 0, img_w, img_h };
-        g_pfnDrawImageStretch(g, img, dest, src);
-    } else if (g_pfnDrawImage) {
-        g_pfnDrawImage(g, img, xo, yo);
+    void *dd = *(void **)((char *)app + 0x31c);
+    if (dd) {
+        void *p34 = *(void **)((char *)dd + 0x34);
+        if (p34) HookPrimarySurface(p34);
     }
 }
 
