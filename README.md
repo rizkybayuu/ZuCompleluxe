@@ -1,6 +1,6 @@
-# ZuCompleluxe (v0.5.1.1)
+# ZuCompleluxe (v0.5.1.2)
 
-> **Version:** 0.5.1.1  
+> **Version:** 0.5.1.2  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap / Regional PE Builds)  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Developer:** [Rizky Bayuu](https://github.com/rizkybayuu)  
@@ -9,7 +9,7 @@
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), automated asset synthesis, a mandatory pre-launch integrity gatekeeper (`zumadllchecker.dll`), and 9 modular, fully optional feature sidecar DLLs (10 total sidecars).
 
-This framework represents the foundational engine layer (**v0.5.1.1**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.5.1.2**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 > [!NOTE]
 > **Repository Status:**  
@@ -31,7 +31,7 @@ Modifications are isolated cleanly from vanilla game files:
 Unlike the 6 feature sidecars, `modules\zumadllchecker.dll` is a **strictly binding dependency**:
 - **Hard Gatekeeper Enforcement in `.zldr` (`0x0058C000`)**: Before loading any optional feature modules or executing game code, `.zldr` enforces `modules\zumadllchecker.dll`. If `zumadllchecker.dll` is missing or fails to load, `Zuma.exe` displays a modal error dialog and immediately terminates via `ExitProcess(1)`.
 - **Dynamic PE Version Metadata Extraction**: Reads `ProductName`, `CompanyName`, `FileVersion`, `SpecialBuild`, and `FileName` dynamically from `Zuma.exe`'s Win32 PE Version Resource (`VS_FIXEDFILEINFO` and `\VarFileInfo\Translation`) with zero hardcoded game strings.
-- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.5.1.1`), developer link (**Rizky Bayuu** -> `https://github.com/rizkybayuu`), license (`MIT License`), and real-time presence checks for all 10 modules in `modules\`, adapting automatically to Windows Light/Dark mode (`AppsUseLightTheme` + DWM Immersive Dark Mode).
+- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.5.1.2`), developer link (**Rizky Bayuu** -> `https://github.com/rizkybayuu`), license (`MIT License`), and real-time presence checks for all 10 modules in `modules\`, adapting automatically to Windows Light/Dark mode (`AppsUseLightTheme` + DWM Immersive Dark Mode).
 
 ### 3. 100% Independent & Optional Feature Sidecars (Zero-Dependency Graceful Degradation)
 Every feature sidecar DLL in ZuCompleluxe is completely optional and independent:
@@ -61,7 +61,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization.
-  - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.5.1.1` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
+  - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.5.1.2` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
   - Verifies the status of all 10 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`) with `Run` and `Quit` controls.
 - **1-Click Direct Installation Folder Patcher (`build_full.bat` & `build_lite.bat`)**:
   - Opens a modern Windows Explorer folder selection dialog (`builder/select_folder.ps1`) featuring a custom **"Patch Folder"** button (or accepts a target directory via CLI `build_full.bat "<path>" /yes`).
@@ -128,9 +128,14 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 
 ---
 
-## Resolved Critical Bugs (from v0.2.0 to v0.5.1.1)
+## Resolved Critical Bugs (from v0.2.0 to v0.5.1.2)
 
-### 0. Hardware Cursor Hover Corruption (Resolved in v0.5.1.1)
+### 0. Cached Thumbnail Skull Holes & Curve Tangent Rotations (Resolved in v0.5.1.2)
+- **Golden Skull Hole Rendering on Cached Thumbnails (`zumareshandler.dll`)**: Fixed map preview thumbnails (`levels/cached_thumbnails/*.png`) generating without golden skulls due to Cave M in `zumaextrapath.dll` bypassing `HoleMgr::Draw`. Hooked `CreateCachedThumbnail` downscaling (`0x0040CD8E`) via `hk_cached_thumbnail_scale` to explicitly draw all active curve holes onto the staging canvas before downscaling.
+- **Accurate Curve Tangent & Fixed `skullrot` Orientations (`zumareshandler.dll`)**: Fixed skull holes rendering unrotated (strictly upright) on software `MemoryImage` canvases. Zuma's engine computes hole rotation from XML `skullrot` (degrees to radians) or falls back to the curve tangent of the entering waypoint (`curve.points[last].mTangent`). However, `HoleMgr::DrawHole` (`0x00404D50`) contained a legacy 2003 performance branch at `0x00404D9B` that bypassed `Graphics::DrawImageRotated` when `Is3DAccelerated()` returned false. Patched opcode at `0x00404D9B` (`75 37` -> `EB 37`), unlocking full software rotation via `MemoryImage::BltRotated` so skulls naturally align with curve trajectories.
+- **In-Game Text Banners Centering (`zumareshandler.dll`)**: Patched `Board::SpawnFloatingBanner` (`0x00428C60`) to center floating banners (`"%d LIVES LEFT"`, `"LAST LIFE!"`, `"GAME OVER"`) at `(TARGET_W / 2, TARGET_H / 2)` instead of hardcoded 4:3 `(320, 240)`.
+
+### 1. Hardware Cursor Hover Corruption (Resolved in v0.5.1.1)
 - **Button Hover Hardware Custom Cursor Visual Corruption (`zumadisplay.dll`)**: Fixed visual static when hovering over interactive buttons (`CURSOR_HAND`). PopCap `MemoryImage` initializes loaded GIF assets as 8-bit paletted images with `mBits` (`+0x14`) initially `NULL`. The hardware cursor generator previously mistook `mColorTable` (`+0x24`) for pixel data, reading heap garbage. Now invokes `MemoryImage::GetBits()` via virtual method `vftable[22]` (`+0x58`) to trigger PopCap's native palette unpacking into a clean 32-bit ARGB buffer, zero-initializes the monochrome mask bitmap, and applies premultiplied alpha before passing to `CreateIconIndirect`.
 
 ### 1. Resolution Engine, Multi-Path Sync, WebP & Credits (Resolved in v0.5.1)
@@ -299,7 +304,7 @@ build_lite.bat
 - **4 Excluded Sidecars Omitted**: `zumawebpbg.dll`, `zumawebpsprite.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll` are omitted from `modules\`.
 - **Custom Resolution & Fullscreen Supported**: Lite Edition fully supports arbitrary resolutions (e.g. 800x600, 1080p) via `zumareshandler.dll`, F11 borderless fullscreen, GPU hardware cursors, and scaled UI assets (`imagescustomres/`).
 - **Pure Vanilla Gameplay Fallbacks**: Zuma Deluxe operates using PopCap's authentic vanilla image decoding, 3 native curves, and 6 original ball colors with zero crashes.
-- **Enforced Neutralization in Checker**: `zumadllchecker.dll` displays `ZuCompleluxe v0.5.1.1 Lite`, labels omitted sidecars as `[OMITTED]`, and actively neutralizes them in memory so they are never executed even if manually copied into `modules\`.
+- **Enforced Neutralization in Checker**: `zumadllchecker.dll` displays `ZuCompleluxe v0.5.1.2 Lite`, labels omitted sidecars as `[OMITTED]`, and actively neutralizes them in memory so they are never executed even if manually copied into `modules\`.
 - **Dedicated Lite Repository**: A standalone repository containing exclusively the Lite Edition source and pipeline is available at [ZuCompleluxe-lite](https://github.com/rizkybayuu/ZuCompleluxe-lite).
 
 ### Activating Developer Testing Mode (`DevTester`)
