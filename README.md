@@ -256,56 +256,112 @@ ZuCompleluxe/
 ## Build & Installation Instructions
 
 ### Prerequisites
-1. **Windows OS** (Windows 7 / 8 / 10 / 11).
-2. **Zuma Deluxe Installation Folder**: A working installation of *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap retail, unpacked DRM-free, or compatible build).
-3. **Zero-Dependency Automated Toolchain**:
-   - **Zero Manual Setup Required**: The pipeline automatically provisions all necessary build tools in an isolated directory (`tools\`) without polluting system PATH.
-   - **Python 3.11+ / Embedded Fallback**: Automatically discovers host Python 3.11+ or downloads self-contained portable embedded Python 3.11.9 amd64 with SHA-256 verification and automated `pip` bootstrapping.
-   - **Pinned Build Dependencies (`builder/requirements.txt`)**: Build dependencies are strictly pinned to tested, deterministic versions (`capstone==5.0.9`, `numpy==2.4.6`, `pefile==2024.8.26`, `pillow==13.0.0`, `ziglang==0.16.0`) to avoid upstream package incompatibilities.
-   - **C Compiler / Zig Cross-Compiler Tier**: Discovers local 32-bit GCC/Clang or automatically leverages the bundled Python Zig cross-compiler (`ziglang cc -target x86-windows-gnu`).
+1. **Windows OS**: Windows 7, 8, 10, or 11 (32-bit or 64-bit).
+2. **Authentic Zuma Deluxe Game**: A working installation of *Zuma Deluxe* v1.0.0.1 (GameHouse, PopCap retail, Steam, or compatible regional build).
+3. **Zero Manual Toolchain Setup**:
+   - The patcher runs out-of-the-box with zero prior development setup.
+   - If Python or a C compiler is not installed on your system, the automated bootstrap engine (`builder/bootstrap.bat`) transparently provisions portable embedded Python 3.11.9 and a 32-bit Zig cross-compiler (`ziglang cc -target x86-windows-gnu`) with SHA-256 integrity verification inside `.build\tools\`.
 
-### 1-Click Direct Folder Patching (`build_full.bat` - Full Edition)
-Double-click `build_full.bat` or run it from the terminal:
+---
+
+### Step-by-Step Installation Guide (Quick Start)
+
+> [!IMPORTANT]
+> **Do NOT extract the patcher files directly into your Zuma Deluxe folder!**  
+> Extract the downloaded release archive (`ZuCompleluxe-v0.5.1.2-windows.zip`) into its own separate folder (e.g. `Downloads\ZuCompleluxe\` or `Desktop\ZuCompleluxe\`). The patcher will safely inject the necessary modules, assets, and code caves into your target game directory.
+
+#### Step 1: Close the Game
+Ensure *Zuma Deluxe* (`Zuma.exe`) is completely closed and not running in the background.
+
+#### Step 2: Run the Patcher
+Navigate to your extracted patcher folder and double-click:
+- **`build_full.bat`** for the **Full Edition** (with 10-curve multi-path, 11-ball colors, and WebP animated background/sprite playback).
+- **`build_lite.bat`** for the **Lite Edition** (lightweight core engine with 6-ball colors, 3 curves, custom resolutions, and F11 borderless fullscreen).
+
+*(Tip: If your Zuma Deluxe is installed under protected system paths like `C:\Program Files (x86)\...`, right-click the `.bat` file and select **"Run as administrator"**).*
+
+#### Step 3: Select Your Zuma Deluxe Folder
+1. A Windows Explorer folder selection window will appear automatically.
+2. Browse to and select your *Zuma Deluxe* installation directory (the folder containing `Zuma.exe`).
+3. Click the **"Patch Folder"** (or **"Select Folder"**) button.
+
+*(Note: If the graphical folder picker is closed or unavailable, the console will safely prompt you to paste your game path manually).*
+
+#### Step 4: Choose Display Resolution
+The console will ask you to select your preferred display resolution:
+- **Option 1 (Default):** `640x480` — Authentic vanilla 4:3 resolution.
+- **Option 2:** `800x600` — High-definition SVGA 4:3 with automatically synthesized high-res UI textures (`imagescustomres/`).
+- **Option 3:** `Custom Resolution` — Enter any custom width and height $\ge 480 \times 320$ (e.g., `1280x720`, `1920x1080` FHD, `2560x1440` QHD, `3840x2160` 4K, or 21:9 Ultrawide).
+
+#### Step 5: Automated Build & PE Injection
+The builder pipeline automatically handles the entire installation process:
+1. **Safety Backup**: Creates an untouched, byte-exact backup of your original executable at `<ZumaDir>\modules\bak\Zuma.exe` and archives vanilla manifests (`resources.xml`, `levels.xml`, `baDotz.gif`).
+2. **Decompression**: Transparently decompresses UPX-packed executables to a clean baseline PE.
+3. **Module Compilation**: Compiles all sidecar DLLs into `<ZumaDir>\modules\`.
+4. **PE Injection**: Injects native code cave sections (`.zdata`, `.zldr`, `.zcol`, `.anim`, `.zep`, `.zep2`, `.zcm`, `.zcc`, `.ztk`, `.zres`) directly into `Zuma.exe`.
+5. **Asset Synthesis**: Generates all required extra color textures, locked button sprites, Secret Temple 5 media, DevTester HelpScreen assets, and high-res UI elements.
+6. **Integrity Audit**: Runs `verify_pe.py` to ensure 100% clean PE header compliance and export validity.
+
+#### Step 6: Launch & Play!
+1. Open your *Zuma Deluxe* game folder.
+2. Launch **`Zuma.exe`**.
+3. The **ZuCompleluxe Pre-Launch Gatekeeper** (`zumadllchecker.dll`) dialog will appear:
+   - It displays detected game metadata, patch version (`ZuCompleluxe v0.5.1.2`), and the real-time presence of all modules in `modules\`.
+   - Click **Run** to start the game!
+
+---
+
+### Restoring Vanilla Game (Unpatching)
+
+ZuCompleluxe uses a strictly non-destructive **Single-Backup Architecture**. If you ever wish to revert your game to 100% vanilla:
+1. Navigate to your Zuma Deluxe folder: `<ZumaDir>\modules\bak\`.
+2. Copy `Zuma.exe` from `modules\bak\` back into your root Zuma Deluxe folder, replacing the patched `Zuma.exe`.
+3. *(Optional)* Delete the `modules\` and `imagescustomres\` folders.
+4. Your game is now restored to its authentic vanilla state.
+
+---
+
+### Command-Line & Automation Interface (CLI)
+
+For headless deployments, batch modding, or automated testing, you can pass parameters directly to bypass all interactive prompts:
 
 ```cmd
-build_full.bat
+:: Patch Full Edition with 1080p resolution in non-interactive mode
+build_full.bat -d "C:\Games\Zuma Deluxe" -w 1920 -h 1080 /yes
+
+:: Patch Full Edition at 800x600 SVGA
+build_full.bat -d "C:\Games\Zuma Deluxe" --res 800x600 -y
+
+:: Patch Lite Edition in non-interactive mode
+build_lite.bat -d "C:\Games\Zuma Deluxe" -w 1280 -h 720 /yes
 ```
-*(Or pass your Zuma Deluxe installation directory directly in non-interactive mode: `build_full.bat "D:\Games\Zuma Deluxe" /yes`)*.
 
-The builder pipeline will automatically:
-1. Open the modern File Explorer folder selector (click **"Patch Folder"** on your Zuma Deluxe directory).
-2. Back up your original vanilla `Zuma.exe`, `resources.xml`, `levels.xml`, and `baDotz.gif` into `<ZumaDir>\modules\bak\`.
-3. Detect your 32-bit C compiler and Python runtime adaptively.
-4. Compile all 10 sidecar DLLs into `<ZumaDir>\modules\`:
-   - `modules\zumadllchecker.dll` *(Mandatory Gatekeeper)*
-   - `modules\zumawebpbg.dll` *(Optional — Animated Background Canvas)*
-   - `modules\zumawebpsprite.dll` *(Optional — Multi-Layer Animated Sprites)*
-   - `modules\zumaextrapath.dll` *(Optional — Multi-Path Engine 4..10)*
-   - `modules\zumaextracolor.dll` *(Optional — 11-Ball Color Pipeline)*
-   - `modules\zumacustommap.dll` *(Optional — Gauntlet Custom Maps)*
-   - `modules\zumacplxcredit.dll` *(Optional — Developer Credits)*
-   - `modules\zumatestingkit.dll` *(Optional — Developer Testing Kit & Temple 5)*
-   - `modules\zumadisplay.dll` *(Optional — Display & Window Driver, F11 Fullscreen, Hardware Cursors)*
-   - `modules\zumareshandler.dll` *(Optional — Resolution Engine & Asset Router)*
-5. Synthesize and patch `<ZumaDir>\Zuma.exe` with sections `.zdata`, `.zldr`, `.zcol`, `.anim`, `.zep`, `.zep2`, `.zcm`, `.zcc`, `.ztk`, and `.zres`.
-6. Generate all 30 extra ball/powerup GIF assets, 11-dot `baDotz.gif`, locked button textures, Secret Temple 5 media, DevTester HelpScreen assets, and updated XML definitions via `builder/patch_assets.py`.
-7. Execute `verify_pe.py` to confirm PE section permissions, entry point integrity, and export tables.
+#### Supported CLI Options:
 
-### 1-Click Lite Edition Patching (`build_lite.bat` - Lite Edition)
-For users desiring a lightweight installation focusing strictly on core additions without WebP, multi-path, or 11-ball colors:
+| Option | Shorthand | Description | Default |
+| :--- | :--- | :--- | :--- |
+| `--dir <path>` | `-d <path>` | Path to the target Zuma Deluxe installation folder | Interactive Picker |
+| `--width <w>` | `-w <w>` | Target game width in pixels (minimum: `480`) | `640` |
+| `--height <h>`| `-h <h>` | Target game height in pixels (minimum: `320`) | `480` |
+| `--res <WxH>`  | | Combined resolution shortcut (e.g. `--res 1920x1080`) | `640x480` |
+| `--non-interactive` | `/yes`, `-y` | Run silently without any interactive prompts | Disabled |
 
-```cmd
-build_lite.bat
-```
-*(Or pass your directory directly: `build_lite.bat "D:\Games\Zuma Deluxe" /yes`)*.
+---
 
-**Key differences in Lite Edition**:
-- **6 Core Modules Deployed**: Compiles `zumadllchecker.dll` (Lite Edition), `zumacustommap.dll`, `zumacplxcredit.dll`, `zumatestingkit.dll`, `zumadisplay.dll`, and `zumareshandler.dll`.
-- **4 Excluded Sidecars Omitted**: `zumawebpbg.dll`, `zumawebpsprite.dll`, `zumaextrapath.dll`, and `zumaextracolor.dll` are omitted from `modules\`.
-- **Custom Resolution & Fullscreen Supported**: Lite Edition fully supports arbitrary resolutions (e.g. 800x600, 1080p) via `zumareshandler.dll`, F11 borderless fullscreen, GPU hardware cursors, and scaled UI assets (`imagescustomres/`).
-- **Pure Vanilla Gameplay Fallbacks**: Zuma Deluxe operates using PopCap's authentic vanilla image decoding, 3 native curves, and 6 original ball colors with zero crashes.
-- **Enforced Neutralization in Checker**: `zumadllchecker.dll` displays `ZuCompleluxe v0.5.1.2 Lite`, labels omitted sidecars as `[OMITTED]`, and actively neutralizes them in memory so they are never executed even if manually copied into `modules\`.
-- **Dedicated Lite Repository**: A standalone repository containing exclusively the Lite Edition source and pipeline is available at [ZuCompleluxe-lite](https://github.com/rizkybayuu/ZuCompleluxe-lite).
+### Troubleshooting & FAQ
+
+- **Error: "Target executable is already patched with ZuCompleluxe sections"**:
+  - The patcher prevents double-patching an already-modified executable to protect binary integrity.
+  - *Solution:* If you want to change resolutions or re-patch, copy the clean backup from `modules\bak\Zuma.exe` back to the root folder first, or delete the patched `Zuma.exe` and restore it from `modules\bak\`.
+- **Antivirus warning on `upx.exe`**:
+  - `builder/.tools/upx.exe` is fetched directly from the official UPX GitHub repository with SHA-256 verification solely to decompress retail Zuma executables. Some antivirus software flags UPX with heuristic false positives. It is completely safe.
+- **Permission Denied / Access Denied when patching**:
+  - If your game is in `C:\Program Files (x86)\...`, Windows restricts write access to regular user accounts.
+  - *Solution:* Right-click `build_full.bat` or `build_lite.bat` and choose **"Run as administrator"**.
+- **Can I run `build_full.bat` multiple times?**
+  - Yes! Because the original vanilla executable is safely archived in `modules\bak\Zuma.exe`, the patcher always uses the clean backup as its source baseline whenever re-patching.
+
+---
 
 ### Activating Developer Testing Mode (`DevTester`)
 To enable the built-in **`DevTester`** profile (unlocking all 12 Adventure stages, Secret Stage 13 / Temple 5, all Gauntlet maps at Sun God rank, Middle Mouse Button instant win, and the custom DevTester Guide without modifying your save files):
