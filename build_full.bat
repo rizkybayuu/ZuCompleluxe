@@ -424,13 +424,13 @@ echo.
 echo -------------------------------------------------------
 echo  [FILE 2/10] Building zumawebpbg.dll - animated WebP background canvas ...
 echo -------------------------------------------------------
+call builder\bootstrap.bat probe_webp
+
 set "OUT=zumawebpbg.dll"
 set "SRC=src\zumawebpbg.dll.c src\zumawebp_player.c"
 set "EXPORT=Anim_LoadImage"
-set "XFLAGS="
-set "LIBS=-lwebpdemux -lwebp -lsharpyuv -lm"
-
-call builder\bootstrap.bat probe_webp
+set "XFLAGS=!WEBP_CFLAGS!"
+set "LIBS=!WEBP_LIBS!"
 if "!WEBP_OK!"=="1" (
     call builder\bootstrap.bat compile_dll
     if errorlevel 1 (
@@ -449,8 +449,8 @@ echo -------------------------------------------------------
 set "OUT=zumawebpsprite.dll"
 set "SRC=src\zumawebpsprite.dll.c src\zumawebp_player.c"
 set "EXPORT=ZSP_AnimateSprites"
-set "XFLAGS="
-set "LIBS=-lwebpdemux -lwebp -lsharpyuv -lm"
+set "XFLAGS=!WEBP_CFLAGS!"
+set "LIBS=!WEBP_LIBS!"
 
 if "!WEBP_OK!"=="1" (
     call builder\bootstrap.bat compile_dll
