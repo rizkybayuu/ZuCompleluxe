@@ -40,6 +40,7 @@ IMG_SITES = [
     (0x004012C9, 9,  b'\x50',     'ball'),
     (0x004035DB, 10, b'\x57\x50', 'ball'),
     (0x00403E43, 10, b'\x57\x51', 'ball'),
+    (0x004037B6, 10, b'\x56\x57', 'light'),
     (0x0040386E, 9,  b'\x50',     'bomb'),
     (0x00403990, 9,  b'\x52',     'light'),
     (0x00403A20, 9,  b'\x57\x50', 'powerup'),
@@ -333,7 +334,7 @@ def patch_extracolor(src, dst):
 
     cave_va = pe.image_base + zdata.virtual_address + ZDATA_CAVE_OFF
     cave_off = pe.va_to_offset(cave_va)
-    cave_len = BLOCK_DWORDS * 4 + 4 * NSLOTS_BYTES + 6 * NSLOTS_BYTES + 4 + NSLOTS_BYTES
+    cave_len = BLOCK_DWORDS * 4 + 4 * NSLOTS_BYTES + 6 * NSLOTS_BYTES + 4 + NSLOTS_BYTES + 4 * NSLOTS_BYTES + NSLOTS_BYTES
     if any(d[cave_off:cave_off + cave_len]):
         bad.append(f".zdata cave @0x{cave_va:08X} (+0x{cave_len:X}) is not empty - overlaps patch_imports data?")
 
@@ -352,6 +353,8 @@ def patch_extracolor(src, dst):
         va_arr.append(cur); cur += NSLOTS_BYTES
     va_flag = cur; cur += 4
     va_particle_balls = cur; cur += NSLOTS_BYTES
+    va_powerup_rot = cur; cur += 4 * NSLOTS_BYTES
+    va_bomblight_rot = cur; cur += NSLOTS_BYTES
     assert cur - cave_va == cave_len
 
     block = struct.pack('<II', ZEC_MAGIC, ZEC_VERSION)
@@ -365,7 +368,7 @@ def patch_extracolor(src, dst):
         o = pe.va_to_offset(va_pal[name])
         pe.data[o:o + NSLOTS_BYTES] = struct.pack('<11I', *PAL[name])
     o_part = pe.va_to_offset(va_particle_balls)
-    pe.data[o_part:o_part + NSLOTS_BYTES] = b'\x00' * NSLOTS_BYTES
+    pe.data[o_part:o_part + NSLOTS_BYTES + 4 * NSLOTS_BYTES + NSLOTS_BYTES] = b'\x00' * (NSLOTS_BYTES + 4 * NSLOTS_BYTES + NSLOTS_BYTES)
     print(f"[OK] .zdata cave: {cave_len} bytes @0x{cave_va:08X} (ZecBlock @0x{va_block:08X})")
 
     # ---- .zcol section -----------------------------------------------------------------
@@ -424,6 +427,40 @@ def patch_extracolor(src, dst):
         po = pe.va_to_offset(p_va)
         D[po:po + 4] = struct.pack('<I', va_particle_balls)
     print(f"[OK] Particle template cache repointed to 11-slot array @0x{va_particle_balls:08X}")
+
+    # 7b. repoint powerup base rotation cache (0x00533D08 -> va_powerup_rot) and update stride to 11 in FUN_00403670
+    # Change 'lea eax, [eax+eax*2]; push edi; lea edi, [ecx+eax*2]' (7B) -> 'imul eax, eax, 11; push edi; lea edi, [ecx+eax]'
+    o_stride = pe.va_to_offset(0x0040368E)
+    D[o_stride:o_stride + 7] = bytes.fromhex("6bc00b578d3c01")
+    for pu_va in (0x00403698, 0x004036E5, 0x004036EF):
+        po = pe.va_to_offset(pu_va)
+        D[po:po + 4] = struct.pack('<I', va_powerup_rot)
+    print(f"[OK] Powerup rotation cache repointed to 44-slot array @0x{va_powerup_rot:08X} with stride=11")
+
+    # 7c. repoint bomb light rotation cache (0x00533D78 -> va_bomblight_rot) in FUN_00403790
+    for bl_va in (0x004037AE, 0x00403807, 0x00403812):
+        po = pe.va_to_offset(bl_va)
+        D[po:po + 4] = struct.pack('<I', va_bomblight_rot)
+    print(f"[OK] Bomb light rotation cache repointed to 11-slot array @0x{va_bomblight_rot:08X}")
+
+    # 7d. repoint & adjust cleanup loops in FUN_00401090 (destruction of 2D rotation caches)
+    # Repoint 0x00533CF0 references to va_particle_balls
+    for cl_va in (0x004010A2, 0x004010BA):
+        po = pe.va_to_offset(cl_va)
+        D[po:po + 4] = struct.pack('<I', va_particle_balls)
+    # Repoint 0x00533D78 references to va_bomblight_rot
+    for cl_va in (0x004010B2, 0x004010C8):
+        po = pe.va_to_offset(cl_va)
+        D[po:po + 4] = struct.pack('<I', va_bomblight_rot)
+    # Repoint 0x00533D08 reference to va_powerup_rot
+    po = pe.va_to_offset(0x004010CE)
+    D[po:po + 4] = struct.pack('<I', va_powerup_rot)
+    # Adjust strides in cleanup loops from 0x18 (6*4) to 0x2C (11*4)
+    o_stride_clean = pe.va_to_offset(0x004010E9 + 2)
+    D[o_stride_clean] = 0x2C
+    o_cmp_clean = pe.va_to_offset(0x004010F2 + 2)
+    D[o_cmp_clean] = 0x2C
+    print(f"[OK] 2D rotation cache cleanup loops adjusted to 11 slots (stride=0x2C)")
 
     # 8. keep .rdata read-only
     rd = pe.find_section_by_name('.rdata')
