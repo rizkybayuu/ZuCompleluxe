@@ -1,6 +1,6 @@
-# ZuCompleluxe (v0.5.1.2)
+# ZuCompleluxe (v0.5.1.3)
 
-> **Version:** 0.5.1.2  
+> **Version:** 0.5.1.3  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap / Regional PE Builds)  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Developer:** [Rizky Bayuu](https://github.com/rizkybayuu)  
@@ -9,7 +9,7 @@
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + Capstone), automated asset synthesis, a mandatory pre-launch integrity gatekeeper (`zumadllchecker.dll`), and 9 modular, fully optional feature sidecar DLLs (10 total sidecars).
 
-This framework represents the foundational engine layer (**v0.5.1.2**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.5.1.3**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 > [!NOTE]
 > **Repository Status:**  
@@ -31,7 +31,7 @@ Modifications are isolated cleanly from vanilla game files:
 Unlike the 6 feature sidecars, `modules\zumadllchecker.dll` is a **strictly binding dependency**:
 - **Hard Gatekeeper Enforcement in `.zldr` (`0x0058C000`)**: Before loading any optional feature modules or executing game code, `.zldr` enforces `modules\zumadllchecker.dll`. If `zumadllchecker.dll` is missing or fails to load, `Zuma.exe` displays a modal error dialog and immediately terminates via `ExitProcess(1)`.
 - **Dynamic PE Version Metadata Extraction**: Reads `ProductName`, `CompanyName`, `FileVersion`, `SpecialBuild`, and `FileName` dynamically from `Zuma.exe`'s Win32 PE Version Resource (`VS_FIXEDFILEINFO` and `\VarFileInfo\Translation`) with zero hardcoded game strings.
-- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.5.1.2`), developer link (**Rizky Bayuu** -> `https://github.com/rizkybayuu`), license (`MIT License`), and real-time presence checks for all 10 modules in `modules\`, adapting automatically to Windows Light/Dark mode (`AppsUseLightTheme` + DWM Immersive Dark Mode).
+- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.5.1.3`), developer link (**Rizky Bayuu** -> `https://github.com/rizkybayuu`), license (`MIT License`), and real-time presence checks for all 10 modules in `modules\`, adapting automatically to Windows Light/Dark mode (`AppsUseLightTheme` + DWM Immersive Dark Mode).
 
 ### 3. 100% Independent & Optional Feature Sidecars (Zero-Dependency Graceful Degradation)
 Every feature sidecar DLL in ZuCompleluxe is completely optional and independent:
@@ -61,7 +61,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization.
-  - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.5.1.2` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
+  - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.5.1.3` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
   - Verifies the status of all 10 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`) with `Run` and `Quit` controls.
 - **1-Click Direct Installation Folder Patcher (`build_full.bat` & `build_lite.bat`)**:
   - Opens a modern Windows Explorer folder selection dialog (`builder/select_folder.ps1`) featuring a custom **"Patch Folder"** button (or accepts a target directory via CLI `build_full.bat "<path>" /yes`).
@@ -128,9 +128,14 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 
 ---
 
-## Resolved Critical Bugs (from v0.2.0 to v0.5.1.2)
+## Resolved Critical Bugs (from v0.2.0 to v0.5.1.3)
 
-### 0. Cached Thumbnail Skull Holes & Curve Tangent Rotations (Resolved in v0.5.1.2)
+### 0. Bundled 32-Bit `libwebp` SDK & Pure `[RX]` `.zres` Section Enforcement (Resolved in v0.5.1.3)
+- **Bundled 32-Bit `libwebp` Development SDK (`builder/libwebp/` & `builder/bootstrap.bat`)**: Vendored standalone 32-bit `libwebp` headers (`decode.h`, `demux.h`, `mux_types.h`, `types.h`) and static archives (`libwebpdemux.a`, `libwebpdecoder.a`) directly into `builder/libwebp/`, and removed a premature `if "!GCC32!"=="" exit /b 0` guard in `:ProbeWebp`. `zumawebpbg.dll` and `zumawebpsprite.dll` now compile 100% out-of-the-box via Zig CC (`ziglang cc -target x86-windows-gnu`) on any clean Windows system without requiring external MSYS2/MinGW32 packages.
+- **Pure `[RX]` (`0x60000020`) Enforcement on `.zres` (`builder/patch_customres.py`, `src/zumareshandler.dll.c`, `builder/verify_pe.py`)**: Relocated the 72-byte mutable `ZTable` block (`SLOT`, `TRIED`, and dynamic boundary floats/ints) from `.zres` to `.zdata + 0x1800` (`[RW]`), keeping only read-only metadata (`0x53455A52`, `ztable_va` at `+0x04`, `w, h` at `+0x48`) in `.zres`. Changed `.zres` characteristics from `0xE0000060` (`[RWX]`) to `0x60000020` (`[RX]`) and removed `.zres` from the W+X whitelist in `verify_pe.py`.
+- **Adaptive Python Shim & Zig Cache Hardening (`builder/bootstrap.bat`)**: Resolved Windows `.exe.__target__` Python shims to their real underlying binaries and configured `ZIG_LOCAL_CACHE_DIR` alongside `ZIG_GLOBAL_CACHE_DIR` to eliminate `CacheCheckFailed` errors.
+
+### 1. Cached Thumbnail Skull Holes & Curve Tangent Rotations (Resolved in v0.5.1.2)
 - **Golden Skull Hole Rendering on Cached Thumbnails (`zumareshandler.dll`)**: Fixed map preview thumbnails (`levels/cached_thumbnails/*.png`) generating without golden skulls due to Cave M in `zumaextrapath.dll` bypassing `HoleMgr::Draw`. Hooked `CreateCachedThumbnail` downscaling (`0x0040CD8E`) via `hk_cached_thumbnail_scale` to explicitly draw all active curve holes onto the staging canvas before downscaling.
 - **Accurate Curve Tangent & Fixed `skullrot` Orientations (`zumareshandler.dll`)**: Fixed skull holes rendering unrotated (strictly upright) on software `MemoryImage` canvases. Zuma's engine computes hole rotation from XML `skullrot` (degrees to radians) or falls back to the curve tangent of the entering waypoint (`curve.points[last].mTangent`). However, `HoleMgr::DrawHole` (`0x00404D50`) contained a legacy 2003 performance branch at `0x00404D9B` that bypassed `Graphics::DrawImageRotated` when `Is3DAccelerated()` returned false. Patched opcode at `0x00404D9B` (`75 37` -> `EB 37`), unlocking full software rotation via `MemoryImage::BltRotated` so skulls naturally align with curve trajectories.
 - **In-Game Text Banners Centering (`zumareshandler.dll`)**: Patched `Board::SpawnFloatingBanner` (`0x00428C60`) to center floating banners (`"%d LIVES LEFT"`, `"LAST LIFE!"`, `"GAME OVER"`) at `(TARGET_W / 2, TARGET_H / 2)` instead of hardcoded 4:3 `(320, 240)`.
@@ -191,6 +196,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 ```text
 ZuCompleluxe/
 ├── builder/                     # Byte-level PE patchers, code cave generators, and asset tools
+│   ├── libwebp/                 # Bundled 32-bit libwebp headers and static archives (libwebpdemux.a, libwebpdecoder.a)
 │   ├── bootstrap.bat            # Multi-tier zero-dependency toolchain bootstrap engine
 │   ├── requirements.txt         # Pinned Python package dependencies for automated bootstrap
 │   ├── probe_compiler.py        # 32-bit compiler detector and runtime GUI dialog suppressor
@@ -205,7 +211,7 @@ ZuCompleluxe/
 │   ├── patch_imports.py          # Mandatory gatekeeper + dynamic loader (.zldr) & ZEP_EngineConfig v3 (.zdata)
 │   ├── patch_testingkit.py       # Developer Testing Kit hooks (.ztk RX section, Sites A2..R)
 │   ├── patch_zccredit.py         # Developer Credits & GitHub button hooks (.zcc RX section)
-│   ├── patch_customres.py        # .zres section injection & resolution AOB patching
+│   ├── patch_customres.py        # .zres RX section injection, .zdata ZTable setup & resolution AOB patching
 │   ├── patch_customres_assets.py # Bicubic-scaled high-res UI asset generator (imagescustomres/)
 │   ├── patch_menubar.py          # Smart menubar synthesizer for arbitrary target widths
 │   ├── pe_util.py                # Pure-Python PE parser and section manipulator
@@ -216,6 +222,7 @@ ZuCompleluxe/
 ├── assets/
 │   └── media/                    # Menubar tile assets, outscreen.jpg, and Secret Temple 5 / DevTester media
 ├── docs/                         # Reverse engineering audits, memory maps, and struct notes
+│   ├── cached_thumbnail_and_skull_rotation.md
 │   ├── map_audit.md
 │   ├── map_curve.md
 │   ├── map_curvecreate.md
@@ -268,7 +275,7 @@ ZuCompleluxe/
 
 > [!IMPORTANT]
 > **Do NOT extract the patcher files directly into your Zuma Deluxe folder!**  
-> Extract the downloaded release archive (`ZuCompleluxe-v0.5.1.2-windows.zip`) into its own separate folder (e.g. `Downloads\ZuCompleluxe\` or `Desktop\ZuCompleluxe\`). The patcher will safely inject the necessary modules, assets, and code caves into your target game directory.
+> Extract the downloaded release archive (`ZuCompleluxe-v0.5.1.3-windows.zip`) into its own separate folder (e.g. `Downloads\ZuCompleluxe\` or `Desktop\ZuCompleluxe\`). The patcher will safely inject the necessary modules, assets, and code caves into your target game directory.
 
 #### Step 1: Close the Game
 Ensure *Zuma Deluxe* (`Zuma.exe`) is completely closed and not running in the background.
@@ -306,7 +313,7 @@ The builder pipeline automatically handles the entire installation process:
 1. Open your *Zuma Deluxe* game folder.
 2. Launch **`Zuma.exe`**.
 3. The **ZuCompleluxe Pre-Launch Gatekeeper** (`zumadllchecker.dll`) dialog will appear:
-   - It displays detected game metadata, patch version (`ZuCompleluxe v0.5.1.2`), and the real-time presence of all modules in `modules\`.
+   - It displays detected game metadata, patch version (`ZuCompleluxe v0.5.1.3`), and the real-time presence of all modules in `modules\`.
    - Click **Run** to start the game!
 
 ---
@@ -410,7 +417,7 @@ Section    VA           VirtualSize    RawSize    Chars        Access   Purpose
 .data      0x0052E000   0x00053E38     0x006000   0xC0000040   [RW]     Game globals
 .rsrc      0x00582000   0x00006818     0x007000   0x40000040   [R]      Win32 resources
 GARR       0x00589000   0x00001000     0x000719   0xE0000060   [RWX]    PopCap startup entry point (0x00589000)
-.zdata     0x0058A000   0x00002000     0x002000   0xC0000040   [RW]     Zero-init sidecar IAT, ZEP_EngineConfig v3, color arrays
+.zdata     0x0058A000   0x00002000     0x002000   0xC0000040   [RW]     Zero-init sidecar IAT, ZEP_EngineConfig v3, color arrays, ZTable (+0x1800)
 .zldr      0x0058C000   0x00001000     0x001000   0x60000020   [RX]     Mandatory gatekeeper check & dynamic sidecar loader
 .zcol      0x0058D000   0x00001000     0x001000   0x60000020   [RX]     11-color thunks, vanilla image copy & color clamps
 .anim      0x0058E000   0x00001000     0x001000   0x60000020   [RX]     WebP PreDraw and LoadImage trampolines
