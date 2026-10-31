@@ -76,3 +76,4 @@ src/*.obj
 src/*.lib
 src/*.exp
 src/*.pdb
+build/

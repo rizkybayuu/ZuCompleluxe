@@ -103,7 +103,7 @@ REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.5.1.4 - 1-Click Game Patcher ^& Builder
+echo    ZuCompleluxe v0.6 - 1-Click Game Patcher ^& Builder
 echo    Direct Installation Folder Patcher - Full Edition
 echo =======================================================
 echo.
@@ -399,14 +399,14 @@ if not exist "!TARGET_ZUMA_DIR!\modules" (
 )
 
 REM =======================================================================
-REM [PRIORITY 4] Building Sidecar DLLs (Full: 10 Sidecars)
+REM [PRIORITY 4] Building Sidecar DLLs (Full: 11 Sidecars)
 REM =======================================================================
-for %%D in (zumadllchecker.dll zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll) do (
+for %%D in (zumadllchecker.dll zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriolayer.dll) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
 echo -------------------------------------------------------
-echo  [FILE 1/10] Building zumadllchecker.dll - Module and Dependency Checker ...
+echo  [FILE 1/11] Building zumadllchecker.dll - Module and Dependency Checker ...
 echo -------------------------------------------------------
 set "OUT=zumadllchecker.dll"
 set "SRC=src\zumadllchecker.dll.c"
@@ -422,7 +422,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/10] Building zumawebpbg.dll - animated WebP background canvas ...
+echo  [FILE 2/11] Building zumawebpbg.dll - animated WebP background canvas ...
 echo -------------------------------------------------------
 call builder\bootstrap.bat probe_webp
 
@@ -444,7 +444,7 @@ if "!WEBP_OK!"=="1" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/10] Building zumawebpsprite.dll - multi-layer animated sprite engine ...
+echo  [FILE 3/11] Building zumawebpsprite.dll - multi-layer animated sprite engine ...
 echo -------------------------------------------------------
 set "OUT=zumawebpsprite.dll"
 set "SRC=src\zumawebpsprite.dll.c src\zumawebp_player.c"
@@ -465,7 +465,7 @@ if "!WEBP_OK!"=="1" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/10] Building zumaextrapath.dll - extra path sidecar ...
+echo  [FILE 4/11] Building zumaextrapath.dll - extra path sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextrapath.dll"
 set "SRC=src\zumaextrapath.dll.c"
@@ -481,7 +481,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/10] Building zumaextracolor.dll - 11-color sidecar ...
+echo  [FILE 5/11] Building zumaextracolor.dll - 11-color sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextracolor.dll"
 set "SRC=src\zumaextracolor.dll.c"
@@ -497,7 +497,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 6/10] Building zumacustommap.dll - Gauntlet custom map sidecar ...
+echo  [FILE 6/11] Building zumacustommap.dll - Gauntlet custom map sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacustommap.dll"
 set "SRC=src\zumacustommap.dll.c"
@@ -513,7 +513,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 7/10] Building zumacplxcredit.dll - Developer Credits sidecar ...
+echo  [FILE 7/11] Building zumacplxcredit.dll - Developer Credits sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacplxcredit.dll"
 set "SRC=src\zumacplxcredit.dll.c"
@@ -529,7 +529,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 8/10] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
+echo  [FILE 8/11] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumatestingkit.dll"
 set "SRC=src\zumatestingkit.dll.c"
@@ -545,7 +545,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 9/10] Building zumadisplay.dll - Display ^& Window Driver ...
+echo  [FILE 9/11] Building zumadisplay.dll - Display ^& Window Driver ...
 echo -------------------------------------------------------
 set "OUT=zumadisplay.dll"
 set "SRC=src\zumadisplay.dll.c"
@@ -561,7 +561,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 10/10] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
+echo  [FILE 10/11] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
 echo -------------------------------------------------------
 set "OUT=zumareshandler.dll"
 set "SRC=src\zumareshandler.dll.c"
@@ -571,6 +571,22 @@ set "LIBS=-luser32 -lgdi32"
 call builder\bootstrap.bat compile_dll
 if errorlevel 1 (
     echo [ERROR] zumareshandler.dll build failed.
+    if "!NON_INTERACTIVE!"=="0" pause
+    exit /b 1
+)
+echo.
+
+echo -------------------------------------------------------
+echo  [FILE 11/11] Building zumapriolayer.dll - High-Priority Layer ^& Earthquake Engine ...
+echo -------------------------------------------------------
+set "OUT=zumapriolayer.dll"
+set "SRC=src\zumapriolayer.c src\zumapriolayer.def"
+set "EXPORT=ZPL_Init"
+set "XFLAGS="
+set "LIBS=-lm"
+call builder\bootstrap.bat compile_dll
+if errorlevel 1 (
+    echo [ERROR] zumapriolayer.dll build failed.
     if "!NON_INTERACTIVE!"=="0" pause
     exit /b 1
 )
@@ -587,7 +603,7 @@ del /f /q "!PATCH_LOG!" >nul 2>&1
 set "ALL_OK=1"
 
 REM 1. Inject static sidecar imports into .zdata
-echo [PATCH 1/9] Injecting static sidecar imports into .zdata ...
+echo [PATCH 1/10] Injecting static sidecar imports into .zdata ...
 "!PYTHON_BIN!" "builder\patch_imports.py" "!SRC_VANILLA!" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_imports.py"
@@ -596,7 +612,7 @@ if errorlevel 1 (
 echo [OK] Static sidecar imports injected successfully.
 
 REM 2. Apply 11-ball colors mod via .zcol and zumaextracolor.dll
-echo [PATCH 2/9] Applying 11-ball colors mod via .zcol and zumaextracolor.dll ...
+echo [PATCH 2/10] Applying 11-ball colors mod via .zcol and zumaextracolor.dll ...
 "!PYTHON_BIN!" "builder\patch_extracolor.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_extracolor.py"
@@ -605,7 +621,7 @@ if errorlevel 1 (
 echo [OK] Extra colors mod applied successfully.
 
 REM 3. Install animated WebP hooks into Zuma.exe
-echo [PATCH 3/9] Applying animated WebP hook ...
+echo [PATCH 3/10] Applying animated WebP hook ...
 "!PYTHON_BIN!" "builder\patch_anim_hook.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_anim_hook.py"
@@ -614,7 +630,7 @@ if errorlevel 1 (
 echo [OK] Animated WebP hook applied successfully.
 
 REM 4. Extra paths STAGE 1: Board curve heap array expansion
-echo [PATCH 4/9] Applying extra-path stage 1 - Board curve arrays ...
+echo [PATCH 4/10] Applying extra-path stage 1 - Board curve arrays ...
 "!PYTHON_BIN!" "builder\patch_extrapath.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" "!SRC_VANILLA!" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_extrapath.py"
@@ -623,7 +639,7 @@ if errorlevel 1 (
 echo [OK] Extra-path stage 1 applied successfully.
 
 REM 5. Extra paths STAGE 2: Curve4..10 runtime activation
-echo [PATCH 5/9] Applying extra-path stage 2 - Curve4..10 runtime activation ...
+echo [PATCH 5/10] Applying extra-path stage 2 - Curve4..10 runtime activation ...
 "!PYTHON_BIN!" "builder\patch_extrapath_stage2.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" "!SRC_VANILLA!" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_extrapath_stage2.py"
@@ -632,7 +648,7 @@ if errorlevel 1 (
 echo [OK] Extra-path stage 2 applied successfully.
 
 REM 6. Custom Map Gauntlet support via .zcm and zumacustommap.dll
-echo [PATCH 6/9] Applying Custom Map Gauntlet support via .zcm and zumacustommap.dll ...
+echo [PATCH 6/10] Applying Custom Map Gauntlet support via .zcm and zumacustommap.dll ...
 "!PYTHON_BIN!" "builder\patch_custommap.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_custommap.py"
@@ -641,7 +657,7 @@ if errorlevel 1 (
 echo [OK] Custom Map Gauntlet support applied successfully.
 
 REM 7. Developer Credits via .zcc and zumacplxcredit.dll
-echo [PATCH 7/9] Applying Developer Credits support via .zcc and zumacplxcredit.dll ...
+echo [PATCH 7/10] Applying Developer Credits support via .zcc and zumacplxcredit.dll ...
 "!PYTHON_BIN!" "builder\patch_zccredit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_zccredit.py"
@@ -650,7 +666,7 @@ if errorlevel 1 (
 echo [OK] Developer Credits support applied successfully.
 
 REM 8. Developer Testing Kit via .ztk and zumatestingkit.dll
-echo [PATCH 8/9] Applying Developer Testing Kit support via .ztk and zumatestingkit.dll ...
+echo [PATCH 8/10] Applying Developer Testing Kit support via .ztk and zumatestingkit.dll ...
 "!PYTHON_BIN!" "builder\patch_testingkit.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_testingkit.py"
@@ -658,8 +674,17 @@ if errorlevel 1 (
 )
 echo [OK] Developer Testing Kit support applied successfully.
 
-REM 9. Resolution ^& Viewport Config via .zres and zumareshandler.dll
-echo [PATCH 9/9] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumareshandler.dll ...
+REM 9. High-Priority Sprite & Cutout Layer + Earthquake Bake Caves via .zprio and zumapriolayer.dll
+echo [PATCH 9/10] Applying High-Priority Layer ^& Earthquake Bake via .zprio and zumapriolayer.dll ...
+"!PYTHON_BIN!" "builder\patch_priolayer.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
+if errorlevel 1 (
+    set "FAILED_PATCH_STEP=builder\patch_priolayer.py"
+    goto PatchFailed
+)
+echo [OK] High-Priority Layer ^& Earthquake Bake applied successfully.
+
+REM 10. Resolution ^& Viewport Config via .zres and zumareshandler.dll
+echo [PATCH 10/10] Applying Resolution ^& Viewport Config ^(!CUSTOM_W!x!CUSTOM_H!^) via .zres and zumareshandler.dll ...
 "!PYTHON_BIN!" "builder\patch_customres.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" -W !CUSTOM_W! -H !CUSTOM_H! >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_customres.py"

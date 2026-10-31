@@ -272,7 +272,9 @@ static int find_sprite_webp_in_leveldesc(const uint8_t *level_desc, int pri, int
         int spri = *(const int *)(node + 0x24);
         int sx   = *(const int *)(node + 0x28);
         int sy   = *(const int *)(node + 0x2C);
-        if (spri == pri && sx == x && sy == y) {
+        /* Pri-packing (M2): lower 16 bits is priority, upper 16 bits is blend mode */
+        int clean_spri = spri & 0xFFFF;
+        if ((clean_spri == pri || (pri == 19 && clean_spri > 19)) && sx == x && sy == y) {
             char img_name[260];
             if (read_msvc_string(node + 0x08, img_name, sizeof(img_name))) {
                 if (resolve_webp_path(img_name, out_path, cap)) return 1;
@@ -411,6 +413,46 @@ static void animate_image(void *level_ptr, void *dd_image, const char *hint_path
     if (s->ticks++ < 3) logf_("ANIM-TICK sprite %s #%u img=%p %dx%d", s->path, s->ticks, dd_image, w, h);
 }
 
+typedef void *(__stdcall *ZplGetListFn)(void *hm, int pri);
+typedef int   (__stdcall *ZplRangeFn)(int *lo, int *hi);
+static ZplGetListFn s_zplGetList;
+static ZplRangeFn   s_zplRange;
+static int          s_zplResolved;
+
+static void zpl_resolve(void) {
+    HMODULE m;
+    if (s_zplResolved) return;
+    s_zplResolved = 1;
+    m = GetModuleHandleA("zumapriolayer.dll");
+    if (!m) return;
+    s_zplGetList = (ZplGetListFn)GetProcAddress(m, "ZPL_GetList");
+    s_zplRange   = (ZplRangeFn)GetProcAddress(m, "ZPL_GetPriRange");
+    if (s_zplGetList && s_zplRange) {
+        logf_("ZPL resolved successfully: GetList=%p Range=%p", s_zplGetList, s_zplRange);
+    }
+}
+
+static void animate_list(const uint8_t *head, int pri, void *level_ptr, const uint8_t *level_desc, const char *cur_level_id, int *total)
+{
+    if (!head || IsBadReadPtr(head, 8)) return;
+    const uint8_t *node = *(const uint8_t * const *)head;
+    for (int guard = 0; node && node != head && guard < 256; guard++) {
+        if (IsBadReadPtr(node, 0x20)) break;
+        void *simg = *(void * const *)(node + 0x1C);
+        if (simg) {
+            if (total) (*total)++;
+            int x = *(const int *)(node + 0x0C);
+            int y = *(const int *)(node + 0x10);
+            char hint_webp[300] = {0};
+            if (level_desc) {
+                find_sprite_webp_in_leveldesc(level_desc, pri, x, y, cur_level_id, hint_webp, sizeof(hint_webp));
+            }
+            animate_image(level_ptr, simg, hint_webp[0] ? hint_webp : NULL, level_desc, cur_level_id);
+        }
+        node = *(const uint8_t * const *)node;
+    }
+}
+
 static void animate_sprites(void *level_ptr, const uint8_t *level_desc, const char *cur_level_id)
 {
     g_stage = "animate_sprites";
@@ -419,22 +461,18 @@ static void animate_sprites(void *level_ptr, const uint8_t *level_desc, const ch
     if (!lv || IsBadReadPtr(lv, 8 + LEVEL_SPRITE_LAYERS * 12)) return;
     for (int k = 0; k < LEVEL_SPRITE_LAYERS; k++) {
         const uint8_t *head = *(const uint8_t * const *)(lv + 8 + k * 12);
-        if (!head || IsBadReadPtr(head, 8)) continue;
-        const uint8_t *node = *(const uint8_t * const *)head;
-        for (int guard = 0; node && node != head && guard < 256; guard++) {
-            if (IsBadReadPtr(node, 0x20)) break;
-            void *simg = *(void * const *)(node + 0x1C);
-            if (simg) {
-                total++;
-                int x = *(const int *)(node + 0x0C);
-                int y = *(const int *)(node + 0x10);
-                char hint_webp[300] = {0};
-                if (level_desc) {
-                    find_sprite_webp_in_leveldesc(level_desc, k, x, y, cur_level_id, hint_webp, sizeof(hint_webp));
-                }
-                animate_image(level_ptr, simg, hint_webp[0] ? hint_webp : NULL, level_desc, cur_level_id);
+        animate_list(head, k, level_ptr, level_desc, cur_level_id, &total);
+    }
+    zpl_resolve();
+    if (s_zplGetList && s_zplRange) {
+        int lo = 0, hi = 0;
+        s_zplRange(&lo, &hi);
+        for (int p = lo; p <= hi; p++) {
+            const uint8_t *L = (const uint8_t *)s_zplGetList((void *)lv, p);
+            if (L && !IsBadReadPtr(L, 8)) {
+                const uint8_t *head = *(const uint8_t * const *)(L + 4);
+                animate_list(head, p, level_ptr, level_desc, cur_level_id, &total);
             }
-            node = *(const uint8_t * const *)node;
         }
     }
 }

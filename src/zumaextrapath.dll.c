@@ -639,6 +639,7 @@ EXPORT void TC ZEP_HoleReset(void *m)
 
 EXPORT int __cdecl ZEP_CheckHolePriority(void *m, int hole_idx, int prio)
 {
+
     if (!m || hole_idx < 0 || hole_idx >= ZEP_MAX_HOLES_CAP) return (prio == 0) ? 1 : 0;
     ZepHoleData *hd = get_hole_data_(m);
     int hprio = 0;
