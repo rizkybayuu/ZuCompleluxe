@@ -1819,10 +1819,10 @@ static void ApplyUIPatches(void) {
         VerifyAndPatchDword((char*)pEyeRay + 24, 16, (DWORD)(int)((float)g_layout.mm_eye_ray2_y * scale + 0.5f), "EyeRay2Y");
     }
 
-    void *pBlink = FindPattern("F7 00 00 00 68 BC 00 00 00 51 8B CE");
-    if (pBlink) {
-        VerifyAndPatchDword(pBlink, 247, PARENT_LOCAL_Y(g_layout.mm_blink_y), "EyeBlinkY");
-        VerifyAndPatchDword((char*)pBlink + 5, 188, PARENT_LOCAL_X(g_layout.mm_blink_x), "EyeBlinkX");
+    void *pHat = FindPattern("F7 00 00 00 68 BC 00 00 00 51 8B CE");
+    if (pHat) {
+        VerifyAndPatchDword(pHat, 247, PARENT_LOCAL_Y(g_layout.mm_hat_y), "MainMenuHatY");
+        VerifyAndPatchDword((char*)pHat + 5, 188, PARENT_LOCAL_X(g_layout.mm_hat_x), "MainMenuHatX");
     }
 
     /* 5. MainMenu User and Welcome Centering */

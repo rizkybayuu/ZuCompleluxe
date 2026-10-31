@@ -103,7 +103,7 @@ void ZRH_InitLayoutDefaults(void) {
     g_layout.mm_btn4_x     = 394; g_layout.mm_btn4_y     = 305;
     g_layout.mm_btn5_x     = 496; g_layout.mm_btn5_y     = 315;
     g_layout.mm_eyes_x     = 191; g_layout.mm_eyes_y     = 331;
-    g_layout.mm_blink_x    = 188; g_layout.mm_blink_y    = 247;
+    g_layout.mm_hat_x      = 188; g_layout.mm_hat_y      = 247;
     g_layout.mm_sun1_x     = -63; g_layout.mm_sun1_y     = -69;
     g_layout.mm_sun2_x     = -63; g_layout.mm_sun2_y     = -69;
     g_layout.mm_eye_ray1_x = 29;  g_layout.mm_eye_ray1_y = 25;
@@ -112,7 +112,6 @@ void ZRH_InitLayoutDefaults(void) {
     g_layout.mm_eye_idle2_x= 276; g_layout.mm_eye_idle2_y= 355;
     g_layout.mm_welcome_y     = -4;
     g_layout.mm_user_switch_y = 38;
-    g_layout.mm_hat_x         = 215; g_layout.mm_hat_y = 170;
 
     /* More Games Quadrants */
     g_layout.mg_t0_x = 58;  g_layout.mg_t0_y = 107; g_layout.mg_t0_w = 250; g_layout.mg_t0_h = 150;
@@ -712,10 +711,7 @@ void ZRH_LoadLayoutXml(void) {
             parse_xml_attr(t, tend, "x", &g_layout.mm_eyes_x);
             parse_xml_attr(t, tend, "y", &g_layout.mm_eyes_y);
         }
-        if ((t = find_tag_start(mm_sec, mm_sec_end, "EyeBlink", &tend)) != NULL) {
-            parse_xml_attr(t, tend, "x", &g_layout.mm_blink_x);
-            parse_xml_attr(t, tend, "y", &g_layout.mm_blink_y);
-        }
+
         if ((t = find_tag_start(mm_sec, mm_sec_end, "Sun1", &tend)) != NULL) {
             parse_xml_attr(t, tend, "x", &g_layout.mm_sun1_x);
             parse_xml_attr(t, tend, "y", &g_layout.mm_sun1_y);
