@@ -45,11 +45,11 @@ typedef struct {
 
 static Slot g_slots[MAX_SLOTS];
 static int  g_next_victim = 0;
-static int  g_dumps = 0;
+__attribute__((unused)) static int  g_dumps = 0;
 
-static int  g_log_on = 0;
-static int  g_verbose = 0;
-static char g_log_path[MAX_PATH] = "zumawebp.log";
+__attribute__((unused)) static int  g_log_on = 0;
+__attribute__((unused)) static int  g_verbose = 0;
+__attribute__((unused)) static char g_log_path[MAX_PATH] = "zumawebp.log";
 static const char *volatile g_stage = "init";
 
 static void logf_(const char *fmt, ...)

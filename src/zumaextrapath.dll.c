@@ -78,7 +78,7 @@ static void curv_free(ZepCurv *c)
 }
 
 /* Format follows dat_converter.py (parse_curv). Returns 1 on success. */
-static int curv_load(const char *path, ZepCurv *out)
+__attribute__((unused)) static int curv_load(const char *path, ZepCurv *out)
 {
     memset(out, 0, sizeof *out);
     FILE *f = fopen(path, "rb");
@@ -165,8 +165,7 @@ static void zep_level_add_curve(ZepLevel *lv, int curve_num, const char *val)
 {
     for (int i = 0; i < lv->num_curves; i++) {
         if (lv->curves[i].curve_num == curve_num) {
-            strncpy(lv->curves[i].curve_name, val, sizeof(lv->curves[i].curve_name) - 1);
-            lv->curves[i].curve_name[sizeof(lv->curves[i].curve_name) - 1] = 0;
+            snprintf(lv->curves[i].curve_name, sizeof(lv->curves[i].curve_name), "%s", val);
             return;
         }
     }
@@ -180,8 +179,7 @@ static void zep_level_add_curve(ZepLevel *lv, int curve_num, const char *val)
     }
 
     lv->curves[lv->num_curves].curve_num = curve_num;
-    strncpy(lv->curves[lv->num_curves].curve_name, val, sizeof(lv->curves[lv->num_curves].curve_name) - 1);
-    lv->curves[lv->num_curves].curve_name[sizeof(lv->curves[lv->num_curves].curve_name) - 1] = 0;
+    snprintf(lv->curves[lv->num_curves].curve_name, sizeof(lv->curves[lv->num_curves].curve_name), "%s", val);
     lv->num_curves++;
 }
 
@@ -253,8 +251,7 @@ static void xml_parse_(char *s)
             if (*p == q) p++;
 
             if (!_stricmp(name, "id")) {
-                strncpy(lv.id, val, sizeof lv.id - 1);
-                lv.id[sizeof lv.id - 1] = 0;
+                snprintf(lv.id, sizeof(lv.id), "%s", val);
             } else if (!_strnicmp(name, "curve", 5)) {
                 int curve_num = 1;
                 if (name[5] != 0) {
