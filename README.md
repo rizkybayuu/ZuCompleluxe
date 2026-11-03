@@ -62,7 +62,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization.
   - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.6` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
-  - Verifies the status of all 10 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`) with `Run` and `Quit` controls.
+  - Verifies the status of all 11 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`) with `Run` and `Quit` controls.
 - **1-Click Direct Installation Folder Patcher (`build_full.bat` & `build_lite.bat`)**:
   - Opens a modern Windows Explorer folder selection dialog (`builder/select_folder.ps1`) featuring a custom **"Patch Folder"** button (or accepts a target directory via CLI `build_full.bat "<path>" /yes`).
   - **Universal Multi-Binary Adaptivity**:
@@ -245,27 +245,37 @@ ZuCompleluxe/
 │   ├── probe_compiler.py        # 32-bit compiler detector and runtime GUI dialog suppressor
 │   ├── prepare_embed.py         # Isolated-mode .pth patcher for embedded Python
 │   ├── color_tables.json        # Exact RGB palette lookup tables for 11-color GIF synthesis
+│   ├── customres_sigs.json      # Dynamic AOB signature definitions for custom resolution
+│   ├── ensure_unpacked.py       # Ephemeral UPX decompression baseline tool
+│   ├── find_target_exe.py       # Adaptive Zuma Deluxe executable discovery
 │   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage in .anim)
 │   ├── patch_assets.py           # Automated 11-color GIF synthesizer, Temple 5 & Dev Help media patcher
 │   ├── patch_custommap.py        # Gauntlet Custom Map hooks (.zcm RX section)
+│   ├── patch_customres.py        # .zres RX section injection, .zdata ZTable setup & resolution AOB patching
+│   ├── patch_customres_assets.py # Bicubic-scaled high-res UI asset generator (imagescustomres/)
 │   ├── patch_extracolor.py       # 11-color mod (.zcol RX section, vanilla fallback, palettes)
 │   ├── patch_extrapath.py        # Stage 1: Board curve heap array expansion (.zep RX section)
 │   ├── patch_extrapath_stage2.py # Stage 2: Runtime curve 4..10 & skull priority (.zep2 RX section)
 │   ├── patch_imports.py          # Mandatory gatekeeper + dynamic loader (.zldr) & ZEP_EngineConfig v3 (.zdata)
+│   ├── patch_menubar.py          # Smart menubar synthesizer for arbitrary target widths
+│   ├── patch_priolayer.py        # High-priority sprite/cutout layer, earthquake bake & blend modes (.zprio RX section)
 │   ├── patch_testingkit.py       # Developer Testing Kit hooks (.ztk RX section, Sites A2..R)
 │   ├── patch_zccredit.py         # Developer Credits & GitHub button hooks (.zcc RX section)
-│   ├── patch_customres.py        # .zres RX section injection, .zdata ZTable setup & resolution AOB patching
-│   ├── patch_customres_assets.py # Bicubic-scaled high-res UI asset generator (imagescustomres/)
-│   ├── patch_menubar.py          # Smart menubar synthesizer for arbitrary target widths
 │   ├── pe_util.py                # Pure-Python PE parser and section manipulator
 │   ├── select_folder.ps1         # Modern Windows Explorer IFileOpenDialog folder picker
 │   ├── select_folder.py          # Tkinter folder picker fallback
 │   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver
 │   └── verify_pe.py              # Automated PE security, section, and export audit
 ├── assets/
-│   └── media/                    # Menubar tile assets, outscreen.jpg, and Secret Temple 5 / DevTester media
+│   ├── media/                    # Menubar tile assets, outscreen.jpg, and Secret Temple 5 / DevTester media
+│   └── properties/               # User-editable UI layout configuration
+│       └── layout.xml            # Universal XML layout specification for all aspect ratios
 ├── docs/                         # Reverse engineering audits, memory maps, and struct notes
+│   ├── blend_modes_specification.md # Complete mathematical & technical specification for 33 Affinity blend modes
 │   ├── cached_thumbnail_and_skull_rotation.md
+│   ├── credits_system.md
+│   ├── custom_resolution_system.md
+│   ├── layout_specification.md   # Universal aspect-ratio XML layout engine architecture & schema
 │   ├── map_audit.md
 │   ├── map_curve.md
 │   ├── map_curvecreate.md
@@ -273,14 +283,17 @@ ZuCompleluxe/
 │   ├── map_limits.md
 │   ├── map_loader.md
 │   ├── map_loops.md
-│   ├── credits_system.md
-│   ├── custom_resolution_system.md
 │   ├── repositioning_and_coordinate_spaces.md
 │   ├── sidecar_dll_overview.md
 │   ├── toolchain_and_dll.md
-│   └── unique_attributes_and_signatures.md
-├── src/                          # C source files for the 10 modular sidecar DLLs
+│   ├── unique_attributes_and_signatures.md
+│   ├── UNMAPPED_AND_EXTENDED_LAYOUT_ELEMENTS.md # Granular control guide for all extended and unmapped UI elements
+│   ├── ZUMA_ENGINE_MECHANICS_AND_ZUPATHER_INTEGRATION_GUIDE.md # Cross-project integration guide with ZuPather
+│   └── ZUMA_EXE_DEEP_TRACE_AND_LAYOUT_SPECIFICATION.md # Deep assembly trace of 134 native Zuma UI elements
+├── src/                          # C source files for the 11 modular sidecar DLLs
 │   ├── zumadllchecker.dll.c      # Mandatory pre-launch gatekeeper, PE metadata reader & dependency UI
+│   ├── zumapriolayer.c / .h / .def # High-priority sprite & cutout rendering layer, earthquake bake & blend modes
+│   ├── zrh_layout.c / .h         # XML layout parser and coordinate mapping subsystem for zumareshandler
 │   ├── zumawebpbg.dll.c          # Animated WebP level background engine
 │   ├── zumawebpsprite.dll.c      # Multi-layer animated sprite engine
 │   ├── zumaextrapath.dll.c       # Dynamic curve 4..10, 10-hole HoleMgr & skull priority
