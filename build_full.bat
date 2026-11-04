@@ -104,7 +104,7 @@ REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.6.0.1 - 1-Click Game Patcher ^& Builder
+echo    ZuCompleluxe v0.6.0.2 - 1-Click Game Patcher ^& Builder
 echo    Direct Installation Folder Patcher - Full Edition
 echo =======================================================
 echo.
@@ -270,19 +270,19 @@ if "!NON_INTERACTIVE!"=="0" if not defined CLI_CUSTOM_W if not defined CLI_CUSTO
     echo  [RESOLUTION] Target Game Resolution
     echo -------------------------------------------------------
     echo  1. Vanilla Default ^(640x480^) [Default]
-    echo  2. SVGA High-Res   ^(800x600^)
+    echo  2. Zuma Compleluxe Standard ^(1200x675^)
     echo  3. Custom Resolution
     echo.
     set "RES_CHOICE="
     set /p "RES_CHOICE=Select resolution option [1-3, default=1]: "
     if "!RES_CHOICE!"=="2" (
-        set "CUSTOM_W=800"
-        set "CUSTOM_H=600"
+        set "CUSTOM_W=1200"
+        set "CUSTOM_H=675"
     ) else if "!RES_CHOICE!"=="3" (
-        set /p "CUSTOM_W=Enter width  [min 480, default=800]: "
-        if "!CUSTOM_W!"=="" set "CUSTOM_W=800"
-        set /p "CUSTOM_H=Enter height [min 320, default=600]: "
-        if "!CUSTOM_H!"=="" set "CUSTOM_H=600"
+        set /p "CUSTOM_W=Enter width  [min 480, default=1200]: "
+        if "!CUSTOM_W!"=="" set "CUSTOM_W=1200"
+        set /p "CUSTOM_H=Enter height [min 320, default=675]: "
+        if "!CUSTOM_H!"=="" set "CUSTOM_H=675"
     ) else (
         set "CUSTOM_W=640"
         set "CUSTOM_H=480"
@@ -601,7 +601,7 @@ set "OUT=zumapriolayer.dll"
 set "SRC=src\zumapriolayer.c src\zumapriolayer.def"
 set "EXPORT=ZPL_Init"
 set "XFLAGS="
-set "LIBS=-lm"
+set "LIBS=-lm -Wl,--enable-stdcall-fixup"
 call builder\bootstrap.bat compile_dll
 if errorlevel 1 (
     echo [ERROR] zumapriolayer.dll build failed.

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.0.2] - 2026-11-04
+
+### Fixed & Improved
+- **Pristine Vanilla `resources.xml` Preservation**:
+  - `properties/resources.xml` is treated as strictly read-only and is never modified or overwritten by `patch_assets.py`.
+  - All additions (11 ball colors, powerup variants, `ADVTEMPLE5`, `ADVDOOR5`, `DIALOG_BUTTON_LOCKED`, `HELP_FRONT_DEV`) are strictly isolated to `properties/resources_extra.xml` (Full Edition).
+  - In Lite Edition, clean vanilla manifest is retained and any stale `resources_extra.xml` is cleanly purged.
+- **Enforced Canonical UI Repatch (`properties/layout.xml`)**:
+  - `ensure_layout_xml()` now unconditionally force-updates `properties/layout.xml` in the target game directory from canonical `assets/properties/layout.xml` to permanently eliminate stale or corrupted layout definitions (such as legacy `space="1200x675"` offsets pushing Main Menu buttons out of view).
+- **Resolution Menu Standardized to Zuma Compleluxe (`build_full.bat` & `build_lite.bat`)**:
+  - Updated interactive resolution menu option 2 to **Zuma Compleluxe Standard (1200x675)**.
+  - Aligned custom resolution default fallback inputs to `1200x675`.
+- **Full Architectural Parity between Full & Lite Editions**:
+  - Aligned `build_lite.bat` structure directly with `build_full.bat`: added non-interactive explicit resolution enforcement (`-w 1200 -h 675`), normalized patching order (`patch_priolayer.py` before `patch_customres.py`), and added `-Wl,--enable-stdcall-fixup` to silence compiler linker warnings on `zumapriolayer.dll`.
+- **Adventure Map Secret Temple 5 & Door 12 Resolution Projection (`zumareshandler.dll` & `zumatestingkit.dll`)**:
+  - Exported `ZRH_AdvTemplesX/Y` and `ZRH_AdvDoorsX/Y` wrappers from `zumareshandler.dll` and resolved dynamically in `zumatestingkit.dll` to project Temple 5, Door 12 hitboxes, and background fog seamlessly on any aspect ratio and resolution.
+- **Dynamic Ball Source Attribute Cloning (`builder/patch_assets.py`)**:
+  - Eliminated hardcoded ball animation rows (47 vs 50); dynamically clones `rows` and `alphagrid` from source vanilla balls in `resources.xml`.
+
 ## [0.6.0.1] - 2026-11-03
 
 ### Fixed & Improved
