@@ -10,14 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.6.1.1] - 2026-11-06
 
 ### Fixed
-- **Dynamic Board & Outscreen 2D Centering Engine (`zumareshandler.dll`)**:
-  - Implemented dynamic `GetBoardCanvasSize` calculation, ensuring gameplay board scales to 16:9 widescreen span (`cw * 4 / 3`) and centers vertically in portrait resolutions (e.g. `900x1800`) or horizontally in ultrawide displays without overflowing buffers or leaving unbordered voids.
-  - Relocated backdrop clip box lower bounds clamping (`cw x ch`) outside backdrop image checks, ensuring universal modal clipping across all screen modes.
-  - Centered in-game Options/Pause dialogs, Dev Dialog 999 (`hk_dialog_virtual_resize`, `hk_setup_dialog_resize`), `StageComplete`, and `Congratulations` / Temple Cleared dialogs to active board canvas boundaries (`bw x bh`), resolving offscreen clipping in portrait resolutions.
-  - Synchronized `SetCells()` and `UpdateScreenOffsets()` parameters (`P->rlim`, `P->blim`, `P->bw`, `P->bh`, `P->dminx..dmaxy`) with `GetBoardCanvasSize()`, ensuring ball despawn culling and dialog dragging operate within valid canvas boundaries.
-- **Backdrop Aspect Ratio Preservation (`patch_customres_assets.py`)**:
-  - Fixed aspect ratio preservation to eliminate horizontal stretching on 4:3 menu and loading screen backdrops while preserving true widescreen spans when wider sources are available.
-  - Capped `generate_menubar` dimensions to active board canvas size, preventing HUD bar overflow in portrait or ultrawide aspect ratios.
+- **Modal Dialog Outscreen Clipping (`zumareshandler.dll`)**:
+  - Implemented `IsMoreGamesActive()` to reliably detect active `MoreGamesScreen` widget states and apply strict 4:3 (`cw x ch`) outscreen clipping borders.
+  - Relocated backdrop clip box bounds clamping (`vis_w/vis_h` bounded by `[cw, W]` and `[ch, H]`) outside backdrop image checks, ensuring robust letterbox/pillarbox outscreen rendering across custom aspect ratios.
+- **Scrolling Nebula Height & Backdrop Aspect Ratio Preservation (`patch_customres_assets.py`)**:
+  - Fixed `nebula1.jpg` procedural sizing to `max(h, round(orig_h * (w / orig_w)))`, ensuring scrolling starfields span full vertical height in portrait resolutions without visual cutoff or tearing.
+  - Preserved natural aspect ratio on backdrops (aspect ratio > 1.35) during image resizing, eliminating horizontal stretching on 4:3 menu backdrops while preserving widescreen spans.
 
 ## [0.6.1] - 2026-11-06
 
