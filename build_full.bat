@@ -34,6 +34,16 @@ if /i "%~1"=="--non-interactive" (
     shift
     goto ParseArgs
 )
+if /i "%~1"=="--spheres=official" (
+    set "SPHERE_OPT=--spheres=official"
+    shift
+    goto ParseArgs
+)
+if /i "%~1"=="--spheres=legacy" (
+    set "SPHERE_OPT=--spheres=legacy"
+    shift
+    goto ParseArgs
+)
 if /i "%~1"=="-w" (
     set "CLI_CUSTOM_W=%~2"
     shift
@@ -104,7 +114,7 @@ REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.6.0.7 - 1-Click Game Patcher ^& Builder
+echo    ZuCompleluxe v0.6.1 - 1-Click Game Patcher ^& Builder
 echo    Direct Installation Folder Patcher - Full Edition
 echo =======================================================
 echo.
@@ -307,6 +317,32 @@ if "!CUSTOM_RES!"=="1" (
     echo [RESOLUTION] Target: !CUSTOM_W!x!CUSTOM_H! ^(Custom resolution engine enabled^)
 ) else (
     echo [RESOLUTION] Target: 640x480 ^(Vanilla default - Custom resolution omitted^)
+)
+echo.
+
+REM Sphere Set Selection for 11-Ball Colors Mod
+echo  [SPHERE SET] 11-Ball Extra Sphere Asset Mode
+echo -------------------------------------------------------
+echo  1. Official Handcrafted Extra Spheres ^(High Quality GIF^) [Default]
+echo  2. Legacy Algorithmic Color Transformation ^(Palette LUT GIF^)
+echo.
+if not defined SPHERE_OPT (
+    if "!NON_INTERACTIVE!"=="1" (
+        set "SPHERE_OPT=--spheres=official"
+        echo [SPHERE SET] Mode: Official Handcrafted Extra Spheres ^(Default^)
+    ) else (
+        set "SPHERE_CHOICE="
+        set /p "SPHERE_CHOICE=Select sphere set option [1-2, default=1]: "
+        if "!SPHERE_CHOICE!"=="2" (
+            set "SPHERE_OPT=--spheres=legacy"
+            echo [SPHERE SET] Mode: Legacy Algorithmic Color Transformation
+        ) else (
+            set "SPHERE_OPT=--spheres=official"
+            echo [SPHERE SET] Mode: Official Handcrafted Extra Spheres
+        )
+    )
+) else (
+    echo [SPHERE SET] Mode: !SPHERE_OPT!
 )
 echo.
 
@@ -743,7 +779,7 @@ echo -------------------------------------------------------
 echo  Patching Game XMLs and Generating 11-Color Assets ...
 echo -------------------------------------------------------
 if exist "builder\patch_assets.py" (
-    "!PYTHON_BIN!" "builder\patch_assets.py" "!TARGET_ZUMA_DIR!" >"!BUILD_TMP!\patch_assets.log" 2>&1
+    "!PYTHON_BIN!" "builder\patch_assets.py" "!TARGET_ZUMA_DIR!" !SPHERE_OPT! >"!BUILD_TMP!\patch_assets.log" 2>&1
     if errorlevel 1 (
         echo [ERROR] Asset patch failed! Detailed log from !BUILD_TMP!\patch_assets.log:
         echo -------------------------------------------------------
