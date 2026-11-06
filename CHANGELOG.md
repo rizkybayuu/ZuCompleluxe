@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Official Handcrafted Extra Spheres Mode (High Quality GIFs) & Community Collaboration (`builder/patch_assets.py`, `build_full.bat`)**:
-  - Integrated official handcrafted 11-ball sprite sheets (`baBallBlack.gif`, `baBallCream.gif`, `baBallCyan.gif`, `baBallNavy.gif`, `baBallOrange.gif`) authored in collaboration with **Jacob / JCB** ([JCB Game Studios on YouTube](https://www.youtube.com/@JCBGameStudios), [JCBGameStudios on GitHub](https://github.com/JCBGameStudios)).
+  - Integrated official handcrafted 11-ball sprite sheets (`baBallBlack.gif`, `baBallCream.gif`, `baBallCyan.gif`, `baBallNavy.gif`, `baBallOrange.gif`) authored in collaboration with **Jacob / JCB** ([JCB Game Studios on YouTube](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg), [JCBGameStudios on GitHub](https://github.com/JCBGameStudios)).
   - Added build-time sphere mode selection to `build_full.bat`: `--spheres=official` (Official Handcrafted GIFs, default) and `--spheres=legacy` (Algorithmic Palette LUT transformation).
   - Implemented dynamic sprite sheet row count detection (`detect_dynamic_ball_rows` in `builder/patch_assets.py`) that calculates frame counts from physical image dimensions and alphagrid masks, preventing sprite distortion.
   - Added dedicated collaboration & license acknowledgement in `LICENSE.md` and `README.md`.
