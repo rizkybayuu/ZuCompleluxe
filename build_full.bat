@@ -106,7 +106,7 @@ REM 0.1 Keep Console Open Check (for Explorer double-click only)
 REM =======================================================================
 if not defined ZUMA_KEEP_OPEN (
     set "ZUMA_KEEP_OPEN=1"
-    cmd /k call "%SCRIPT_PATH%" %*
+    cmd /k "call "%SCRIPT_PATH%" %*"
     exit /b
 )
 
@@ -114,7 +114,7 @@ REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.6.1.2 - 1-Click Game Patcher ^& Builder
+echo    ZuCompleluxe v0.6.2 - 1-Click Game Patcher ^& Builder
 echo    Direct Installation Folder Patcher - Full Edition
 echo =======================================================
 echo.
@@ -453,14 +453,14 @@ if not exist "!TARGET_ZUMA_DIR!\modules" (
 )
 
 REM =======================================================================
-REM [PRIORITY 4] Building Sidecar DLLs (Full: 11 Sidecars)
+REM [PRIORITY 4] Building Sidecar DLLs (Full: 12 Sidecars)
 REM =======================================================================
-for %%D in (zumadllchecker.dll zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriolayer.dll) do (
+for %%D in (zumadllchecker.dll zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriolayer.dll zumateleport.dll) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
 echo -------------------------------------------------------
-echo  [FILE 1/11] Building zumadllchecker.dll - Module and Dependency Checker ...
+echo  [FILE 1/12] Building zumadllchecker.dll - Module and Dependency Checker ...
 echo -------------------------------------------------------
 set "OUT=zumadllchecker.dll"
 set "SRC=src\zumadllchecker.dll.c"
@@ -476,7 +476,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/11] Building zumawebpbg.dll - animated WebP background canvas ...
+echo  [FILE 2/12] Building zumawebpbg.dll - animated WebP background canvas ...
 echo -------------------------------------------------------
 call builder\bootstrap.bat probe_webp
 
@@ -498,7 +498,7 @@ if "!WEBP_OK!"=="1" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/11] Building zumawebpsprite.dll - multi-layer animated sprite engine ...
+echo  [FILE 3/12] Building zumawebpsprite.dll - multi-layer animated sprite engine ...
 echo -------------------------------------------------------
 set "OUT=zumawebpsprite.dll"
 set "SRC=src\zumawebpsprite.dll.c src\zumawebp_player.c"
@@ -519,7 +519,7 @@ if "!WEBP_OK!"=="1" (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/11] Building zumaextrapath.dll - extra path sidecar ...
+echo  [FILE 4/12] Building zumaextrapath.dll - extra path sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextrapath.dll"
 set "SRC=src\zumaextrapath.dll.c"
@@ -535,7 +535,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/11] Building zumaextracolor.dll - 11-color sidecar ...
+echo  [FILE 5/12] Building zumaextracolor.dll - 11-color sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextracolor.dll"
 set "SRC=src\zumaextracolor.dll.c"
@@ -551,7 +551,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 6/11] Building zumacustommap.dll - Gauntlet custom map sidecar ...
+echo  [FILE 6/12] Building zumacustommap.dll - Gauntlet custom map sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacustommap.dll"
 set "SRC=src\zumacustommap.dll.c"
@@ -567,7 +567,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 7/11] Building zumacplxcredit.dll - Developer Credits sidecar ...
+echo  [FILE 7/12] Building zumacplxcredit.dll - Developer Credits sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacplxcredit.dll"
 set "SRC=src\zumacplxcredit.dll.c"
@@ -583,7 +583,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 8/11] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
+echo  [FILE 8/12] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumatestingkit.dll"
 set "SRC=src\zumatestingkit.dll.c"
@@ -599,7 +599,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 9/11] Building zumadisplay.dll - Display ^& Window Driver ...
+echo  [FILE 9/12] Building zumadisplay.dll - Display ^& Window Driver ...
 echo -------------------------------------------------------
 set "OUT=zumadisplay.dll"
 set "SRC=src\zumadisplay.dll.c"
@@ -615,7 +615,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 10/11] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
+echo  [FILE 10/12] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
 echo -------------------------------------------------------
 set "OUT=zumareshandler.dll"
 set "SRC=src\zumareshandler.dll.c"
@@ -631,7 +631,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 11/11] Building zumapriolayer.dll - High-Priority Layer ^& Earthquake Engine ...
+echo  [FILE 11/12] Building zumapriolayer.dll - High-Priority Layer ^& Earthquake Engine ...
 echo -------------------------------------------------------
 set "OUT=zumapriolayer.dll"
 set "SRC=src\zumapriolayer.c src\zumapriolayer.def"
@@ -641,6 +641,22 @@ set "LIBS=-lm"
 call builder\bootstrap.bat compile_dll
 if errorlevel 1 (
     echo [ERROR] zumapriolayer.dll build failed.
+    if "!NON_INTERACTIVE!"=="0" pause
+    exit /b 1
+)
+echo.
+
+echo -------------------------------------------------------
+echo  [FILE 12/12] Building zumateleport.dll - Curve Engine ^& Teleport Driver ...
+echo -------------------------------------------------------
+set "OUT=zumateleport.dll"
+set "SRC=src\zumateleport.dll.c"
+set "EXPORT=ZTP_IsActive"
+set "XFLAGS="
+set "LIBS=-lm"
+call builder\bootstrap.bat compile_dll
+if errorlevel 1 (
+    echo [ERROR] zumateleport.dll build failed.
     if "!NON_INTERACTIVE!"=="0" pause
     exit /b 1
 )

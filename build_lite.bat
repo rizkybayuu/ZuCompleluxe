@@ -95,7 +95,7 @@ REM 0.1 Keep Console Open Check (for Explorer double-click only)
 REM =======================================================================
 if not defined ZUMA_KEEP_OPEN (
     set "ZUMA_KEEP_OPEN=1"
-    cmd /k call "%SCRIPT_PATH%" %*
+    cmd /k "call "%SCRIPT_PATH%" %*"
     exit /b
 )
 
@@ -103,7 +103,7 @@ REM 1. Terminate game if running to prevent file locks
 taskkill /f /im Zuma.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.6.0.5 Lite - 1-Click Game Patcher ^& Builder
+echo    ZuCompleluxe v0.6.2 Lite - 1-Click Game Patcher ^& Builder
 echo    Direct Installation Folder Patcher - Lite Edition
 echo =======================================================
 echo.
@@ -409,13 +409,13 @@ if not exist "!TARGET_ZUMA_DIR!\modules" (
 )
 
 REM =======================================================================
-REM [PRIORITY 4] Building Sidecar DLLs (Lite: 7 Sidecars)
+REM [PRIORITY 4] Building Sidecar DLLs (Lite: 8 Sidecars)
 REM Purge excluded sidecars from target modules directory so installation is strictly Lite
 for %%D in (zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll) do (
     if exist "!TARGET_ZUMA_DIR!\modules\%%D" del /f /q "!TARGET_ZUMA_DIR!\modules\%%D" >nul 2>&1
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
-for %%D in (zumadllchecker.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriolayer.dll) do (
+for %%D in (zumadllchecker.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriolayer.dll zumateleport.dll) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
@@ -425,7 +425,7 @@ set "DLL_STATUS_zumaextrapath.dll=skipped (omitted in lite)"
 set "DLL_STATUS_zumaextracolor.dll=skipped (omitted in lite)"
 
 echo -------------------------------------------------------
-echo  [FILE 1/7] Building zumadllchecker.dll - Lite Diagnostic Gatekeeper ...
+echo  [FILE 1/8] Building zumadllchecker.dll - Lite Diagnostic Gatekeeper ...
 echo -------------------------------------------------------
 set "OUT=zumadllchecker.dll"
 set "SRC=src\zumadllchecker.dll.c"
@@ -441,7 +441,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/7] Building zumacustommap.dll - Gauntlet Custom Map Sidecar ...
+echo  [FILE 2/8] Building zumacustommap.dll - Gauntlet Custom Map Sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacustommap.dll"
 set "SRC=src\zumacustommap.dll.c"
@@ -457,7 +457,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/7] Building zumacplxcredit.dll - Developer Credits Sidecar ...
+echo  [FILE 3/8] Building zumacplxcredit.dll - Developer Credits Sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacplxcredit.dll"
 set "SRC=src\zumacplxcredit.dll.c"
@@ -473,7 +473,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/7] Building zumatestingkit.dll - Developer Testing Kit Sidecar ...
+echo  [FILE 4/8] Building zumatestingkit.dll - Developer Testing Kit Sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumatestingkit.dll"
 set "SRC=src\zumatestingkit.dll.c"
@@ -489,7 +489,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/7] Building zumadisplay.dll - Display ^& Window Driver ...
+echo  [FILE 5/8] Building zumadisplay.dll - Display ^& Window Driver ...
 echo -------------------------------------------------------
 set "OUT=zumadisplay.dll"
 set "SRC=src\zumadisplay.dll.c"
@@ -505,7 +505,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 6/7] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
+echo  [FILE 6/8] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
 echo -------------------------------------------------------
 set "OUT=zumareshandler.dll"
 set "SRC=src\zumareshandler.dll.c"
@@ -520,7 +520,7 @@ if errorlevel 1 (
 )
 echo.
 echo -------------------------------------------------------
-echo  [FILE 7/7] Building zumapriolayer.dll - High-Priority Layer ^& Earthquake Engine ...
+echo  [FILE 7/8] Building zumapriolayer.dll - High-Priority Layer ^& Earthquake Engine ...
 echo -------------------------------------------------------
 set "OUT=zumapriolayer.dll"
 set "SRC=src\zumapriolayer.c src\zumapriolayer.def"
@@ -530,6 +530,22 @@ set "LIBS=-lm"
 call builder\bootstrap.bat compile_dll
 if errorlevel 1 (
     echo [ERROR] zumapriolayer.dll build failed.
+    if "!NON_INTERACTIVE!"=="0" pause
+    exit /b 1
+)
+echo.
+
+echo -------------------------------------------------------
+echo  [FILE 8/8] Building zumateleport.dll - Curve Engine ^& Teleport Driver ...
+echo -------------------------------------------------------
+set "OUT=zumateleport.dll"
+set "SRC=src\zumateleport.dll.c"
+set "EXPORT=ZTP_IsActive"
+set "XFLAGS="
+set "LIBS=-lm"
+call builder\bootstrap.bat compile_dll
+if errorlevel 1 (
+    echo [ERROR] zumateleport.dll build failed.
     if "!NON_INTERACTIVE!"=="0" pause
     exit /b 1
 )
