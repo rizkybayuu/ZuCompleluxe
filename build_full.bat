@@ -455,7 +455,7 @@ if not exist "!TARGET_ZUMA_DIR!\modules" (
 REM =======================================================================
 REM [PRIORITY 4] Building Sidecar DLLs (Full: 12 Sidecars)
 REM =======================================================================
-for %%D in (zumadllchecker.dll zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriolayer.dll zumateleport.dll) do (
+for %%D in (zumadllchecker.dll zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriolayer.dll zumapathattr.dll) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
@@ -647,16 +647,16 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 12/12] Building zumateleport.dll - Curve Engine ^& Teleport Driver ...
+echo  [FILE 12/12] Building zumapathattr.dll - Curve Engine ^& Teleport Driver ...
 echo -------------------------------------------------------
-set "OUT=zumateleport.dll"
-set "SRC=src\zumateleport.dll.c"
-set "EXPORT=ZTP_IsActive"
+set "OUT=zumapathattr.dll"
+set "SRC=src\zumapathattr.dll.c src\zumapathattr.def"
+set "EXPORT=ZPA_IsActive"
 set "XFLAGS="
 set "LIBS=-lm"
 call builder\bootstrap.bat compile_dll
 if errorlevel 1 (
-    echo [ERROR] zumateleport.dll build failed.
+    echo [ERROR] zumapathattr.dll build failed.
     if "!NON_INTERACTIVE!"=="0" pause
     exit /b 1
 )

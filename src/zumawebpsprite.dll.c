@@ -283,7 +283,7 @@ static int find_sprite_webp_in_leveldesc(const uint8_t *level_desc, int pri, int
         int sy   = *(const int *)(node + 0x2C);
         /* Pri-packing (M2): lower 16 bits is priority, upper 16 bits is blend mode */
         int clean_spri = spri & 0xFFFF;
-        if ((clean_spri == pri || (pri == 19 && clean_spri > 19)) && sx == x && sy == y) {
+        if ((clean_spri == pri || (pri == 20 && clean_spri > 20)) && sx == x && sy == y) {
             char img_name[260];
             if (read_msvc_string(node + 0x08, img_name, sizeof(img_name))) {
                 if (resolve_webp_path(img_name, out_path, cap)) return 1;

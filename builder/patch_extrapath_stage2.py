@@ -43,10 +43,10 @@ BALL_GET_EXPECT = bytes.fromhex("558BEC8B45088B84819C0000005DC204009090909090909
 BALL_GET_PATCH  = bytes.fromhex("558BEC8B450883F803730B8B84819C0000005DC2040031C05DC2040090909090")
 
 SPATIAL_ADD1_EXPECT = bytes.fromhex("558BEC8B450C8B1481568D7201893481C1E00A03C28B5508895481285E5DC20800") + b"\x90" * 15
-SPATIAL_ADD1_PATCH  = bytes.fromhex("558BEC8B450C83F80476036A04588B1481568D7201893481C1E00A03C28B5508895481285E5DC20800") + b"\x90" * 7
+SPATIAL_ADD1_PATCH  = bytes.fromhex("558BEC8B450C83F81476036A14588B1481568D7201893481C1E00A03C28B5508895481285E5DC20800") + b"\x90" * 7
 
 SPATIAL_ADD2_EXPECT = bytes.fromhex("558BEC8B450C8B548114568D720189748114C1E00A03C28B5508899481285000005E5DC20800") + b"\x90" * 10
-SPATIAL_ADD2_PATCH  = bytes.fromhex("558BEC8B450C83F80476036A04588B548114568D720189748114C1E00A03C28B5508899481285000005E5DC20800") + b"\x90" * 2
+SPATIAL_ADD2_PATCH  = bytes.fromhex("558BEC8B450C83F81476036A14588B548114568D720189748114C1E00A03C28B5508899481285000005E5DC20800") + b"\x90" * 2
 
 OVERLAY_DRAW_EXPECT = bytes.fromhex("558BEC8B450C")
 HOLE_BG_END_EXPECT  = bytes.fromhex("8B477433DB")
@@ -462,7 +462,7 @@ def patch_extrapath_stage2(src, dst, base_exe=None):
     loop_prio_off = len(a.b)
     a.raw(b"\x57\xFF\x75\x08\x8B\xCE")      # push edi ; push [ebp + 8] ; mov ecx, esi
     a.call(va_draw_prio_layer)              # call va_draw_prio_layer (ret 8)
-    a.raw(b"\x47\x83\xFF\x05")              # inc edi ; cmp edi, 5
+    a.raw(b"\x47\x83\xFF\x0A")              # inc edi ; cmp edi, 10
     jl_disp = loop_prio_off - (len(a.b) + 2)
     a.raw(b"\x7C" + struct.pack("b", jl_disp)) # jl loop_prio_off
     a.raw(b"\x5F\x5E\x5D\xC2\x04\x00")      # pop edi ; pop esi ; pop ebp ; ret 4

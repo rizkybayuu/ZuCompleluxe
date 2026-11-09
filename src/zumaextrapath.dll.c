@@ -649,7 +649,7 @@ EXPORT int __cdecl ZEP_CheckHolePriority(void *m, int hole_idx, int prio)
     if (!m || hole_idx < 0 || hole_idx >= ZEP_MAX_HOLES_CAP) return (prio == 0) ? 1 : 0;
     ZepHoleData *hd = get_hole_data_(m);
     int hprio = 0;
-    if (hd && hd->hole_prio[hole_idx] >= 0 && hd->hole_prio[hole_idx] <= 4) {
+    if (hd && hd->hole_prio[hole_idx] >= 0 && hd->hole_prio[hole_idx] <= 20) {
         hprio = hd->hole_prio[hole_idx];
     }
     return (hprio == prio) ? 1 : 0;
@@ -660,7 +660,7 @@ EXPORT void TC ZEP_AddHole(void *m, int idx_and_prio, uint32_t x, uint32_t y, ui
     int prio = (idx_and_prio >> 8) & 0xFF;
     int idx  = idx_and_prio & 0xFF;
     if (prio < 0) prio = 0;
-    if (prio > 4) prio = 4;
+    if (prio > 20) prio = 20;
 
     if (!init_engine_config_() || !m || idx < 0 || idx > 9) return;
     ZepHoleData *hd = get_hole_data_(m);
