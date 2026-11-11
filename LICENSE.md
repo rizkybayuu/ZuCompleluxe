@@ -80,5 +80,5 @@ SOFTWARE.
   - **YouTube Channel**: [JCB Game Studios (YouTube)](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg)
   - **GitHub**: [JCBGameStudios (GitHub)](https://github.com/JCBGameStudios)
     > *Note on GitHub availability*: The developer's GitHub profile may return an HTTP 404 status for public or unauthenticated visitors due to platform-level regional/sanctions restrictions affecting developers in the Russian Federation. However, Jacob actively collaborates on project repositories and accepts private repository collaboration invitations.
-- **Contributions**: Handcrafted official extra sphere assets (11-ball color set: Black, Cream, Cyan, Navy, Orange sprite sheets) created specifically for *Zuma Compleluxe*.
+- **Contributions**: Handcrafted official extra sphere assets (12-ball color set: Black, Cream, Cyan, Navy, Orange, Brown sprite sheets) created specifically for *Zuma Compleluxe*.
 - **License & Rights Agreement**: By explicit mutual agreement between Jacob (JCB) and Rizky Bayuu (ZuCompleluxe Project Lead), these contributed graphical assets are officially integrated into the project under the project's overall governance and terms (MIT License for non-commercial community modding, interoperability research, and preservation). All distribution terms remain aligned with the project's non-commercial licensing model.

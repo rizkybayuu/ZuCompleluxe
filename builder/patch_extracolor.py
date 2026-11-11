@@ -56,16 +56,17 @@ SENT_PAT  = bytes.fromhex("c740380400" "0000")
 OLD_PAL = {'rgb': 0x0052E41C, 'spark': 0x0052E434, 'shadow': 0x0052E44C, 'proj': 0x0052E464}
 DIV6  = bytes.fromhex("b8abaaaa2af7ea8bc2c1e81f03d0")
 DIV11 = bytes.fromhex("8bc29951" "6a0b59" "f7f9" "59" "8bd0" "9090")
+DIV12 = bytes.fromhex("8bc29951" "6a0c59" "f7f9" "59" "8bd0" "9090")
 
 PAL = {
     'rgb':    [0x001980ff, 0x00ffff00, 0x00ff0000, 0x0000ff00, 0x00ff00ff, 0x00ffffff,
-               0x00ff8000, 0x00002080, 0x0000ffff, 0x00202020, 0x00fff0be],
+               0x00ff8000, 0x00002080, 0x0000ffff, 0x00202020, 0x00fff0be, 0x00804010],
     'spark':  [0x0080ffff, 0x00ffff40, 0x00ffaaaa, 0x0080ff80, 0x00ff80ff, 0x00ffffff,
-               0x00ffc080, 0x004060c0, 0x0080ffff, 0x00606060, 0x00fffae0],
+               0x00ffc080, 0x004060c0, 0x0080ffff, 0x00606060, 0x00fffae0, 0x00d09050],
     'shadow': [0x00231679, 0x0060510a, 0x00a00f14, 0x00204422, 0x00561643, 0x00381b22,
-               0x00804000, 0x00101040, 0x00006060, 0x00181818, 0x00605030],
+               0x00804000, 0x00101040, 0x00006060, 0x00181818, 0x00605030, 0x00381b10],
     'proj':   [0x002d8bff, 0x00ffff00, 0x00ff0000, 0x0000ff00, 0x00ff00ff, 0x00ffffff,
-               0x00ffa500, 0x00002080, 0x0000ffff, 0x00303030, 0x00fff0be],
+               0x00ffa500, 0x00002080, 0x0000ffff, 0x00303030, 0x00fff0be, 0x00904818],
 }
 
 # Game globals holding Image* for colors 0..5, per kind: ball, accuracy, backwards, slow, bomb, light
@@ -78,7 +79,7 @@ VANILLA_GLOBALS = [
     [0x547f58, 0x547f48, 0x548004, 0x5480a4, 0x5480d8, 0x547f24],
 ]
 
-NSLOTS_BYTES = 11 * 4
+NSLOTS_BYTES = 12 * 4
 BLOCK_DWORDS = 2 + 6 + 36 + 1 + 1   # magic, version, images[6], vanilla[6][6], flag, get_image
 
 
@@ -106,9 +107,9 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
         b += b'\x85\xC0'                                       # test eax, eax
         b += b'\x79\x02'                                       # jns +2
         b += b'\x31\xC0'                                       # xor eax, eax
-        b += b'\x83\xF8\x0A'                                   # cmp eax, 10
+        b += b'\x83\xF8\x0B'                                   # cmp eax, 11
         b += b'\x7E\x05'                                       # jle +5
-        b += b'\xB8\x0A\x00\x00\x00'                           # mov eax, 10
+        b += b'\xB8\x0B\x00\x00\x00'                           # mov eax, 11
         b += b'\x8B\x04\x85' + struct.pack('<I', va_array)     # mov eax, [eax*4 + va_array]
         b += b'\x85\xC0'                                       # test eax, eax
         b += b'\x75\x05'                                       # jnz .ret (+5 over mov)
@@ -137,9 +138,9 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
     p_blob += b'\x85\xC0'                                       # test eax, eax
     p_blob += b'\x79\x02'                                       # jns +2
     p_blob += b'\x31\xC0'                                       # xor eax, eax
-    p_blob += b'\x83\xF8\x0A'                                   # cmp eax, 10
+    p_blob += b'\x83\xF8\x0B'                                   # cmp eax, 11
     p_blob += b'\x7E\x05'                                       # jle +5
-    p_blob += b'\xB8\x0A\x00\x00\x00'                           # mov eax, 10
+    p_blob += b'\xB8\x0B\x00\x00\x00'                           # mov eax, 11
     # cmp ecx, 0x56 ; je .acc
     p_blob += b'\x83\xF9\x56'
     j_acc = len(p_blob); p_blob += b'\x74\x00'
@@ -188,7 +189,7 @@ def build_zcol(new_va, iat, va_block, va_flag, va_arr, mode_orig6, loop_back_va)
         for i in range(6):
             blob += b'\x8B\x15' + struct.pack('<I', VANILLA_GLOBALS[k][i])
             blob += b'\x89\x15' + struct.pack('<I', va_arr[k] + i*4)
-        for i in range(6, 11):
+        for i in range(6, 12):
             blob += b'\x8B\x15' + struct.pack('<I', va_arr[k])
             blob += b'\x89\x15' + struct.pack('<I', va_arr[k] + i*4)
 
@@ -366,7 +367,7 @@ def patch_extracolor(src, dst):
     pe.data[cave_off:cave_off + len(block)] = block
     for name in ('rgb', 'spark', 'shadow', 'proj'):
         o = pe.va_to_offset(va_pal[name])
-        pe.data[o:o + NSLOTS_BYTES] = struct.pack('<11I', *PAL[name])
+        pe.data[o:o + NSLOTS_BYTES] = struct.pack('<12I', *PAL[name])
     o_part = pe.va_to_offset(va_particle_balls)
     pe.data[o_part:o_part + NSLOTS_BYTES + 4 * NSLOTS_BYTES + NSLOTS_BYTES] = b'\x00' * (NSLOTS_BYTES + 4 * NSLOTS_BYTES + NSLOTS_BYTES)
     print(f"[OK] .zdata cave: {cave_len} bytes @0x{cave_va:08X} (ZecBlock @0x{va_block:08X})")
@@ -415,33 +416,35 @@ def patch_extracolor(src, dst):
     # 6. frog-dots indicator divisor (dynamically patched at runtime by zumaextracolor.dll)
     # We preserve vanilla DIV6 in Zuma.exe so that when zumaextracolor.dll is disabled
     # or deleted, Zuma.exe seamlessly falls back to 6-color baDotz.gif without offset errors!
-    i11 = D.find(DIV11, t_lo, t_hi)
-    if i11 != -1:
-        D[i11:i11 + len(DIV11)] = DIV6
-        print("[OK] frog-dots divisor restored to DIV6 for dynamic runtime activation")
+    for cand_div in (DIV11, DIV12):
+        i_cand = D.find(cand_div, t_lo, t_hi)
+        if i_cand != -1:
+            D[i_cand:i_cand + len(cand_div)] = DIV6
+            print("[OK] frog-dots divisor restored to DIV6 for dynamic runtime activation")
+            break
     else:
         print("[OK] frog-dots divisor DIV6 preserved for dynamic runtime patching by zumaextracolor.dll")
 
-    # 7. repoint particle cache references in 0x004035B0 to 11-slot array (prevents overflow into 0x00533D08)
+    # 7. repoint particle cache references in 0x004035B0 to 12-slot array (prevents overflow into 0x00533D08)
     for p_va in (0x004035D1, 0x0040363F, 0x00403658):
         po = pe.va_to_offset(p_va)
         D[po:po + 4] = struct.pack('<I', va_particle_balls)
-    print(f"[OK] Particle template cache repointed to 11-slot array @0x{va_particle_balls:08X}")
+    print(f"[OK] Particle template cache repointed to 12-slot array @0x{va_particle_balls:08X}")
 
-    # 7b. repoint powerup base rotation cache (0x00533D08 -> va_powerup_rot) and update stride to 11 in FUN_00403670
-    # Change 'lea eax, [eax+eax*2]; push edi; lea edi, [ecx+eax*2]' (7B) -> 'imul eax, eax, 11; push edi; lea edi, [ecx+eax]'
+    # 7b. repoint powerup base rotation cache (0x00533D08 -> va_powerup_rot) and update stride to 12 in FUN_00403670
+    # Change 'lea eax, [eax+eax*2]; push edi; lea edi, [ecx+eax*2]' (7B) -> 'imul eax, eax, 12; push edi; lea edi, [ecx+eax]'
     o_stride = pe.va_to_offset(0x0040368E)
-    D[o_stride:o_stride + 7] = bytes.fromhex("6bc00b578d3c01")
+    D[o_stride:o_stride + 7] = bytes.fromhex("6bc00c578d3c01")
     for pu_va in (0x00403698, 0x004036E5, 0x004036EF):
         po = pe.va_to_offset(pu_va)
         D[po:po + 4] = struct.pack('<I', va_powerup_rot)
-    print(f"[OK] Powerup rotation cache repointed to 44-slot array @0x{va_powerup_rot:08X} with stride=11")
+    print(f"[OK] Powerup rotation cache repointed to 48-slot array @0x{va_powerup_rot:08X} with stride=12")
 
     # 7c. repoint bomb light rotation cache (0x00533D78 -> va_bomblight_rot) in FUN_00403790
     for bl_va in (0x004037AE, 0x00403807, 0x00403812):
         po = pe.va_to_offset(bl_va)
         D[po:po + 4] = struct.pack('<I', va_bomblight_rot)
-    print(f"[OK] Bomb light rotation cache repointed to 11-slot array @0x{va_bomblight_rot:08X}")
+    print(f"[OK] Bomb light rotation cache repointed to 12-slot array @0x{va_bomblight_rot:08X}")
 
     # 7d. repoint & adjust cleanup loops in FUN_00401090 (destruction of 2D rotation caches)
     # Repoint 0x00533CF0 references to va_particle_balls
@@ -455,12 +458,12 @@ def patch_extracolor(src, dst):
     # Repoint 0x00533D08 reference to va_powerup_rot
     po = pe.va_to_offset(0x004010CE)
     D[po:po + 4] = struct.pack('<I', va_powerup_rot)
-    # Adjust strides in cleanup loops from 0x18 (6*4) to 0x2C (11*4)
+    # Adjust strides in cleanup loops from 0x18 (6*4) to 0x30 (12*4)
     o_stride_clean = pe.va_to_offset(0x004010E9 + 2)
-    D[o_stride_clean] = 0x2C
+    D[o_stride_clean] = 0x30
     o_cmp_clean = pe.va_to_offset(0x004010F2 + 2)
-    D[o_cmp_clean] = 0x2C
-    print(f"[OK] 2D rotation cache cleanup loops adjusted to 11 slots (stride=0x2C)")
+    D[o_cmp_clean] = 0x30
+    print(f"[OK] 2D rotation cache cleanup loops adjusted to 12 slots (stride=0x30)")
 
     # 8. keep .rdata read-only
     rd = pe.find_section_by_name('.rdata')

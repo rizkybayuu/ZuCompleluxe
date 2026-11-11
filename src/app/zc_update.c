@@ -1,0 +1,2326 @@
+#include "zc_update.h"
+#include "zc_clay_ui.h"
+#include "zc_config.h"
+#include <wininet.h>
+#include <zlib.h>
+#include <dwmapi.h>
+#include <shellapi.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <ctype.h>
+
+#define ID_UPDATE_BTN_NOW     4001
+#define ID_UPDATE_BTN_GITHUB  4002
+#define ID_UPDATE_BTN_LATER   4003
+
+#define ID_ABOUT_BTN_CHECK_UPDATES 4010
+#define ID_ABOUT_BTN_BUY_COFFEE    4011
+#define ID_ABOUT_BTN_GITHUB        4012
+#define ID_ABOUT_BTN_CLOSE         4013
+
+static volatile LONG s_update_check_busy = 0;
+static HWND s_about_btn_check_hwnd = NULL;
+
+/* Status Modal Globals */
+static HWND s_hwnd_status_modal = NULL;
+static HWND s_hwnd_status_text = NULL;
+static HWND s_hwnd_status_bar = NULL;
+static int s_status_progress_pct = -1;
+static char s_status_msg[256] = {0};
+
+/* ========================================================================= */
+/* Endian-safe helpers & ZIP Reading                                         */
+/* ========================================================================= */
+static inline uint16_t zc_zip_read_u16(const uint8_t *p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+static inline uint32_t zc_zip_read_u32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static bool zip_extract_file(const char *zip_path, const char *target_filename, const char *out_file_path) {
+    FILE *fp = fopen(zip_path, "rb");
+    if (!fp) return false;
+
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return false; }
+    long file_size = ftell(fp);
+    if (file_size < 22) { fclose(fp); return false; }
+
+    long search_len = (file_size < 65557) ? file_size : 65557;
+    long search_start = file_size - search_len;
+    if (fseek(fp, search_start, SEEK_SET) != 0) { fclose(fp); return false; }
+
+    uint8_t *search_buf = (uint8_t*)malloc(search_len);
+    if (!search_buf) { fclose(fp); return false; }
+    if (fread(search_buf, 1, search_len, fp) != (size_t)search_len) {
+        free(search_buf); fclose(fp); return false;
+    }
+
+    long eocd_pos = -1;
+    for (long i = search_len - 22; i >= 0; i--) {
+        if (search_buf[i] == 0x50 && search_buf[i+1] == 0x4B &&
+            search_buf[i+2] == 0x05 && search_buf[i+3] == 0x06) {
+            eocd_pos = search_start + i;
+            break;
+        }
+    }
+    if (eocd_pos < 0) {
+        free(search_buf); fclose(fp); return false;
+    }
+
+    uint8_t eocd_hdr[22];
+    if (fseek(fp, eocd_pos, SEEK_SET) != 0 || fread(eocd_hdr, 1, 22, fp) != 22) {
+        free(search_buf); fclose(fp); return false;
+    }
+    free(search_buf);
+
+    uint16_t num_entries = zc_zip_read_u16(eocd_hdr + 10);
+    uint32_t cd_size = zc_zip_read_u32(eocd_hdr + 12);
+    uint32_t cd_offset = zc_zip_read_u32(eocd_hdr + 16);
+
+    if (cd_offset + cd_size > (uint32_t)file_size) { fclose(fp); return false; }
+
+    uint8_t *cd_buf = (uint8_t*)malloc(cd_size);
+    if (!cd_buf) { fclose(fp); return false; }
+    if (fseek(fp, cd_offset, SEEK_SET) != 0 || fread(cd_buf, 1, cd_size, fp) != cd_size) {
+        free(cd_buf); fclose(fp); return false;
+    }
+
+    uint32_t offset = 0;
+    bool found = false;
+    uint16_t method = 0;
+    uint32_t crc = 0;
+    uint32_t comp_size = 0;
+    uint32_t uncomp_size = 0;
+    uint32_t local_header_offset = 0;
+
+    for (uint16_t e = 0; e < num_entries && offset + 46 <= cd_size; e++) {
+        if (zc_zip_read_u32(cd_buf + offset) != 0x02014B50) break;
+        method = zc_zip_read_u16(cd_buf + offset + 10);
+        crc = zc_zip_read_u32(cd_buf + offset + 16);
+        comp_size = zc_zip_read_u32(cd_buf + offset + 20);
+        uncomp_size = zc_zip_read_u32(cd_buf + offset + 24);
+        uint16_t fn_len = zc_zip_read_u16(cd_buf + offset + 28);
+        uint16_t extra_len = zc_zip_read_u16(cd_buf + offset + 30);
+        uint16_t comment_len = zc_zip_read_u16(cd_buf + offset + 32);
+        local_header_offset = zc_zip_read_u32(cd_buf + offset + 42);
+
+        if (offset + 46 + fn_len > cd_size) break;
+
+        char entry_name[512] = {0};
+        size_t cpy_len = (fn_len < sizeof(entry_name) - 1) ? fn_len : sizeof(entry_name) - 1;
+        memcpy(entry_name, cd_buf + offset + 46, cpy_len);
+        entry_name[cpy_len] = '\0';
+
+        const char *base = strrchr(entry_name, '/');
+        if (!base) base = strrchr(entry_name, '\\');
+        base = base ? base + 1 : entry_name;
+
+        if (_stricmp(base, target_filename) == 0) {
+            found = true;
+            break;
+        }
+
+        offset += 46 + fn_len + extra_len + comment_len;
+    }
+    free(cd_buf);
+
+    if (!found) { fclose(fp); return false; }
+
+    if (fseek(fp, local_header_offset, SEEK_SET) != 0) { fclose(fp); return false; }
+    uint8_t loc_hdr[30];
+    if (fread(loc_hdr, 1, 30, fp) != 30 || zc_zip_read_u32(loc_hdr) != 0x04034B50) {
+        fclose(fp); return false;
+    }
+    uint16_t loc_fn_len = zc_zip_read_u16(loc_hdr + 26);
+    uint16_t loc_extra_len = zc_zip_read_u16(loc_hdr + 28);
+    long data_offset = local_header_offset + 30 + loc_fn_len + loc_extra_len;
+
+    if (fseek(fp, data_offset, SEEK_SET) != 0) { fclose(fp); return false; }
+
+    uint8_t *comp_buf = (uint8_t*)malloc(comp_size ? comp_size : 1);
+    if (!comp_buf) { fclose(fp); return false; }
+    if (fread(comp_buf, 1, comp_size, fp) != comp_size) {
+        free(comp_buf); fclose(fp); return false;
+    }
+    fclose(fp);
+
+    uint8_t *uncomp_buf = (uint8_t*)malloc(uncomp_size ? uncomp_size : 1);
+    if (!uncomp_buf) { free(comp_buf); return false; }
+
+    if (method == 0) {
+        if (comp_size != uncomp_size) {
+            free(comp_buf); free(uncomp_buf); return false;
+        }
+        memcpy(uncomp_buf, comp_buf, uncomp_size);
+    } else if (method == 8) {
+        z_stream strm;
+        memset(&strm, 0, sizeof(strm));
+        strm.next_in = comp_buf;
+        strm.avail_in = comp_size;
+        strm.next_out = uncomp_buf;
+        strm.avail_out = uncomp_size;
+
+        if (inflateInit2(&strm, -MAX_WBITS) != Z_OK) {
+            free(comp_buf); free(uncomp_buf); return false;
+        }
+        int ret = inflate(&strm, Z_FINISH);
+        inflateEnd(&strm);
+        if (ret != Z_STREAM_END) {
+            free(comp_buf); free(uncomp_buf); return false;
+        }
+    } else {
+        free(comp_buf); free(uncomp_buf); return false;
+    }
+    free(comp_buf);
+
+    if (crc32(0L, uncomp_buf, uncomp_size) != crc) {
+        free(uncomp_buf);
+        return false;
+    }
+
+    FILE *fout = fopen(out_file_path, "wb");
+    if (!fout) { free(uncomp_buf); return false; }
+    size_t written = fwrite(uncomp_buf, 1, uncomp_size, fout);
+    fclose(fout);
+    free(uncomp_buf);
+
+    return (written == uncomp_size);
+}
+
+/* ========================================================================= */
+/* GitHub API JSON Extraction & Semver Matching                              */
+/* ========================================================================= */
+static bool extract_json_value(const char *json, const char *key, char *out_val, size_t max_len, bool unescape) {
+    if (!json || !key || !out_val || max_len == 0) return false;
+    out_val[0] = '\0';
+
+    char pattern[128];
+    snprintf(pattern, sizeof(pattern), "\"%s\":", key);
+    const char *pos = strstr(json, pattern);
+    if (!pos) return false;
+    pos += strlen(pattern);
+    while (*pos == ' ' || *pos == '\t' || *pos == '\r' || *pos == '\n') pos++;
+
+    if (*pos == '\"') {
+        pos++;
+        size_t idx = 0;
+        while (*pos && *pos != '\"' && idx + 1 < max_len) {
+            if (*pos == '\\' && *(pos + 1)) {
+                pos++;
+                if (unescape) {
+                    if (*pos == 'n') out_val[idx++] = '\n';
+                    else if (*pos == 'r') out_val[idx++] = '\r';
+                    else if (*pos == 't') out_val[idx++] = '\t';
+                    else out_val[idx++] = *pos;
+                } else {
+                    out_val[idx++] = *pos;
+                }
+            } else {
+                out_val[idx++] = *pos;
+            }
+            pos++;
+        }
+        out_val[idx] = '\0';
+        return true;
+    }
+    return false;
+}
+
+static bool select_best_release_asset(const char *json, char *out_url, size_t url_sz, char *out_name, size_t name_sz, bool is_lite) {
+    if (!json || !out_url || url_sz == 0) return false;
+    out_url[0] = '\0';
+    if (out_name && name_sz > 0) out_name[0] = '\0';
+
+    const char *assets_start = strstr(json, "\"assets\":");
+    if (!assets_start) return false;
+
+    const char *best_url = NULL;
+    size_t best_url_len = 0;
+    char best_filename[128] = {0};
+    int best_score = -1;
+
+    const char *cur = assets_start;
+    const char *key = "\"browser_download_url\":";
+    size_t key_len = strlen(key);
+
+    const char *target_prefix = is_lite ? "zucompleluxe-lite" : "zucompleluxe";
+
+    while ((cur = strstr(cur, key)) != NULL) {
+        cur += key_len;
+        while (*cur == ' ' || *cur == '\t' || *cur == '\r' || *cur == '\n') cur++;
+        if (*cur == '\"') {
+            cur++;
+            const char *url_start = cur;
+            while (*cur && *cur != '\"') cur++;
+            if (*cur == '\"') {
+                size_t ulen = (size_t)(cur - url_start);
+                char temp_url[512];
+                if (ulen < sizeof(temp_url)) {
+                    memcpy(temp_url, url_start, ulen);
+                    temp_url[ulen] = '\0';
+
+                    const char *fname = strrchr(temp_url, '/');
+                    fname = fname ? fname + 1 : temp_url;
+
+                    char lower_fname[128] = {0};
+                    for (int i = 0; fname[i] && i < 127; i++) {
+                        lower_fname[i] = (char)tolower((unsigned char)fname[i]);
+                    }
+
+                    int score = 0;
+                    if (strstr(lower_fname, target_prefix)) score += 50;
+                    if (strstr(lower_fname, "windows")) score += 30;
+                    if (strstr(lower_fname, ".zip")) score += 20;
+
+                    if (is_lite) {
+                        if (!strstr(lower_fname, "lite")) score = -1;
+                    } else {
+                        if (strstr(lower_fname, "lite")) score = -1;
+                    }
+
+                    if (score > best_score) {
+                        best_score = score;
+                        best_url = url_start;
+                        best_url_len = ulen;
+                        strncpy(best_filename, fname, sizeof(best_filename) - 1);
+                    }
+                }
+            }
+        }
+    }
+
+    if (best_url && best_url_len > 0 && best_score > 0) {
+        size_t cpy = (best_url_len < url_sz - 1) ? best_url_len : url_sz - 1;
+        memcpy(out_url, best_url, cpy);
+        out_url[cpy] = '\0';
+        if (out_name && name_sz > 0) {
+            strncpy(out_name, best_filename, name_sz - 1);
+        }
+        return true;
+    }
+
+    return false;
+}
+
+static int compare_semver_tags(const char *current_tag, const char *remote_tag) {
+    if (!current_tag || !remote_tag) return 0;
+    while (*current_tag == 'v' || *current_tag == 'V') current_tag++;
+    while (*remote_tag == 'v' || *remote_tag == 'V') remote_tag++;
+
+    int c_maj = 0, c_min = 0, c_pat = 0;
+    int r_maj = 0, r_min = 0, r_pat = 0;
+    sscanf(current_tag, "%d.%d.%d", &c_maj, &c_min, &c_pat);
+    sscanf(remote_tag, "%d.%d.%d", &r_maj, &r_min, &r_pat);
+
+    if (r_maj != c_maj) return (r_maj > c_maj) ? 1 : -1;
+    if (r_min != c_min) return (r_min > c_min) ? 1 : -1;
+    if (r_pat != c_pat) return (r_pat > c_pat) ? 1 : -1;
+    return 0;
+}
+
+/* ========================================================================= */
+/* Status Modal Dialog Implementation (100% ZuPather Parity)                 */
+/* ========================================================================= */
+#define WM_APP_UPDATE_STATUS_TEXT (WM_APP + 102)
+
+static LRESULT CALLBACK StatusModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    const zc_theme_colors_t *th = zc_get_theme();
+    bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
+
+    switch (msg) {
+        case WM_CREATE: {
+            update_window_theme_attributes(hwnd, is_dark);
+            return 0;
+        }
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_APP_UPDATE_STATUS_TEXT:
+            InvalidateRect(hwnd, NULL, TRUE);
+            UpdateWindow(hwnd);
+            return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+
+            HDC mem_dc = CreateCompatibleDC(hdc);
+            HBITMAP mem_bm = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            HBITMAP old_bm = (HBITMAP)SelectObject(mem_dc, mem_bm);
+
+            /* Fill background matching active theme */
+            COLORREF bg_col = is_dark ? RGB(22, 26, 33) : RGB(248, 250, 252);
+            HBRUSH bg_brush = CreateSolidBrush(bg_col);
+            FillRect(mem_dc, &rc, bg_brush);
+            DeleteObject(bg_brush);
+
+            /* 1px border */
+            COLORREF border_col = is_dark ? RGB(56, 68, 85) : RGB(203, 213, 225);
+            HPEN border_pen = CreatePen(PS_SOLID, 1, border_col);
+            HPEN old_pen = (HPEN)SelectObject(mem_dc, border_pen);
+            SelectObject(mem_dc, GetStockObject(NULL_BRUSH));
+            Rectangle(mem_dc, rc.left, rc.top, rc.right, rc.bottom);
+            SelectObject(mem_dc, old_pen);
+            DeleteObject(border_pen);
+
+            /* Circular icon badge (accent blue) */
+            int icon_cx = 32;
+            int icon_cy = (s_status_progress_pct >= 0) ? 34 : 38;
+            int icon_r = 16;
+            COLORREF icon_bg = th->text_accent_blue;
+            HBRUSH icon_brush = CreateSolidBrush(icon_bg);
+            HPEN icon_pen = CreatePen(PS_SOLID, 1, icon_bg);
+            SelectObject(mem_dc, icon_brush);
+            SelectObject(mem_dc, icon_pen);
+            Ellipse(mem_dc, icon_cx - icon_r, icon_cy - icon_r, icon_cx + icon_r, icon_cy + icon_r);
+            DeleteObject(icon_brush);
+            DeleteObject(icon_pen);
+
+            /* Draw 'i' inside circle */
+            SetBkMode(mem_dc, TRANSPARENT);
+            SetTextColor(mem_dc, RGB(255, 255, 255));
+            HFONT icon_font = g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+            HFONT old_f = (HFONT)SelectObject(mem_dc, icon_font);
+            RECT rc_icon = { icon_cx - icon_r, icon_cy - icon_r, icon_cx + icon_r, icon_cy + icon_r };
+            DrawTextA(mem_dc, "i", 1, &rc_icon, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+            /* Title */
+            SetTextColor(mem_dc, th->text_primary);
+            SelectObject(mem_dc, g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            RECT rc_title = { 58, (s_status_progress_pct >= 0) ? 12 : 16, rc.right - 18, (s_status_progress_pct >= 0) ? 32 : 36 };
+            char win_title[128] = {0};
+            GetWindowTextA(hwnd, win_title, sizeof(win_title));
+            DrawTextA(mem_dc, win_title, -1, &rc_title, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+
+            /* Status message */
+            SetTextColor(mem_dc, th->text_secondary);
+            SelectObject(mem_dc, g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            RECT rc_msg = { 58, (s_status_progress_pct >= 0) ? 34 : 38, rc.right - 18, (s_status_progress_pct >= 0) ? 56 : 62 };
+            DrawTextA(mem_dc, s_status_msg, -1, &rc_msg, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+
+            /* Progress bar if s_status_progress_pct >= 0 */
+            if (s_status_progress_pct >= 0) {
+                int bar_x = 58;
+                int bar_y = 60;
+                int bar_w = rc.right - 20 - bar_x;
+                int bar_h = 18;
+                RECT rc_bar_bg = { bar_x, bar_y, bar_x + bar_w, bar_y + bar_h };
+                HBRUSH bar_bg_br = CreateSolidBrush(is_dark ? RGB(35, 42, 54) : RGB(226, 232, 240));
+                FillRect(mem_dc, &rc_bar_bg, bar_bg_br);
+                DeleteObject(bar_bg_br);
+
+                HPEN pbd_pen = CreatePen(PS_SOLID, 1, is_dark ? RGB(55, 65, 80) : RGB(200, 210, 225));
+                HPEN old_p = (HPEN)SelectObject(mem_dc, pbd_pen);
+                SelectObject(mem_dc, GetStockObject(NULL_BRUSH));
+                Rectangle(mem_dc, rc_bar_bg.left, rc_bar_bg.top, rc_bar_bg.right, rc_bar_bg.bottom);
+                SelectObject(mem_dc, old_p);
+                DeleteObject(pbd_pen);
+
+                int fill_w = (int)((double)(bar_w - 4) * ((double)s_status_progress_pct / 100.0));
+                if (fill_w > bar_w - 4) fill_w = bar_w - 4;
+                if (fill_w > 0) {
+                    RECT rc_bar_fill = { bar_x + 2, bar_y + 2, bar_x + 2 + fill_w, bar_y + bar_h - 2 };
+                    HBRUSH bar_fill_br = CreateSolidBrush(th->text_accent_blue);
+                    FillRect(mem_dc, &rc_bar_fill, bar_fill_br);
+                    DeleteObject(bar_fill_br);
+                }
+
+                char pct_str[32];
+                snprintf(pct_str, sizeof(pct_str), "%d%%", s_status_progress_pct);
+                SetTextColor(mem_dc, RGB(255, 255, 255));
+                SelectObject(mem_dc, g_ui_state.font_mono_bold ? g_ui_state.font_mono_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+                DrawTextA(mem_dc, pct_str, -1, &rc_bar_bg, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
+            }
+
+            SelectObject(mem_dc, old_f);
+            BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem_dc, 0, 0, SRCCOPY);
+            SelectObject(mem_dc, old_bm);
+            DeleteObject(mem_bm);
+            DeleteDC(mem_dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_CLOSE:
+            return 0; // Prevent closing while operation is active
+        case WM_DESTROY:
+            s_hwnd_status_modal = NULL;
+            return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+static void update_status_modal_show(HWND parent_hwnd, const char *title, const char *msg) {
+    strncpy(s_status_msg, msg ? msg : "Processing...", sizeof(s_status_msg) - 1);
+    s_status_progress_pct = -1;
+
+    if (s_hwnd_status_modal && IsWindow(s_hwnd_status_modal)) {
+        if (title) SetWindowTextA(s_hwnd_status_modal, title);
+        InvalidateRect(s_hwnd_status_modal, NULL, TRUE);
+        UpdateWindow(s_hwnd_status_modal);
+        return;
+    }
+
+    HINSTANCE hinst = GetModuleHandle(NULL);
+    static bool s_status_class_registered = false;
+    if (!s_status_class_registered) {
+        WNDCLASSA wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.lpfnWndProc   = StatusModalWndProc;
+        wc.hInstance     = hinst;
+        wc.lpszClassName = "ZCUpdateStatusModal";
+        wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
+        RegisterClassA(&wc);
+        s_status_class_registered = true;
+    }
+
+    int dlg_w = 420;
+    int dlg_h = 76;
+
+    RECT rc_parent = {0};
+    if (parent_hwnd && IsWindow(parent_hwnd)) {
+        GetWindowRect(parent_hwnd, &rc_parent);
+    } else if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+        GetWindowRect(g_ui_state.hwnd, &rc_parent);
+    } else {
+        GetWindowRect(GetDesktopWindow(), &rc_parent);
+    }
+
+    int cx = rc_parent.left + ((rc_parent.right - rc_parent.left) - dlg_w) / 2;
+    int cy = rc_parent.top + ((rc_parent.bottom - rc_parent.top) - dlg_h) / 2;
+    HWND hwnd_owner = (parent_hwnd && IsWindow(parent_hwnd)) ? parent_hwnd : g_ui_state.hwnd;
+
+    s_hwnd_status_modal = CreateWindowExA(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        "ZCUpdateStatusModal",
+        title ? title : "Please Wait",
+        WS_POPUP | WS_VISIBLE,
+        cx, cy, dlg_w, dlg_h,
+        hwnd_owner, NULL, hinst, NULL
+    );
+
+    if (s_hwnd_status_modal) {
+        UpdateWindow(s_hwnd_status_modal);
+    }
+}
+
+static void update_status_modal_set_text(const char *msg) {
+    if (!msg) return;
+    strncpy(s_status_msg, msg, sizeof(s_status_msg) - 1);
+    if (s_hwnd_status_modal && IsWindow(s_hwnd_status_modal)) {
+        PostMessageA(s_hwnd_status_modal, WM_APP_UPDATE_STATUS_TEXT, 0, 0);
+    }
+}
+
+static void update_status_modal_set_progress(int progress) {
+    s_status_progress_pct = progress;
+    if (s_hwnd_status_modal && IsWindow(s_hwnd_status_modal)) {
+        int target_h = (progress >= 0) ? 98 : 76;
+        SetWindowPos(s_hwnd_status_modal, NULL, 0, 0, 420, target_h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        PostMessageA(s_hwnd_status_modal, WM_APP_UPDATE_STATUS_TEXT, 0, 0);
+    }
+}
+
+static void update_status_modal_close(HWND parent_hwnd) {
+    if (s_hwnd_status_modal && IsWindow(s_hwnd_status_modal)) {
+        DestroyWindow(s_hwnd_status_modal);
+        s_hwnd_status_modal = NULL;
+    }
+    HWND p = (parent_hwnd && IsWindow(parent_hwnd)) ? parent_hwnd : g_ui_state.hwnd;
+    if (p && IsWindow(p)) {
+        EnableWindow(p, TRUE);
+        SetForegroundWindow(p);
+    }
+}
+
+/* ========================================================================= */
+/* Themed Notice & Confirmation Modal Dialog (100% ZuPather Parity)          */
+/* ========================================================================= */
+#define ID_NOTICE_BTN_OK     4030
+#define ID_NOTICE_BTN_CANCEL 4031
+
+typedef struct {
+    const char *title;
+    const char *header;
+    const char *body;
+    int dlg_w;
+    int dlg_h;
+    int client_w;
+    int client_h;
+    int hdr_h;
+    int body_h;
+    ZCClayModalLayout clay_layout;
+    HWND hwnd_btn_ok;
+    HWND hwnd_btn_cancel;
+    bool has_cancel;
+    bool result;
+    bool is_done;
+} ThemedNoticeData;
+
+static LRESULT CALLBACK ThemedNoticeModalProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    const zc_theme_colors_t *th = zc_get_theme();
+    ThemedNoticeData *data = (ThemedNoticeData*)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+    bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
+
+    switch (msg) {
+        case WM_CREATE: {
+            CREATESTRUCTA *cs = (CREATESTRUCTA*)lParam;
+            data = (ThemedNoticeData*)cs->lpCreateParams;
+            SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)data);
+            if (!data) return 0;
+
+            HINSTANCE hinst = cs->hInstance;
+            HWND btn_ok = CreateWindowA(
+                "BUTTON", "OK",
+                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                0, 0, 92, 28, hwnd, (HMENU)ID_NOTICE_BTN_OK, hinst, NULL
+            );
+            data->hwnd_btn_ok = btn_ok;
+
+            if (data->has_cancel) {
+                HWND btn_cancel = CreateWindowA(
+                    "BUTTON", "Cancel",
+                    WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                    0, 0, 92, 28, hwnd, (HMENU)ID_NOTICE_BTN_CANCEL, hinst, NULL
+                );
+                data->hwnd_btn_cancel = btn_cancel;
+            }
+
+            if (data->clay_layout.dialog_height > 0) {
+                SetWindowPos(btn_ok, NULL, data->clay_layout.rc_btn_primary.left, data->clay_layout.rc_btn_primary.top,
+                             data->clay_layout.rc_btn_primary.right - data->clay_layout.rc_btn_primary.left,
+                             data->clay_layout.rc_btn_primary.bottom - data->clay_layout.rc_btn_primary.top, SWP_NOZORDER);
+                if (data->has_cancel && data->hwnd_btn_cancel) {
+                    SetWindowPos(data->hwnd_btn_cancel, NULL, data->clay_layout.rc_btn_cancel.left, data->clay_layout.rc_btn_cancel.top,
+                                 data->clay_layout.rc_btn_cancel.right - data->clay_layout.rc_btn_cancel.left,
+                                 data->clay_layout.rc_btn_cancel.bottom - data->clay_layout.rc_btn_cancel.top, SWP_NOZORDER);
+                }
+            }
+            return 0;
+        }
+
+        case WM_ERASEBKGND:
+            return 1;
+
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc_client;
+            GetClientRect(hwnd, &rc_client);
+
+            HDC mem_dc = CreateCompatibleDC(hdc);
+            HBITMAP mem_bm = CreateCompatibleBitmap(hdc, rc_client.right, rc_client.bottom);
+            HBITMAP old_bm = (HBITMAP)SelectObject(mem_dc, mem_bm);
+
+            /* Fill solid background matching active theme (darker bar_bg for contrast) */
+            HBRUSH bg_brush = CreateSolidBrush(th->bar_bg);
+            FillRect(mem_dc, &rc_client, bg_brush);
+            DeleteObject(bg_brush);
+
+            if (data) {
+                /* Accent circular info / warning badge on the left */
+                bool is_warn = data->has_cancel;
+                COLORREF badge_col = is_warn ? (is_dark ? RGB(229, 140, 30) : RGB(210, 120, 20)) : th->text_accent_blue;
+                const char *badge_symbol = is_warn ? "!" : "i";
+
+                HBRUSH badge_brush = CreateSolidBrush(badge_col);
+                HPEN null_pen = (HPEN)GetStockObject(NULL_PEN);
+                HPEN old_pen = (HPEN)SelectObject(mem_dc, null_pen);
+                HBRUSH old_brush = (HBRUSH)SelectObject(mem_dc, badge_brush);
+                Ellipse(mem_dc, data->clay_layout.rc_badge.left, data->clay_layout.rc_badge.top,
+                             data->clay_layout.rc_badge.right, data->clay_layout.rc_badge.bottom);
+                SelectObject(mem_dc, old_brush);
+                SelectObject(mem_dc, old_pen);
+                DeleteObject(badge_brush);
+
+                /* Centered glyph */
+                SetBkMode(mem_dc, TRANSPARENT);
+                SetTextColor(mem_dc, RGB(255, 255, 255));
+                HFONT hfont_icon = g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+                HFONT old_font = (HFONT)SelectObject(mem_dc, hfont_icon);
+                RECT rc_icon = data->clay_layout.rc_badge;
+                rc_icon.bottom -= 2;
+                DrawTextA(mem_dc, badge_symbol, -1, &rc_icon, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+
+                /* Header Title */
+                SetTextColor(mem_dc, th->text_primary);
+                HFONT hfont_hdr = g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+                SelectObject(mem_dc, hfont_hdr);
+                if (data->header) {
+                    DrawTextA(mem_dc, data->header, -1, &data->clay_layout.rc_header, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+                }
+
+                /* Multi-line Body text */
+                SetTextColor(mem_dc, th->text_secondary);
+                HFONT hfont_body = g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+                SelectObject(mem_dc, hfont_body);
+                if (data->body) {
+                    DrawTextA(mem_dc, data->body, -1, &data->clay_layout.rc_body, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+                }
+
+                SelectObject(mem_dc, old_font);
+            }
+
+            BitBlt(hdc, 0, 0, rc_client.right, rc_client.bottom, mem_dc, 0, 0, SRCCOPY);
+            SelectObject(mem_dc, old_bm);
+            DeleteObject(mem_bm);
+            DeleteDC(mem_dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        case WM_DRAWITEM: {
+            LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
+            if (dis->CtlType == ODT_BUTTON) {
+                bool is_pressed = (dis->itemState & ODS_SELECTED) != 0;
+                bool is_cancel = (dis->CtlID == ID_NOTICE_BTN_CANCEL);
+
+                COLORREF bg_color;
+                COLORREF border_color;
+                COLORREF text_color;
+
+                if (is_cancel) {
+                    bg_color = is_pressed ? th->btn_bg_pressed : th->btn_bg;
+                    border_color = th->btn_border;
+                    text_color = th->btn_text;
+                } else {
+                    bg_color = is_pressed ? (is_dark ? RGB(72, 145, 210) : RGB(18, 70, 140)) : th->text_accent_blue;
+                    border_color = bg_color;
+                    text_color = is_dark ? RGB(12, 15, 20) : RGB(255, 255, 255);
+                }
+
+                HBRUSH bg_brush = CreateSolidBrush(bg_color);
+                FillRect(dis->hDC, &dis->rcItem, bg_brush);
+                DeleteObject(bg_brush);
+
+                HPEN pen = CreatePen(PS_SOLID, 1, border_color);
+                HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
+                SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
+                Rectangle(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom);
+                SelectObject(dis->hDC, old_pen);
+                DeleteObject(pen);
+
+                char text[32] = {0};
+                GetWindowTextA(dis->hwndItem, text, sizeof(text));
+
+                SetBkMode(dis->hDC, TRANSPARENT);
+                SetTextColor(dis->hDC, text_color);
+                HFONT hfont_btn = (!is_cancel && g_ui_state.font_primary_bold) ? g_ui_state.font_primary_bold : (g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+                HFONT old_font = (HFONT)SelectObject(dis->hDC, hfont_btn);
+
+                RECT rc_t = dis->rcItem;
+                if (is_pressed) { rc_t.left += 1; rc_t.top += 1; }
+                DrawTextA(dis->hDC, text, -1, &rc_t, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                SelectObject(dis->hDC, old_font);
+                return TRUE;
+            }
+            break;
+        }
+
+        case WM_KEYDOWN: {
+            if (wParam == VK_ESCAPE) {
+                if (data) data->is_done = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_COMMAND: {
+            int cmd = LOWORD(wParam);
+            if (cmd == ID_NOTICE_BTN_OK || cmd == IDOK) {
+                if (data) {
+                    data->result = true;
+                    data->is_done = true;
+                }
+                DestroyWindow(hwnd);
+                return 0;
+            } else if (cmd == ID_NOTICE_BTN_CANCEL || cmd == IDCANCEL) {
+                if (data) {
+                    data->result = false;
+                    data->is_done = true;
+                }
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_CLOSE:
+            if (data) {
+                data->result = false;
+                data->is_done = true;
+            }
+            DestroyWindow(hwnd);
+            return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+bool zc_show_themed_notice_dialog_ex(
+    HWND parent_hwnd,
+    const char *title,
+    const char *header,
+    const char *body,
+    int dlg_w,
+    bool has_cancel
+) {
+    HINSTANCE hinst = GetModuleHandle(NULL);
+    static bool s_notice_class_registered = false;
+    if (!s_notice_class_registered) {
+        WNDCLASSA wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.lpfnWndProc   = ThemedNoticeModalProc;
+        wc.hInstance     = hinst;
+        wc.lpszClassName = "ZCNoticeModal";
+        wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
+        RegisterClassA(&wc);
+        s_notice_class_registered = true;
+    }
+
+    if (dlg_w <= 0) dlg_w = 520;
+
+    int client_w = dlg_w;
+    int icon_x = 22;
+    int icon_d = 36;
+    int text_x = icon_x + icon_d + 16;
+    int text_r = client_w - 24;
+    int text_w = text_r - text_x;
+    if (text_w < 120) text_w = 120;
+
+    HDC screen_dc = GetDC(NULL);
+    HFONT hfont_hdr = g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+    HFONT old_f = (HFONT)SelectObject(screen_dc, hfont_hdr);
+    RECT rc_calc_hdr = { 0, 0, text_w, 0 };
+    DrawTextA(screen_dc, (header && header[0]) ? header : "", -1, &rc_calc_hdr, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    int hdr_h = rc_calc_hdr.bottom - rc_calc_hdr.top;
+    if (hdr_h < 24) hdr_h = 24;
+
+    HFONT hfont_body = g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+    SelectObject(screen_dc, hfont_body);
+    RECT rc_calc_b = { 0, 0, text_w, 0 };
+    DrawTextA(screen_dc, (body && body[0]) ? body : "", -1, &rc_calc_b, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    int body_h = rc_calc_b.bottom - rc_calc_b.top;
+    SelectObject(screen_dc, old_f);
+    ReleaseDC(NULL, screen_dc);
+
+    ZCClayModalLayout clay_layout;
+    zc_clay_layout_modal(client_w, hdr_h, body_h, has_cancel, 92, 28, &clay_layout);
+    int client_h = clay_layout.dialog_height;
+
+    RECT rc_dlg = { 0, 0, client_w, client_h };
+    AdjustWindowRectEx(&rc_dlg, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
+    int final_dlg_w = rc_dlg.right - rc_dlg.left;
+    int final_dlg_h = rc_dlg.bottom - rc_dlg.top;
+
+    RECT rc_parent = {0};
+    if (parent_hwnd && IsWindow(parent_hwnd)) {
+        GetWindowRect(parent_hwnd, &rc_parent);
+    } else if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+        GetWindowRect(g_ui_state.hwnd, &rc_parent);
+    } else {
+        GetWindowRect(GetDesktopWindow(), &rc_parent);
+    }
+    int cx = rc_parent.left + ((rc_parent.right - rc_parent.left) - final_dlg_w) / 2;
+    int cy = rc_parent.top + ((rc_parent.bottom - rc_parent.top) - final_dlg_h) / 2;
+
+    ThemedNoticeData data;
+    memset(&data, 0, sizeof(data));
+    data.title = title;
+    data.header = header;
+    data.body = body;
+    data.dlg_w = final_dlg_w;
+    data.dlg_h = final_dlg_h;
+    data.client_w = client_w;
+    data.client_h = client_h;
+    data.hdr_h = hdr_h;
+    data.body_h = body_h;
+    data.clay_layout = clay_layout;
+    data.has_cancel = has_cancel;
+    data.result = false;
+    data.is_done = false;
+
+    HWND hwnd_owner = (parent_hwnd && IsWindow(parent_hwnd)) ? parent_hwnd : g_ui_state.hwnd;
+    BOOL parent_was_enabled = TRUE;
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        parent_was_enabled = IsWindowEnabled(hwnd_owner);
+        if (parent_was_enabled) EnableWindow(hwnd_owner, FALSE);
+    }
+
+    HWND hwnd_dlg = CreateWindowExA(
+        WS_EX_DLGMODALFRAME, "ZCNoticeModal",
+        (title && title[0]) ? title : "Notice",
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+        cx, cy, final_dlg_w, final_dlg_h,
+        hwnd_owner, NULL, hinst, &data
+    );
+
+    update_window_theme_attributes(hwnd_dlg, g_ui_state.theme == ZC_THEME_DARK);
+    if (data.hwnd_btn_ok) SetFocus(data.hwnd_btn_ok);
+
+    MSG msg;
+    while (!data.is_done && IsWindow(hwnd_dlg) && GetMessageA(&msg, NULL, 0, 0)) {
+        if (data.is_done) break;
+        if (msg.message == WM_KEYDOWN) {
+            if (msg.wParam == VK_RETURN) {
+                data.result = true;
+                data.is_done = true;
+                DestroyWindow(hwnd_dlg);
+                break;
+            } else if (msg.wParam == VK_ESCAPE) {
+                data.result = false;
+                data.is_done = true;
+                DestroyWindow(hwnd_dlg);
+                break;
+            }
+        }
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        if (parent_was_enabled) EnableWindow(hwnd_owner, TRUE);
+        SetForegroundWindow(hwnd_owner);
+        SetFocus(hwnd_owner);
+    }
+
+    return data.result;
+}
+
+void zc_show_themed_notice_dialog(HWND parent_hwnd, const char *title, const char *header, const char *body) {
+    zc_show_themed_notice_dialog_ex(parent_hwnd, title, header, body, 520, false);
+}
+
+bool zc_show_themed_confirm_dialog(HWND parent_hwnd, const char *title, const char *header, const char *body) {
+    return zc_show_themed_notice_dialog_ex(parent_hwnd, title, header, body, 520, true);
+}
+
+static void show_themed_notice_dialog(HWND parent_hwnd, const char *title, const char *heading, const char *msg) {
+    zc_show_themed_notice_dialog(parent_hwnd, title, heading, msg);
+}
+
+/* ========================================================================= */
+/* Update Download & Atomic Self-Swap Engine                                  */
+/* ========================================================================= */
+static void download_and_apply_update(HWND parent_hwnd, const char *download_url, const char *asset_name, const char *html_url, bool is_lite) {
+    if (!download_url || !download_url[0]) return;
+
+    char exe_path[MAX_PATH] = {0};
+    GetModuleFileNameA(NULL, exe_path, sizeof(exe_path));
+    char exe_dir[MAX_PATH] = {0};
+    strncpy(exe_dir, exe_path, sizeof(exe_dir) - 1);
+    char *p_slash = strrchr(exe_dir, '\\');
+    if (p_slash) *p_slash = '\0';
+
+    char target_binary_name[64];
+    snprintf(target_binary_name, sizeof(target_binary_name), "%s", is_lite ? "ZuCompleluxe-lite.exe" : "ZuCompleluxe.exe");
+
+    char new_path[MAX_PATH] = {0};
+    snprintf(new_path, sizeof(new_path), "%s\\%s_new.exe", exe_dir, is_lite ? "ZuCompleluxe-lite" : "ZuCompleluxe");
+
+    char old_path[MAX_PATH] = {0};
+    snprintf(old_path, sizeof(old_path), "%s\\%s.old", exe_dir, is_lite ? "ZuCompleluxe-lite.exe" : "ZuCompleluxe.exe");
+
+    char zip_path[MAX_PATH] = {0};
+    snprintf(zip_path, sizeof(zip_path), "%s\\%s_update.zip", exe_dir, is_lite ? "ZuCompleluxe-lite" : "ZuCompleluxe");
+
+    bool is_zip = (strstr(asset_name, ".zip") != NULL) || (strstr(download_url, ".zip") != NULL);
+    const char *target_dl_path = is_zip ? zip_path : new_path;
+
+    update_status_modal_show(parent_hwnd, "Downloading Update", "Connecting to GitHub...");
+
+    HCURSOR hPrevCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
+    bool download_ok = false;
+
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        if (attempt > 1) {
+            char retry_msg[128];
+            snprintf(retry_msg, sizeof(retry_msg), "Download interrupted, retrying (Attempt %d of 3)...", attempt);
+            update_status_modal_set_text(retry_msg);
+            update_status_modal_set_progress(-1);
+            Sleep(800 * attempt);
+        }
+
+        DWORD access_type = (attempt == 2) ? INTERNET_OPEN_TYPE_PRECONFIG : INTERNET_OPEN_TYPE_DIRECT;
+        HINTERNET hInternet = InternetOpenA("ZuCompleluxe-Updater/" ZC_APP_VERSION_STR, access_type, NULL, NULL, 0);
+        if (!hInternet) continue;
+
+        DWORD timeout_connect = 15000;
+        DWORD timeout_receive = 20000;
+        InternetSetOptionA(hInternet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout_connect, sizeof(timeout_connect));
+        InternetSetOptionA(hInternet, INTERNET_OPTION_SEND_TIMEOUT, &timeout_connect, sizeof(timeout_connect));
+        InternetSetOptionA(hInternet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout_receive, sizeof(timeout_receive));
+
+        HINTERNET hUrl = InternetOpenUrlA(hInternet, download_url, NULL, 0,
+                                          INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_KEEP_CONNECTION, 0);
+        if (!hUrl) {
+            InternetCloseHandle(hInternet);
+            continue;
+        }
+
+        DWORD status_code = 0;
+        DWORD status_len = sizeof(status_code);
+        if (HttpQueryInfoA(hUrl, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status_code, &status_len, NULL)) {
+            if (status_code != 200) {
+                InternetCloseHandle(hUrl);
+                InternetCloseHandle(hInternet);
+                continue;
+            }
+        }
+
+        DWORD content_len = 0;
+        DWORD cl_size = sizeof(content_len);
+        bool has_content_len = (HttpQueryInfoA(hUrl, HTTP_QUERY_CONTENT_LENGTH | HTTP_QUERY_FLAG_NUMBER, &content_len, &cl_size, NULL) && content_len > 0);
+
+        FILE *fp = fopen(target_dl_path, "wb");
+        if (!fp) {
+            InternetCloseHandle(hUrl);
+            InternetCloseHandle(hInternet);
+            break;
+        }
+
+        char chunk[16384];
+        DWORD bytes_read = 0;
+        DWORD total_downloaded = 0;
+        bool chunk_ok = true;
+
+        while (InternetReadFile(hUrl, chunk, sizeof(chunk), &bytes_read) && bytes_read > 0) {
+            if (fwrite(chunk, 1, bytes_read, fp) != bytes_read) {
+                chunk_ok = false;
+                break;
+            }
+            total_downloaded += bytes_read;
+
+            char prog_msg[128];
+            if (has_content_len) {
+                int pct = (int)((double)total_downloaded * 100.0 / (double)content_len);
+                snprintf(prog_msg, sizeof(prog_msg), "Downloading update: %lu KB / %lu KB...",
+                         total_downloaded / 1024, content_len / 1024);
+                update_status_modal_set_progress(pct);
+            } else {
+                snprintf(prog_msg, sizeof(prog_msg), "Downloading update: %lu KB...", total_downloaded / 1024);
+                update_status_modal_set_progress(-1);
+            }
+            update_status_modal_set_text(prog_msg);
+
+            MSG msg;
+            while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageA(&msg);
+            }
+        }
+
+        fclose(fp);
+        InternetCloseHandle(hUrl);
+        InternetCloseHandle(hInternet);
+
+        if (chunk_ok && total_downloaded > 200000) {
+            download_ok = true;
+            break;
+        }
+
+        DeleteFileA(target_dl_path);
+    }
+
+    SetCursor(hPrevCursor);
+
+    if (!download_ok) {
+        update_status_modal_close(parent_hwnd);
+        DeleteFileA(target_dl_path);
+        show_themed_notice_dialog(parent_hwnd, "Update Download Failed", "Download Interrupted",
+                                  "Could not download the update package after 3 attempts.\nPlease check your connection or download directly from GitHub.");
+        ShellExecuteA(parent_hwnd, "open", (html_url && html_url[0]) ? html_url : (is_lite ? ZC_GITHUB_REPO_LITE_URL : ZC_GITHUB_REPO_FULL_URL), NULL, NULL, SW_SHOWNORMAL);
+        return;
+    }
+
+    // Extract binary from ZIP archive in pure C via zlib
+    if (is_zip) {
+        char extract_msg[128];
+        snprintf(extract_msg, sizeof(extract_msg), "Extracting and verifying %s...", target_binary_name);
+        update_status_modal_set_text(extract_msg);
+        update_status_modal_set_progress(-1);
+
+        MSG msg;
+        while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+
+        DeleteFileA(new_path);
+        bool extracted = zip_extract_file(zip_path, target_binary_name, new_path);
+        DeleteFileA(zip_path);
+
+        if (!extracted) {
+            update_status_modal_close(parent_hwnd);
+            DeleteFileA(new_path);
+            show_themed_notice_dialog(parent_hwnd, "Update Extraction Failed", "Archive Corrupted",
+                                      "Could not extract the binary from the downloaded archive.\nOpening the release page in your browser...");
+            ShellExecuteA(parent_hwnd, "open", (html_url && html_url[0]) ? html_url : (is_lite ? ZC_GITHUB_REPO_LITE_URL : ZC_GITHUB_REPO_FULL_URL), NULL, NULL, SW_SHOWNORMAL);
+            return;
+        }
+    }
+
+    // Verify PE signature & size (> 200 KB, 'M', 'Z')
+    update_status_modal_set_text("Verifying binary integrity...");
+    FILE *fnew = fopen(new_path, "rb");
+    if (!fnew) {
+        update_status_modal_close(parent_hwnd);
+        ShellExecuteA(parent_hwnd, "open", (html_url && html_url[0]) ? html_url : (is_lite ? ZC_GITHUB_REPO_LITE_URL : ZC_GITHUB_REPO_FULL_URL), NULL, NULL, SW_SHOWNORMAL);
+        return;
+    }
+    fseek(fnew, 0, SEEK_END);
+    long new_size = ftell(fnew);
+    fseek(fnew, 0, SEEK_SET);
+    uint8_t magic[2] = {0};
+    size_t n_read = fread(magic, 1, 2, fnew);
+    fclose(fnew);
+
+    if (n_read != 2 || new_size < 200000 || magic[0] != 'M' || magic[1] != 'Z') {
+        update_status_modal_close(parent_hwnd);
+        DeleteFileA(new_path);
+        show_themed_notice_dialog(parent_hwnd, "Update Verification Failed", "Invalid Binary",
+                                  "The downloaded binary appears to be corrupted or invalid.\nOpening release page...");
+        ShellExecuteA(parent_hwnd, "open", (html_url && html_url[0]) ? html_url : (is_lite ? ZC_GITHUB_REPO_LITE_URL : ZC_GITHUB_REPO_FULL_URL), NULL, NULL, SW_SHOWNORMAL);
+        return;
+    }
+
+    // Atomic In-Process Swap
+    update_status_modal_set_text("Applying update and restarting...");
+    DeleteFileA(old_path);
+    if (!MoveFileExA(exe_path, old_path, MOVEFILE_REPLACE_EXISTING)) {
+        update_status_modal_close(parent_hwnd);
+        DeleteFileA(new_path);
+        show_themed_notice_dialog(parent_hwnd, "Update Failed", "Access Denied",
+                                  "Could not rename current executable. Please check folder permissions.");
+        return;
+    }
+
+    if (!MoveFileExA(new_path, exe_path, MOVEFILE_REPLACE_EXISTING)) {
+        // Rollback
+        MoveFileExA(old_path, exe_path, MOVEFILE_REPLACE_EXISTING);
+        update_status_modal_close(parent_hwnd);
+        DeleteFileA(new_path);
+        show_themed_notice_dialog(parent_hwnd, "Update Failed", "Rollback Successful",
+                                  "Could not place new executable. The previous version was restored safely.");
+        return;
+    }
+
+    // Launch new binary and exit cleanly
+    STARTUPINFOA si = { sizeof(si) };
+    PROCESS_INFORMATION pi = {0};
+    if (CreateProcessA(exe_path, NULL, NULL, NULL, FALSE, 0, NULL, exe_dir, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        update_status_modal_close(parent_hwnd);
+        ExitProcess(0);
+    } else {
+        // Rollback if spawn failed
+        MoveFileExA(old_path, exe_path, MOVEFILE_REPLACE_EXISTING);
+        update_status_modal_close(parent_hwnd);
+        show_themed_notice_dialog(parent_hwnd, "Launch Failed", "Rollback Successful",
+                                  "Failed to start the new version. Restored previous version.");
+    }
+}
+
+/* ========================================================================= */
+/* Update Prompt Modal Dialog                                                */
+/* ========================================================================= */
+typedef struct {
+    ZCUpdateCheckResult res;
+    HWND hwnd_btn_now;
+    HWND hwnd_btn_github;
+    HWND hwnd_btn_later;
+    bool is_done;
+} UpdateModalData;
+
+static LRESULT CALLBACK UpdateModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    UpdateModalData *data = (UpdateModalData*)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+    switch (msg) {
+        case WM_CREATE: {
+            CREATESTRUCTA *cs = (CREATESTRUCTA*)lParam;
+            data = (UpdateModalData*)cs->lpCreateParams;
+            SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)data);
+
+            update_window_theme_attributes(hwnd, g_ui_state.theme == ZC_THEME_DARK);
+
+            HINSTANCE hinst = GetModuleHandle(NULL);
+            data->hwnd_btn_now = CreateWindowA("BUTTON", "Update Now", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                               24, 280, 140, 32, hwnd, (HMENU)ID_UPDATE_BTN_NOW, hinst, NULL);
+            data->hwnd_btn_github = CreateWindowA("BUTTON", "View on GitHub", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                                  174, 280, 140, 32, hwnd, (HMENU)ID_UPDATE_BTN_GITHUB, hinst, NULL);
+            data->hwnd_btn_later = CreateWindowA("BUTTON", "Later", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                                 324, 280, 100, 32, hwnd, (HMENU)ID_UPDATE_BTN_LATER, hinst, NULL);
+            return 0;
+        }
+
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+
+            bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
+            COLORREF bg_col = is_dark ? RGB(26, 30, 38) : RGB(242, 245, 250);
+            COLORREF border_col = is_dark ? RGB(55, 65, 82) : RGB(200, 210, 225);
+            COLORREF text_primary = is_dark ? RGB(225, 230, 240) : RGB(24, 28, 36);
+            COLORREF text_sec = is_dark ? RGB(140, 148, 160) : RGB(100, 110, 125);
+            COLORREF text_accent = is_dark ? RGB(90, 205, 255) : RGB(0, 102, 204);
+
+            HBRUSH br = CreateSolidBrush(bg_col);
+            FillRect(hdc, &rc, br);
+            DeleteObject(br);
+
+            HPEN pen = CreatePen(PS_SOLID, 1, border_col);
+            HPEN old_pen = (HPEN)SelectObject(hdc, pen);
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Rectangle(hdc, rc.left, rc.top, rc.right, rc.bottom);
+            SelectObject(hdc, old_pen);
+            DeleteObject(pen);
+
+            SetBkMode(hdc, TRANSPARENT);
+
+            // Title
+            SetTextColor(hdc, text_accent);
+            SelectObject(hdc, g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            RECT rc_title = { 24, 18, rc.right - 24, 46 };
+            DrawTextA(hdc, "New Version Available!", -1, &rc_title, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            // Version info
+            char ver_line[256];
+            snprintf(ver_line, sizeof(ver_line), "Latest Release: %s (Current: %s)",
+                     data ? data->res.latest_tag : "Unknown", ZC_APP_VERSION_STR);
+            SetTextColor(hdc, text_primary);
+            SelectObject(hdc, g_ui_state.font_primary_bold ? g_ui_state.font_primary_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            RECT rc_ver = { 24, 48, rc.right - 24, 72 };
+            DrawTextA(hdc, ver_line, -1, &rc_ver, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            // Notes Preview Card
+            RECT rc_notes_card = { 24, 80, rc.right - 24, 260 };
+            HBRUSH card_br = CreateSolidBrush(is_dark ? RGB(32, 38, 48) : RGB(255, 255, 255));
+            HPEN card_pen = CreatePen(PS_SOLID, 1, border_col);
+            old_pen = (HPEN)SelectObject(hdc, card_pen);
+            HBRUSH old_br = (HBRUSH)SelectObject(hdc, card_br);
+            RoundRect(hdc, rc_notes_card.left, rc_notes_card.top, rc_notes_card.right, rc_notes_card.bottom, 6, 6);
+            SelectObject(hdc, old_br);
+            SelectObject(hdc, old_pen);
+            DeleteObject(card_br);
+            DeleteObject(card_pen);
+
+            RECT rc_notes_text = { rc_notes_card.left + 10, rc_notes_card.top + 10, rc_notes_card.right - 10, rc_notes_card.bottom - 10 };
+            SetTextColor(hdc, text_sec);
+            SelectObject(hdc, g_ui_state.font_mono_regular ? g_ui_state.font_mono_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            const char *notes = (data && data->res.release_notes[0]) ? data->res.release_notes : "(No release notes provided)";
+            DrawTextA(hdc, notes, -1, &rc_notes_text, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        case WM_DRAWITEM: {
+            LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
+            if (dis->CtlType == ODT_BUTTON) {
+                bool is_pressed = (dis->itemState & ODS_SELECTED) != 0;
+                bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
+                int cid = dis->CtlID;
+
+                COLORREF bg_col;
+                COLORREF text_col;
+                COLORREF border_col;
+
+                if (cid == ID_UPDATE_BTN_NOW) {
+                    bg_col = is_pressed ? RGB(20, 85, 160) : (is_dark ? RGB(90, 205, 255) : RGB(0, 102, 204));
+                    border_col = bg_col;
+                    text_col = is_dark ? RGB(12, 15, 20) : RGB(255, 255, 255);
+                } else if (cid == ID_UPDATE_BTN_GITHUB) {
+                    bg_col = is_dark ? RGB(36, 42, 54) : RGB(230, 235, 245);
+                    border_col = is_dark ? RGB(70, 80, 96) : RGB(190, 200, 215);
+                    text_col = is_dark ? RGB(225, 230, 240) : RGB(24, 28, 36);
+                } else {
+                    bg_col = is_dark ? RGB(36, 42, 54) : RGB(230, 235, 245);
+                    border_col = is_dark ? RGB(70, 80, 96) : RGB(190, 200, 215);
+                    text_col = is_dark ? RGB(160, 168, 180) : RGB(100, 110, 125);
+                }
+
+                HBRUSH bg_brush = CreateSolidBrush(bg_col);
+                FillRect(dis->hDC, &dis->rcItem, bg_brush);
+                DeleteObject(bg_brush);
+
+                HPEN pen = CreatePen(PS_SOLID, 1, border_col);
+                HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
+                SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
+                RoundRect(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom, 4, 4);
+                SelectObject(dis->hDC, old_pen);
+                DeleteObject(pen);
+
+                char text[64] = {0};
+                GetWindowTextA(dis->hwndItem, text, sizeof(text));
+                SetBkMode(dis->hDC, TRANSPARENT);
+                SetTextColor(dis->hDC, text_col);
+                SelectObject(dis->hDC, g_ui_state.font_primary_bold ? g_ui_state.font_primary_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+
+                RECT rc_t = dis->rcItem;
+                if (is_pressed) { rc_t.left += 1; rc_t.top += 1; }
+                DrawTextA(dis->hDC, text, -1, &rc_t, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+                return TRUE;
+            }
+            break;
+        }
+
+        case WM_KEYDOWN: {
+            if (wParam == VK_ESCAPE) {
+                if (data) data->is_done = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_COMMAND: {
+            int cmd = LOWORD(wParam);
+            if (cmd == ID_UPDATE_BTN_NOW) {
+                if (data) {
+                    char url[512], asset[128], html[256];
+                    strncpy(url, data->res.download_url, sizeof(url) - 1);
+                    strncpy(asset, data->res.asset_name, sizeof(asset) - 1);
+                    strncpy(html, data->res.html_url, sizeof(html) - 1);
+                    HWND p = data->res.parent_hwnd;
+                    data->is_done = true;
+                    DestroyWindow(hwnd);
+                    download_and_apply_update(p, url, asset, html, g_ui_state.is_lite);
+                }
+                return 0;
+            } else if (cmd == ID_UPDATE_BTN_GITHUB) {
+                if (data) {
+                    ShellExecuteA(hwnd, "open", (data->res.html_url[0]) ? data->res.html_url : (g_ui_state.is_lite ? ZC_GITHUB_REPO_LITE_URL : ZC_GITHUB_REPO_FULL_URL), NULL, NULL, SW_SHOWNORMAL);
+                    data->is_done = true;
+                    DestroyWindow(hwnd);
+                }
+                return 0;
+            } else if (cmd == ID_UPDATE_BTN_LATER || cmd == IDCANCEL) {
+                if (data) data->is_done = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_CLOSE: {
+            if (data) data->is_done = true;
+            DestroyWindow(hwnd);
+            return 0;
+        }
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+static void show_update_available_dialog(HWND parent_hwnd, const ZCUpdateCheckResult *res) {
+    HINSTANCE hinst = GetModuleHandle(NULL);
+    static bool s_update_modal_registered = false;
+    if (!s_update_modal_registered) {
+        WNDCLASSA wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.style = CS_DBLCLKS;
+        wc.lpfnWndProc = UpdateModalWndProc;
+        wc.hInstance = hinst;
+        wc.lpszClassName = "ZCUpdatePromptModal";
+        wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+        RegisterClassA(&wc);
+        s_update_modal_registered = true;
+    }
+
+    int dlg_w = 460;
+    int dlg_h = 330;
+    RECT rc_dlg = { 0, 0, dlg_w, dlg_h };
+    AdjustWindowRectEx(&rc_dlg, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
+    int final_w = rc_dlg.right - rc_dlg.left;
+    int final_h = rc_dlg.bottom - rc_dlg.top;
+
+    RECT rc_parent = {0};
+    if (parent_hwnd && IsWindow(parent_hwnd)) {
+        GetWindowRect(parent_hwnd, &rc_parent);
+    } else {
+        GetWindowRect(GetDesktopWindow(), &rc_parent);
+    }
+
+    int cx = rc_parent.left + ((rc_parent.right - rc_parent.left) - final_w) / 2;
+    int cy = rc_parent.top + ((rc_parent.bottom - rc_parent.top) - final_h) / 2;
+
+    UpdateModalData data;
+    memset(&data, 0, sizeof(data));
+    memcpy(&data.res, res, sizeof(ZCUpdateCheckResult));
+
+    HWND hdlg = CreateWindowExA(
+        WS_EX_DLGMODALFRAME, "ZCUpdatePromptModal", "Software Update Available",
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+        cx, cy, final_w, final_h, parent_hwnd, NULL, hinst, &data
+    );
+
+    if (parent_hwnd && IsWindow(parent_hwnd)) EnableWindow(parent_hwnd, FALSE);
+
+    MSG msg;
+    while (!data.is_done && GetMessageA(&msg, NULL, 0, 0)) {
+        if (!IsDialogMessageA(hdlg, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+    }
+
+    if (parent_hwnd && IsWindow(parent_hwnd)) {
+        EnableWindow(parent_hwnd, TRUE);
+        SetForegroundWindow(parent_hwnd);
+    }
+}
+
+/* ========================================================================= */
+/* Update Check Thread Worker                                                */
+/* ========================================================================= */
+static DWORD WINAPI UpdateCheckThreadProc(LPVOID lpParam) {
+    ZCUpdateCheckResult *res = (ZCUpdateCheckResult*)lpParam;
+    if (!res) return 0;
+
+    if (!res->is_manual) {
+        Sleep(1200);
+    }
+
+    char *json_buf = (char*)malloc(65536);
+    if (!json_buf) {
+        res->network_ok = false;
+        PostMessageA(g_ui_state.hwnd ? g_ui_state.hwnd : res->parent_hwnd, WM_APP_UPDATE_CHECK_DONE, 0, (LPARAM)res);
+        return 0;
+    }
+
+    bool is_lite = g_ui_state.is_lite;
+    const char *api_url = is_lite ? ZC_GITHUB_API_LITE_URL : ZC_GITHUB_API_FULL_URL;
+
+    bool fetch_success = false;
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        if (res->is_manual) {
+            if (attempt == 1) {
+                update_status_modal_set_text("Connecting to GitHub Releases...");
+            } else {
+                char retry_msg[128];
+                snprintf(retry_msg, sizeof(retry_msg), "Connection slow, retrying (Attempt %d of 3)...", attempt);
+                update_status_modal_set_text(retry_msg);
+            }
+        }
+
+        DWORD access_type = (attempt == 2) ? INTERNET_OPEN_TYPE_PRECONFIG : INTERNET_OPEN_TYPE_DIRECT;
+        HINTERNET hInternet = InternetOpenA("ZuCompleluxe-Updater/" ZC_APP_VERSION_STR, access_type, NULL, NULL, 0);
+        if (!hInternet) {
+            if (attempt < 3) { Sleep(800 * attempt); continue; }
+            break;
+        }
+
+        DWORD timeout_connect = 10000;
+        DWORD timeout_receive = 12000;
+        InternetSetOptionA(hInternet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout_connect, sizeof(timeout_connect));
+        InternetSetOptionA(hInternet, INTERNET_OPTION_SEND_TIMEOUT, &timeout_connect, sizeof(timeout_connect));
+        InternetSetOptionA(hInternet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout_receive, sizeof(timeout_receive));
+
+        const char *headers = "User-Agent: ZuCompleluxe-Updater/" ZC_APP_VERSION_STR "\r\nAccept: application/vnd.github.v3+json\r\n";
+        HINTERNET hUrl = InternetOpenUrlA(hInternet, api_url, headers, (DWORD)strlen(headers),
+                                          INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_KEEP_CONNECTION, 0);
+        if (!hUrl) {
+            InternetCloseHandle(hInternet);
+            if (attempt < 3) { Sleep(800 * attempt); continue; }
+            break;
+        }
+
+        DWORD status_code = 0;
+        DWORD status_len = sizeof(status_code);
+        if (HttpQueryInfoA(hUrl, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status_code, &status_len, NULL)) {
+            if (status_code == 404) {
+                res->network_ok = true;
+                res->has_release = false;
+                res->update_available = false;
+                InternetCloseHandle(hUrl);
+                InternetCloseHandle(hInternet);
+                free(json_buf);
+                PostMessageA(g_ui_state.hwnd ? g_ui_state.hwnd : res->parent_hwnd, WM_APP_UPDATE_CHECK_DONE, 0, (LPARAM)res);
+                return 0;
+            } else if (status_code != 200) {
+                InternetCloseHandle(hUrl);
+                InternetCloseHandle(hInternet);
+                if (attempt < 3) { Sleep(800 * attempt); continue; }
+                break;
+            }
+        }
+
+        DWORD total_read = 0;
+        DWORD bytes_read = 0;
+        while (total_read + 1024 < 65535 && InternetReadFile(hUrl, json_buf + total_read, 1024, &bytes_read) && bytes_read > 0) {
+            total_read += bytes_read;
+        }
+        json_buf[total_read] = '\0';
+        InternetCloseHandle(hUrl);
+        InternetCloseHandle(hInternet);
+
+        if (total_read > 0) {
+            fetch_success = true;
+            break;
+        }
+
+        if (attempt < 3) Sleep(800 * attempt);
+    }
+
+    if (!fetch_success) {
+        free(json_buf);
+        res->network_ok = false;
+        PostMessageA(g_ui_state.hwnd ? g_ui_state.hwnd : res->parent_hwnd, WM_APP_UPDATE_CHECK_DONE, 0, (LPARAM)res);
+        return 0;
+    }
+
+    res->network_ok = true;
+    res->has_release = extract_json_value(json_buf, "tag_name", res->latest_tag, sizeof(res->latest_tag), false);
+    if (res->has_release) {
+        extract_json_value(json_buf, "name", res->release_title, sizeof(res->release_title), false);
+        extract_json_value(json_buf, "html_url", res->html_url, sizeof(res->html_url), false);
+        extract_json_value(json_buf, "body", res->release_notes, sizeof(res->release_notes), true);
+
+        select_best_release_asset(json_buf, res->download_url, sizeof(res->download_url), res->asset_name, sizeof(res->asset_name), is_lite);
+
+        int cmp = compare_semver_tags(ZC_APP_VERSION_STR, res->latest_tag);
+        res->update_available = (cmp > 0);
+    } else {
+        res->update_available = false;
+    }
+
+    free(json_buf);
+    PostMessageA(g_ui_state.hwnd ? g_ui_state.hwnd : res->parent_hwnd, WM_APP_UPDATE_CHECK_DONE, 0, (LPARAM)res);
+    return 0;
+}
+
+void zc_trigger_update_check(HWND parent_hwnd, bool is_manual) {
+    if (InterlockedCompareExchange(&s_update_check_busy, 1, 0) != 0) {
+        return;
+    }
+
+    if (is_manual) {
+        update_status_modal_show(parent_hwnd, "Checking for Updates", "Connecting to GitHub Releases...");
+    }
+
+    ZCUpdateCheckResult *res = (ZCUpdateCheckResult*)calloc(1, sizeof(ZCUpdateCheckResult));
+    if (!res) {
+        if (is_manual) update_status_modal_close(parent_hwnd);
+        s_update_check_busy = 0;
+        return;
+    }
+
+    res->parent_hwnd = parent_hwnd;
+    res->is_manual = is_manual;
+
+    HANDLE hThread = CreateThread(NULL, 0, UpdateCheckThreadProc, res, 0, NULL);
+    if (hThread) {
+        CloseHandle(hThread);
+    } else {
+        if (is_manual) update_status_modal_close(parent_hwnd);
+        free(res);
+        s_update_check_busy = 0;
+    }
+}
+
+void zc_handle_update_check_result(HWND hwnd, WPARAM wParam, LPARAM lParam) {
+    (void)wParam;
+    ZCUpdateCheckResult *res = (ZCUpdateCheckResult*)lParam;
+    if (!res) return;
+
+    if (res->is_manual) {
+        update_status_modal_close(res->parent_hwnd);
+    }
+
+    if (s_about_btn_check_hwnd && IsWindow(s_about_btn_check_hwnd)) {
+        SetWindowTextA(s_about_btn_check_hwnd, "Check for Updates");
+        EnableWindow(s_about_btn_check_hwnd, TRUE);
+        InvalidateRect(s_about_btn_check_hwnd, NULL, TRUE);
+        s_about_btn_check_hwnd = NULL;
+    }
+
+    s_update_check_busy = 0;
+
+    if (!res->network_ok) {
+        if (res->is_manual) {
+            show_themed_notice_dialog(res->parent_hwnd, "Update Check Failed", "Connection Error",
+                                      "Could not connect to GitHub Releases. Please check your internet connection.");
+        }
+        free(res);
+        return;
+    }
+
+    if (!res->has_release) {
+        if (res->is_manual) {
+            show_themed_notice_dialog(res->parent_hwnd, "No Releases Found", "Up to Date",
+                                      "No published releases were found on GitHub.");
+        }
+        free(res);
+        return;
+    }
+
+    if (res->update_available) {
+        if (g_zc_auto_update_mode == ZC_AUTO_UPDATE_SILENT && !res->is_manual) {
+            // Auto install in silent mode
+            download_and_apply_update(res->parent_hwnd, res->download_url, res->asset_name, res->html_url, g_ui_state.is_lite);
+        } else {
+            show_update_available_dialog(res->parent_hwnd, res);
+        }
+    } else if (res->is_manual) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "You are running the latest version (%s).", ZC_APP_VERSION_STR);
+        show_themed_notice_dialog(res->parent_hwnd, "ZuCompleluxe is Up to Date", "No Updates Available", msg);
+    }
+
+    free(res);
+}
+
+/* ========================================================================= */
+/* Keyboard Shortcuts Modal (100% ZuPather Parity via Clay Engine)           */
+/* ========================================================================= */
+typedef struct {
+    const char *desc;
+    const char *key;
+} ZCShortcutEntry;
+
+static const ZCShortcutEntry s_sc_card_entries[3][10] = {
+    /* Card 0: FILE & PATCHING ACTIONS (5 rows) */
+    {
+        { "Select Game Folder (Browse)", "Ctrl + O" },
+        { "Patch Zuma Deluxe Executable", "Ctrl + P" },
+        { "Restore Vanilla Game Files", "Ctrl + R" },
+        { "Launch Patched Zuma Deluxe", "Ctrl + L" },
+        { "Exit Application", "Alt + F4" }
+    },
+    /* Card 1: VIEW & APPEARANCE (2 rows) */
+    {
+        { "Toggle Dark / Light Theme", "Ctrl + T" },
+        { "Keyboard Shortcuts Dialog", "Ctrl + H" }
+    },
+    /* Card 2: RESOLUTION & CONSOLE NAVIGATION (4 rows) */
+    {
+        { "Switch Custom Res Width / Height", "Tab" },
+        { "Cancel / Deselect Input Field", "Esc" },
+        { "Commit Custom Resolution", "Enter" },
+        { "Scroll Diagnostic Console", "Mouse Wheel" }
+    }
+};
+
+static const int s_sc_card_row_counts[3] = { 5, 2, 4 };
+static const char *s_sc_card_titles[3] = {
+    "FILE & PATCHING ACTIONS",
+    "VIEW & APPEARANCE",
+    "RESOLUTION & CONSOLE NAVIGATION"
+};
+
+typedef struct {
+    HWND hwnd_btn_close;
+    bool is_done;
+} ShortcutsModalData;
+
+static LRESULT CALLBACK ShortcutsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    ShortcutsModalData *data = (ShortcutsModalData*)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+    bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
+    const zc_theme_colors_t *th = zc_get_theme();
+
+    switch (msg) {
+        case WM_CREATE: {
+            CREATESTRUCTA *cs = (CREATESTRUCTA*)lParam;
+            data = (ShortcutsModalData*)cs->lpCreateParams;
+            SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)data);
+
+            update_window_theme_attributes(hwnd, is_dark);
+
+            HINSTANCE hinst = cs->hInstance;
+            ZCClayShortcutsLayout clay;
+            zc_clay_layout_shortcuts(540, 0, s_sc_card_row_counts, 110, &clay);
+
+            data->hwnd_btn_close = CreateWindowExA(
+                0, "BUTTON", "Close",
+                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                clay.rc_btn_close.left, clay.rc_btn_close.top,
+                clay.rc_btn_close.right - clay.rc_btn_close.left,
+                clay.rc_btn_close.bottom - clay.rc_btn_close.top,
+                hwnd, (HMENU)(UINT_PTR)IDOK, hinst, NULL
+            );
+            return 0;
+        }
+
+        case WM_ERASEBKGND:
+            return 1;
+
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+
+            HDC mem_dc = CreateCompatibleDC(hdc);
+            HBITMAP mem_bm = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            HBITMAP old_bm = (HBITMAP)SelectObject(mem_dc, mem_bm);
+
+            HBRUSH bg_br = CreateSolidBrush(th->bar_bg);
+            FillRect(mem_dc, &rc, bg_br);
+            DeleteObject(bg_br);
+
+            SetBkMode(mem_dc, TRANSPARENT);
+
+            /* 1. Dynamic Text Measurement for Badges to eliminate staircase */
+            int max_bw = 110;
+            HFONT f_key = g_ui_state.font_mono_bold ? g_ui_state.font_mono_bold : g_ui_state.font_primary_bold;
+            HFONT old_f = (HFONT)SelectObject(mem_dc, f_key);
+            for (int c = 0; c < 3; ++c) {
+                for (int r = 0; r < s_sc_card_row_counts[c]; ++r) {
+                    const char *k = s_sc_card_entries[c][r].key;
+                    SIZE sz = {0};
+                    GetTextExtentPoint32A(mem_dc, k, (int)strlen(k), &sz);
+                    int bw = sz.cx + 20;
+                    if (bw > max_bw) max_bw = bw;
+                }
+            }
+            SelectObject(mem_dc, old_f);
+
+            /* 2. Execute Declarative Layout via Clay */
+            ZCClayShortcutsLayout clay;
+            zc_clay_layout_shortcuts(rc.right, 0, s_sc_card_row_counts, max_bw, &clay);
+
+            /* Position Close Button to match Clay layout */
+            if (data && data->hwnd_btn_close && IsWindow(data->hwnd_btn_close)) {
+                SetWindowPos(data->hwnd_btn_close, NULL,
+                    clay.rc_btn_close.left, clay.rc_btn_close.top,
+                    clay.rc_btn_close.right - clay.rc_btn_close.left,
+                    clay.rc_btn_close.bottom - clay.rc_btn_close.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+
+            /* 3. Header Identity */
+            SetTextColor(mem_dc, th->text_accent_blue);
+            SelectObject(mem_dc, g_ui_state.font_title_bold);
+            DrawTextA(mem_dc, "Keyboard Shortcuts", -1, &clay.rc_title, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            SetTextColor(mem_dc, th->text_secondary);
+            SelectObject(mem_dc, g_ui_state.font_primary_regular);
+            DrawTextA(mem_dc, "One function, one shortcut - unified controls for Zuma Deluxe modding", -1, &clay.rc_subtitle, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            /* Colors matching ZuPather */
+            COLORREF card_bg_col = is_dark ? RGB(26, 32, 44) : RGB(255, 255, 255);
+            COLORREF card_border_col = is_dark ? RGB(45, 55, 75) : RGB(218, 224, 233);
+            COLORREF card_sep_col = is_dark ? RGB(38, 48, 66) : RGB(230, 235, 242);
+            COLORREF row_alt_col = is_dark ? RGB(31, 38, 52) : RGB(247, 249, 252);
+            COLORREF badge_bg_col = is_dark ? RGB(36, 44, 60) : RGB(230, 236, 245);
+            COLORREF badge_border_col = is_dark ? RGB(62, 78, 104) : RGB(195, 206, 222);
+            COLORREF badge_text_col = is_dark ? RGB(140, 195, 255) : RGB(20, 90, 190);
+
+            /* 4. Render 3 Cards */
+            for (int c = 0; c < 3; ++c) {
+                /* Card Background */
+                HBRUSH c_br = CreateSolidBrush(card_bg_col);
+                HPEN c_pen = CreatePen(PS_SOLID, 1, card_border_col);
+                HBRUSH old_c_br = (HBRUSH)SelectObject(mem_dc, c_br);
+                HPEN old_c_pen = (HPEN)SelectObject(mem_dc, c_pen);
+                RoundRect(mem_dc, clay.rc_card[c].left, clay.rc_card[c].top, clay.rc_card[c].right, clay.rc_card[c].bottom, 8, 8);
+                SelectObject(mem_dc, old_c_pen);
+                SelectObject(mem_dc, old_c_br);
+                DeleteObject(c_pen);
+                DeleteObject(c_br);
+
+                /* Card Title */
+                SetTextColor(mem_dc, th->text_accent_blue);
+                SelectObject(mem_dc, g_ui_state.font_primary_bold);
+                DrawTextA(mem_dc, s_sc_card_titles[c], -1, &clay.rc_card_title[c], DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+                /* Card Separator Line */
+                HPEN sep_pen = CreatePen(PS_SOLID, 1, card_sep_col);
+                HPEN old_s_pen = (HPEN)SelectObject(mem_dc, sep_pen);
+                MoveToEx(mem_dc, clay.rc_card_sep[c].left, clay.rc_card_sep[c].top, NULL);
+                LineTo(mem_dc, clay.rc_card_sep[c].right, clay.rc_card_sep[c].top);
+                SelectObject(mem_dc, old_s_pen);
+                DeleteObject(sep_pen);
+
+                /* Card Rows */
+                for (int r = 0; r < s_sc_card_row_counts[c]; ++r) {
+                    /* Alternating Row Stripe */
+                    if (r % 2 == 1) {
+                        HBRUSH alt_br = CreateSolidBrush(row_alt_col);
+                        FillRect(mem_dc, &clay.rc_row_bg[c][r], alt_br);
+                        DeleteObject(alt_br);
+                    }
+
+                    /* Action Description (Left) */
+                    SetTextColor(mem_dc, th->text_primary);
+                    SelectObject(mem_dc, g_ui_state.font_primary_regular);
+                    DrawTextA(mem_dc, s_sc_card_entries[c][r].desc, -1, &clay.rc_row_lbl[c][r], DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+                    /* Keycap Badge Pill (Right) */
+                    RECT rc_badge = clay.rc_row_badge[c][r];
+                    HBRUSH b_br = CreateSolidBrush(badge_bg_col);
+                    HPEN b_pen = CreatePen(PS_SOLID, 1, badge_border_col);
+                    HBRUSH old_b_br = (HBRUSH)SelectObject(mem_dc, b_br);
+                    HPEN old_b_pen = (HPEN)SelectObject(mem_dc, b_pen);
+                    RoundRect(mem_dc, rc_badge.left, rc_badge.top, rc_badge.right, rc_badge.bottom, 6, 6);
+                    SelectObject(mem_dc, old_b_pen);
+                    SelectObject(mem_dc, old_b_br);
+                    DeleteObject(b_pen);
+                    DeleteObject(b_br);
+
+                    SetTextColor(mem_dc, badge_text_col);
+                    SelectObject(mem_dc, f_key);
+                    DrawTextA(mem_dc, s_sc_card_entries[c][r].key, -1, &rc_badge, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+                }
+            }
+
+            /* 5. Footer Hint */
+            SetTextColor(mem_dc, th->text_secondary);
+            SelectObject(mem_dc, g_ui_state.font_primary_regular);
+            DrawTextA(mem_dc, "Press Ctrl+H or Esc to close this dialog", -1, &clay.rc_footer_hint, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem_dc, 0, 0, SRCCOPY);
+            SelectObject(mem_dc, old_bm);
+            DeleteObject(mem_bm);
+            DeleteDC(mem_dc);
+
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        case WM_DRAWITEM: {
+            LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
+            if (dis->CtlType == ODT_BUTTON) {
+                bool is_pressed = (dis->itemState & ODS_SELECTED) != 0;
+                HBRUSH bg_brush = CreateSolidBrush(is_pressed ? th->btn_bg_pressed : th->btn_bg);
+                FillRect(dis->hDC, &dis->rcItem, bg_brush);
+                DeleteObject(bg_brush);
+
+                HPEN pen = CreatePen(PS_SOLID, 1, th->btn_border);
+                HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
+                SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
+                RoundRect(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom, 4, 4);
+                SelectObject(dis->hDC, old_pen);
+                DeleteObject(pen);
+
+                char text[64] = {0};
+                GetWindowTextA(dis->hwndItem, text, sizeof(text));
+                SetBkMode(dis->hDC, TRANSPARENT);
+                SetTextColor(dis->hDC, th->btn_text);
+                SelectObject(dis->hDC, g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+
+                RECT rc_t = dis->rcItem;
+                if (is_pressed) { rc_t.left += 1; rc_t.top += 1; }
+                DrawTextA(dis->hDC, text, -1, &rc_t, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+                return TRUE;
+            }
+            break;
+        }
+
+        case WM_KEYDOWN: {
+            if (wParam == VK_ESCAPE || (wParam == 'H' && (GetKeyState(VK_CONTROL) & 0x8000))) {
+                if (data) data->is_done = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_COMMAND: {
+            int cmd = LOWORD(wParam);
+            if (cmd == IDOK || cmd == IDCANCEL) {
+                if (data) data->is_done = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_CLOSE: {
+            if (data) data->is_done = true;
+            DestroyWindow(hwnd);
+            return 0;
+        }
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+void zc_show_keyboard_shortcuts_dialog(HWND parent_hwnd) {
+    HINSTANCE hinst = GetModuleHandle(NULL);
+    static bool s_shortcuts_registered = false;
+    if (!s_shortcuts_registered) {
+        WNDCLASSA wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.style = CS_DBLCLKS;
+        wc.lpfnWndProc = ShortcutsModalWndProc;
+        wc.hInstance = hinst;
+        wc.lpszClassName = "ZCShortcutsModal";
+        wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+        RegisterClassA(&wc);
+        s_shortcuts_registered = true;
+    }
+
+    ZCClayShortcutsLayout clay_calc;
+    zc_clay_layout_shortcuts(540, 0, s_sc_card_row_counts, 110, &clay_calc);
+    int dlg_w = clay_calc.dialog_width;
+    int dlg_h = clay_calc.dialog_height;
+
+    RECT rc_dlg = { 0, 0, dlg_w, dlg_h };
+    AdjustWindowRectEx(&rc_dlg, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
+    int final_w = rc_dlg.right - rc_dlg.left;
+    int final_h = rc_dlg.bottom - rc_dlg.top;
+
+    RECT rc_parent = {0};
+    if (parent_hwnd && IsWindow(parent_hwnd)) {
+        GetWindowRect(parent_hwnd, &rc_parent);
+    } else {
+        GetWindowRect(GetDesktopWindow(), &rc_parent);
+    }
+
+    int cx = rc_parent.left + ((rc_parent.right - rc_parent.left) - final_w) / 2;
+    int cy = rc_parent.top + ((rc_parent.bottom - rc_parent.top) - final_h) / 2;
+
+    ShortcutsModalData data;
+    memset(&data, 0, sizeof(data));
+
+    HWND hwnd_owner = (parent_hwnd && IsWindow(parent_hwnd)) ? parent_hwnd : g_ui_state.hwnd;
+    BOOL parent_was_enabled = TRUE;
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        parent_was_enabled = IsWindowEnabled(hwnd_owner);
+        if (parent_was_enabled) EnableWindow(hwnd_owner, FALSE);
+    }
+
+    HWND hdlg = CreateWindowExA(
+        WS_EX_DLGMODALFRAME, "ZCShortcutsModal", "Keyboard Shortcuts",
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+        cx, cy, final_w, final_h, hwnd_owner, NULL, hinst, &data
+    );
+
+    update_window_theme_attributes(hdlg, g_ui_state.theme == ZC_THEME_DARK);
+
+    MSG msg;
+    while (!data.is_done && IsWindow(hdlg) && GetMessageA(&msg, NULL, 0, 0)) {
+        if (data.is_done) break;
+        if (msg.message == WM_KEYDOWN) {
+            if (msg.wParam == VK_ESCAPE || (msg.wParam == 'H' && (GetKeyState(VK_CONTROL) & 0x8000))) {
+                data.is_done = true;
+                DestroyWindow(hdlg);
+                break;
+            }
+        }
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        if (parent_was_enabled) EnableWindow(hwnd_owner, TRUE);
+        SetForegroundWindow(hwnd_owner);
+        SetFocus(hwnd_owner);
+    }
+}
+
+/* ========================================================================= */
+/* About Dialog Implementation (100% ZuPather Parity via Clay Engine)        */
+/* ========================================================================= */
+typedef struct {
+    HWND hwnd_btn_check;
+    HWND hwnd_btn_coffee;
+    HWND hwnd_btn_github;
+    HWND hwnd_btn_close;
+    bool is_done;
+    bool is_lite;
+} AboutModalData;
+
+static LRESULT CALLBACK AboutModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    AboutModalData *data = (AboutModalData*)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+    const zc_theme_colors_t *th = zc_get_theme();
+    bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
+
+    switch (msg) {
+        case WM_CREATE: {
+            CREATESTRUCTA *cs = (CREATESTRUCTA*)lParam;
+            data = (AboutModalData*)cs->lpCreateParams;
+            SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)data);
+
+            update_window_theme_attributes(hwnd, is_dark);
+
+            HINSTANCE hinst = cs->hInstance;
+            ZCClayAboutLayout clay;
+            zc_clay_layout_about(560, 0, &clay);
+
+            data->hwnd_btn_check = CreateWindowA(
+                "BUTTON", "Check for Updates", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                clay.rc_btn_check_updates.left, clay.rc_btn_check_updates.top,
+                clay.rc_btn_check_updates.right - clay.rc_btn_check_updates.left,
+                clay.rc_btn_check_updates.bottom - clay.rc_btn_check_updates.top,
+                hwnd, (HMENU)ID_ABOUT_BTN_CHECK_UPDATES, hinst, NULL
+            );
+            data->hwnd_btn_coffee = CreateWindowA(
+                "BUTTON", "Buy Me a Coffee", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                clay.rc_btn_buy_coffee.left, clay.rc_btn_buy_coffee.top,
+                clay.rc_btn_buy_coffee.right - clay.rc_btn_buy_coffee.left,
+                clay.rc_btn_buy_coffee.bottom - clay.rc_btn_buy_coffee.top,
+                hwnd, (HMENU)ID_ABOUT_BTN_BUY_COFFEE, hinst, NULL
+            );
+            data->hwnd_btn_github = CreateWindowA(
+                "BUTTON", "GitHub", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                clay.rc_btn_github.left, clay.rc_btn_github.top,
+                clay.rc_btn_github.right - clay.rc_btn_github.left,
+                clay.rc_btn_github.bottom - clay.rc_btn_github.top,
+                hwnd, (HMENU)ID_ABOUT_BTN_GITHUB, hinst, NULL
+            );
+            data->hwnd_btn_close = CreateWindowA(
+                "BUTTON", "Close", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                clay.rc_btn_close.left, clay.rc_btn_close.top,
+                clay.rc_btn_close.right - clay.rc_btn_close.left,
+                clay.rc_btn_close.bottom - clay.rc_btn_close.top,
+                hwnd, (HMENU)ID_ABOUT_BTN_CLOSE, hinst, NULL
+            );
+            return 0;
+        }
+
+        case WM_ERASEBKGND:
+            return 1;
+
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+
+            HDC mem_dc = CreateCompatibleDC(hdc);
+            HBITMAP mem_bm = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            HBITMAP old_bm = (HBITMAP)SelectObject(mem_dc, mem_bm);
+
+            /* 1. Dialog Background */
+            HBRUSH bg_br = CreateSolidBrush(th->bar_bg);
+            FillRect(mem_dc, &rc, bg_br);
+            DeleteObject(bg_br);
+
+            SetBkMode(mem_dc, TRANSPARENT);
+
+            /* Declarative layout computed 100% via Clay Flexbox Engine */
+            ZCClayAboutLayout clay;
+            zc_clay_layout_about(rc.right, 0, &clay);
+
+            if (data) {
+                if (data->hwnd_btn_check && IsWindow(data->hwnd_btn_check)) {
+                    SetWindowPos(data->hwnd_btn_check, NULL, clay.rc_btn_check_updates.left, clay.rc_btn_check_updates.top,
+                                 clay.rc_btn_check_updates.right - clay.rc_btn_check_updates.left,
+                                 clay.rc_btn_check_updates.bottom - clay.rc_btn_check_updates.top,
+                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+                if (data->hwnd_btn_coffee && IsWindow(data->hwnd_btn_coffee)) {
+                    SetWindowPos(data->hwnd_btn_coffee, NULL, clay.rc_btn_buy_coffee.left, clay.rc_btn_buy_coffee.top,
+                                 clay.rc_btn_buy_coffee.right - clay.rc_btn_buy_coffee.left,
+                                 clay.rc_btn_buy_coffee.bottom - clay.rc_btn_buy_coffee.top,
+                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+                if (data->hwnd_btn_github && IsWindow(data->hwnd_btn_github)) {
+                    SetWindowPos(data->hwnd_btn_github, NULL, clay.rc_btn_github.left, clay.rc_btn_github.top,
+                                 clay.rc_btn_github.right - clay.rc_btn_github.left,
+                                 clay.rc_btn_github.bottom - clay.rc_btn_github.top,
+                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+                if (data->hwnd_btn_close && IsWindow(data->hwnd_btn_close)) {
+                    SetWindowPos(data->hwnd_btn_close, NULL, clay.rc_btn_close.left, clay.rc_btn_close.top,
+                                 clay.rc_btn_close.right - clay.rc_btn_close.left,
+                                 clay.rc_btn_close.bottom - clay.rc_btn_close.top,
+                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+            }
+
+            /* 2. Application Icon (48x48) */
+            HINSTANCE hinst = GetModuleHandle(NULL);
+            HICON hAppIcon = (HICON)LoadImageA(hinst, MAKEINTRESOURCEA(101), IMAGE_ICON, 48, 48, LR_DEFAULTCOLOR);
+            if (!hAppIcon) hAppIcon = LoadIconA(hinst, MAKEINTRESOURCEA(101));
+            if (hAppIcon) {
+                DrawIconEx(mem_dc, clay.rc_icon.left, clay.rc_icon.top, hAppIcon, 48, 48, 0, NULL, DI_NORMAL);
+                DestroyIcon(hAppIcon);
+            }
+
+            /* 3. Header Identity beside Icon */
+            const char *title_text = (data && data->is_lite) ? "ZuCompleluxe Lite" : "ZuCompleluxe";
+            SetTextColor(mem_dc, th->text_accent_blue);
+            SelectObject(mem_dc, g_ui_state.font_title_bold);
+            DrawTextA(mem_dc, title_text, -1, &clay.rc_title, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            SetTextColor(mem_dc, th->text_primary);
+            SelectObject(mem_dc, g_ui_state.font_primary_bold);
+            DrawTextA(mem_dc, "Zuma Deluxe Modding & Expansion Patcher", -1, &clay.rc_subtitle, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            SetTextColor(mem_dc, th->text_accent_green);
+            SelectObject(mem_dc, g_ui_state.font_mono_bold);
+            DrawTextA(mem_dc, "Version " ZC_APP_VERSION_STR " (32-bit x86)", -1, &clay.rc_version, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            /* 4. Concise 2-Line Summary (Clay Layout) */
+            SetTextColor(mem_dc, th->text_secondary);
+            SelectObject(mem_dc, g_ui_state.font_primary_regular);
+            const char *desc = (data && data->is_lite)
+                ? "A native modding utility for patching custom resolutions, multi-path tracks, priority layers, and custom level progressions into Zuma Deluxe."
+                : "A native modding utility for patching custom resolutions, 11-ball expansion spheres, WebP/RGBA assets, and custom level features into Zuma Deluxe.";
+            DrawTextA(mem_dc, desc, -1, &clay.rc_desc, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+
+            /* 5. Software Information Card (Clay Layout) */
+            COLORREF card_bg = is_dark ? RGB(28, 32, 40) : RGB(255, 255, 255);
+            COLORREF card_bd = is_dark ? RGB(55, 62, 75) : RGB(215, 220, 230);
+            HBRUSH c_br = CreateSolidBrush(card_bg);
+            HPEN c_pen = CreatePen(PS_SOLID, 1, card_bd);
+            HPEN old_c_pen = (HPEN)SelectObject(mem_dc, c_pen);
+            HBRUSH old_c_br = (HBRUSH)SelectObject(mem_dc, c_br);
+            RoundRect(mem_dc, clay.rc_card_info.left, clay.rc_card_info.top, clay.rc_card_info.right, clay.rc_card_info.bottom, 6, 6);
+            SelectObject(mem_dc, old_c_br);
+            SelectObject(mem_dc, old_c_pen);
+            DeleteObject(c_br);
+            DeleteObject(c_pen);
+
+            RECT rc_card_title = { clay.rc_card_info.left + 12, clay.rc_card_info.top + 8, clay.rc_card_info.right - 12, clay.rc_card_info.top + 26 };
+            SetTextColor(mem_dc, th->text_accent_blue);
+            SelectObject(mem_dc, g_ui_state.font_primary_bold);
+            DrawTextA(mem_dc, "SOFTWARE INFORMATION", -1, &rc_card_title, DT_SINGLELINE | DT_LEFT | DT_TOP | DT_NOPREFIX);
+
+            int sep_y = clay.rc_card_info.top + 28;
+            HPEN sep_pen = CreatePen(PS_SOLID, 1, card_bd);
+            HPEN old_sp = (HPEN)SelectObject(mem_dc, sep_pen);
+            MoveToEx(mem_dc, clay.rc_card_info.left + 12, sep_y, NULL);
+            LineTo(mem_dc, clay.rc_card_info.right - 12, sep_y);
+            SelectObject(mem_dc, old_sp);
+            DeleteObject(sep_pen);
+
+            /* 7 Aligned Key-Value Rows */
+            const struct {
+                const char *label;
+                const char *val;
+            } s_info_rows[7] = {
+                { "Author / Creator:",  "Rizky Bayuu (@rizkybayuu)" },
+                { "Target Game:",       "PopCap Zuma Deluxe (1.0 / 1.1.0.0)" },
+                { "UI Layout Engine:",  "Clay UI by Nic Barker (zlib License)" },
+                { "Display & Media:",   (data && data->is_lite) ? "Any W x H Resolution, Dynamic Widescreen UI Layout, 32-bit RGBA" : "Any W x H Resolution, WebP BG & Sprite Decoders, 32-bit RGBA" },
+                { "Engine Expansion:",  (data && data->is_lite)
+                    ? "8 Active DLLs: zumadllchecker, zumapriolayer (Priority & 33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr.\n(Omitted in Lite: zumaextracolor, zumaextrapath, zumawebpbg, zumawebpsprite)"
+                    : "12 Active DLLs: zumadllchecker, zumaextracolor (11-Ball), zumaextrapath (4-Path), zumapriolayer (Priority & 33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr, zumawebpbg, zumawebpsprite" },
+                { "Software License:",  "MIT License (Free & Open Source Software)" },
+                { "Copyright:",         "Copyright (c) 2026 Rizky Bayuu. All rights reserved." }
+            };
+
+            for (int i = 0; i < 7; ++i) {
+                SetTextColor(mem_dc, th->text_secondary);
+                SelectObject(mem_dc, g_ui_state.font_primary_bold);
+                if (i == 4) {
+                    DrawTextA(mem_dc, s_info_rows[i].label, -1, &clay.rc_info_row_lbl[i], DT_SINGLELINE | DT_LEFT | DT_TOP | DT_NOPREFIX | DT_NOCLIP);
+                } else {
+                    DrawTextA(mem_dc, s_info_rows[i].label, -1, &clay.rc_info_row_lbl[i], DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP);
+                }
+
+                SetTextColor(mem_dc, th->text_primary);
+                SelectObject(mem_dc, g_ui_state.font_primary_regular);
+                if (i == 4) {
+                    DrawTextA(mem_dc, s_info_rows[i].val, -1, &clay.rc_info_row_val[i], DT_WORDBREAK | DT_LEFT | DT_TOP | DT_NOPREFIX);
+                } else {
+                    DrawTextA(mem_dc, s_info_rows[i].val, -1, &clay.rc_info_row_val[i], DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP);
+                }
+            }
+
+            BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem_dc, 0, 0, SRCCOPY);
+            SelectObject(mem_dc, old_bm);
+            DeleteObject(mem_bm);
+            DeleteDC(mem_dc);
+
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        case WM_DRAWITEM: {
+            LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
+            if (dis->CtlType == ODT_BUTTON) {
+                bool is_pressed = (dis->itemState & ODS_SELECTED) != 0;
+                int cid = dis->CtlID;
+
+                COLORREF bg_col;
+                COLORREF text_col;
+                COLORREF border_col;
+                HFONT font_to_use = g_ui_state.font_primary_bold;
+
+                if (cid == ID_ABOUT_BTN_BUY_COFFEE) {
+                    /* Amber / Warm golden highlight (Theme Adaptive) */
+                    if (is_dark) {
+                        bg_col = is_pressed ? RGB(210, 130, 10) : RGB(235, 155, 15);
+                        text_col = RGB(12, 15, 20); /* High-contrast dark text on bright golden amber */
+                        border_col = RGB(200, 120, 10);
+                    } else {
+                        bg_col = is_pressed ? RGB(180, 105, 5) : RGB(215, 130, 10);
+                        text_col = RGB(255, 255, 255); /* Crisp white text on dark golden amber */
+                        border_col = RGB(160, 90, 5);
+                    }
+                } else if (cid == ID_ABOUT_BTN_CHECK_UPDATES) {
+                    /* Blue accent button (Theme Adaptive) */
+                    if (is_dark) {
+                        bg_col = is_pressed ? RGB(72, 145, 210) : th->text_accent_blue;
+                        text_col = RGB(12, 15, 20); /* High-contrast dark text on bright pastel sky blue */
+                        border_col = th->text_accent_blue;
+                    } else {
+                        bg_col = is_pressed ? RGB(18, 70, 140) : th->text_accent_blue;
+                        text_col = RGB(255, 255, 255); /* Crisp white text on dark navy blue */
+                        border_col = th->text_accent_blue;
+                    }
+                } else if (cid == ID_ABOUT_BTN_GITHUB) {
+                    /* Standard framed button */
+                    bg_col = is_pressed ? th->btn_bg_pressed : th->btn_bg;
+                    text_col = th->btn_text;
+                    border_col = th->btn_border;
+                } else {
+                    /* Close button */
+                    bg_col = is_pressed ? th->btn_bg_pressed : th->btn_bg;
+                    text_col = th->btn_text;
+                    border_col = th->btn_border;
+                    font_to_use = g_ui_state.font_primary_regular;
+                }
+
+                HBRUSH bg_brush = CreateSolidBrush(bg_col);
+                FillRect(dis->hDC, &dis->rcItem, bg_brush);
+                DeleteObject(bg_brush);
+
+                HPEN pen = CreatePen(PS_SOLID, 1, border_col);
+                HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
+                SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
+                Rectangle(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom);
+                SelectObject(dis->hDC, old_pen);
+                DeleteObject(pen);
+
+                char text[64] = {0};
+                GetWindowTextA(dis->hwndItem, text, sizeof(text));
+
+                SetBkMode(dis->hDC, TRANSPARENT);
+                SetTextColor(dis->hDC, text_col);
+                SelectObject(dis->hDC, font_to_use ? font_to_use : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+
+                RECT rc_t = dis->rcItem;
+                if (is_pressed) { rc_t.left += 1; rc_t.top += 1; }
+                DrawTextA(dis->hDC, text, -1, &rc_t, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+                return TRUE;
+            }
+            break;
+        }
+
+        case WM_KEYDOWN: {
+            if (wParam == VK_ESCAPE) {
+                if (data) data->is_done = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_COMMAND: {
+            int cmd = LOWORD(wParam);
+            if (cmd == ID_ABOUT_BTN_CHECK_UPDATES) {
+                if (InterlockedCompareExchange(&s_update_check_busy, 1, 0) != 0) return 0;
+                s_about_btn_check_hwnd = data ? data->hwnd_btn_check : NULL;
+                if (s_about_btn_check_hwnd && IsWindow(s_about_btn_check_hwnd)) {
+                    SetWindowTextA(s_about_btn_check_hwnd, "Checking...");
+                    EnableWindow(s_about_btn_check_hwnd, FALSE);
+                    InvalidateRect(s_about_btn_check_hwnd, NULL, TRUE);
+                }
+                zc_trigger_update_check(hwnd, true);
+                return 0;
+            } else if (cmd == ID_ABOUT_BTN_BUY_COFFEE) {
+                zc_open_kofi(hwnd);
+                return 0;
+            } else if (cmd == ID_ABOUT_BTN_GITHUB) {
+                zc_open_github(hwnd, data ? data->is_lite : false);
+                return 0;
+            } else if (cmd == ID_ABOUT_BTN_CLOSE || cmd == IDCANCEL || cmd == IDOK) {
+                if (data) data->is_done = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_CLOSE: {
+            if (data) data->is_done = true;
+            DestroyWindow(hwnd);
+            return 0;
+        }
+
+        case WM_DESTROY: {
+            if (s_about_btn_check_hwnd == (data ? data->hwnd_btn_check : NULL)) {
+                s_about_btn_check_hwnd = NULL;
+            }
+            s_update_check_busy = 0;
+            break;
+        }
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+void zc_show_about_dialog(HWND parent_hwnd, bool is_lite) {
+    HINSTANCE hinst = GetModuleHandle(NULL);
+    static bool s_about_registered = false;
+    if (!s_about_registered) {
+        WNDCLASSA wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.style = CS_DBLCLKS;
+        wc.lpfnWndProc = AboutModalWndProc;
+        wc.hInstance = hinst;
+        wc.lpszClassName = "ZCAboutModal";
+        wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+        RegisterClassA(&wc);
+        s_about_registered = true;
+    }
+
+    ZCClayAboutLayout clay_calc;
+    zc_clay_layout_about(560, 0, &clay_calc);
+    int dlg_w = clay_calc.dialog_width;
+    int dlg_h = clay_calc.dialog_height;
+
+    RECT rc_dlg = { 0, 0, dlg_w, dlg_h };
+    AdjustWindowRectEx(&rc_dlg, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
+    int final_w = rc_dlg.right - rc_dlg.left;
+    int final_h = rc_dlg.bottom - rc_dlg.top;
+
+    RECT rc_parent = {0};
+    if (parent_hwnd && IsWindow(parent_hwnd)) {
+        GetWindowRect(parent_hwnd, &rc_parent);
+    } else {
+        GetWindowRect(GetDesktopWindow(), &rc_parent);
+    }
+
+    int cx = rc_parent.left + ((rc_parent.right - rc_parent.left) - final_w) / 2;
+    int cy = rc_parent.top + ((rc_parent.bottom - rc_parent.top) - final_h) / 2;
+
+    AboutModalData data;
+    memset(&data, 0, sizeof(data));
+    data.is_lite = is_lite;
+
+    HWND hwnd_owner = (parent_hwnd && IsWindow(parent_hwnd)) ? parent_hwnd : g_ui_state.hwnd;
+    BOOL parent_was_enabled = TRUE;
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        parent_was_enabled = IsWindowEnabled(hwnd_owner);
+        if (parent_was_enabled) EnableWindow(hwnd_owner, FALSE);
+    }
+
+    HWND hdlg = CreateWindowExA(
+        WS_EX_DLGMODALFRAME, "ZCAboutModal", is_lite ? "About ZuCompleluxe Lite" : "About ZuCompleluxe",
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+        cx, cy, final_w, final_h, hwnd_owner, NULL, hinst, &data
+    );
+
+    update_window_theme_attributes(hdlg, g_ui_state.theme == ZC_THEME_DARK);
+
+    MSG msg;
+    while (!data.is_done && IsWindow(hdlg) && GetMessageA(&msg, NULL, 0, 0)) {
+        if (!IsDialogMessageA(hdlg, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+    }
+
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        if (parent_was_enabled) EnableWindow(hwnd_owner, TRUE);
+        SetForegroundWindow(hwnd_owner);
+        SetFocus(hwnd_owner);
+    }
+}
+
+void zc_open_kofi(HWND hwnd) {
+    ShellExecuteA(hwnd, "open", ZC_KOFI_URL, NULL, NULL, SW_SHOWNORMAL);
+}
+
+void zc_open_github(HWND hwnd, bool is_lite) {
+    const char *url = is_lite ? ZC_GITHUB_REPO_LITE_URL : ZC_GITHUB_REPO_FULL_URL;
+    ShellExecuteA(hwnd, "open", url, NULL, NULL, SW_SHOWNORMAL);
+}

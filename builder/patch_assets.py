@@ -25,7 +25,7 @@ def _fmt_ball(id_, path, alphagrid, rows, alias=None):
 
 # (extra color, source vanilla color) - single source of truth
 EXTRA_COLOR_SOURCES = [('ORANGE','BLUE'), ('NAVY','YELLOW'), ('CYAN','RED'),
-                       ('BLACK','GREEN'), ('CREAM','WHITE')]
+                       ('BLACK','GREEN'), ('CREAM','WHITE'), ('BROWN','PURPLE')]
 
 POPCAP_IMG_EXTS = ('.jpg', '.png', '.gif')
 
@@ -127,9 +127,18 @@ def transform_fallback_affine(rgb_arr, dst_color):
         ro = np.clip(1.8323 * r - 0.8496 * g + 0.0252 * b - 3.4022, 0, 255)
         go = np.clip(2.8938 * r - 1.9396 * g + 0.0678 * b - 6.0122, 0, 255)
         bo = np.clip(0.7056 * r + 0.3436 * g - 0.3086 * b + 0.9749, 0, 255)
+    elif dst_color == 'Brown':
+        lum = 0.299 * r + 0.587 * g + 0.114 * b
+        mask_low = lum <= 137.0
+        ro = np.where(mask_low, 1.314 * lum, 180.0 + ((lum - 137.0) / (255.0 - 137.0)) * (246.0 - 180.0))
+        go = np.where(mask_low, 0.918 * lum, 126.0 + ((lum - 137.0) / (255.0 - 137.0)) * (239.0 - 126.0))
+        bo = np.where(mask_low, 0.563 * lum, 78.0  + ((lum - 137.0) / (255.0 - 137.0)) * (233.0 - 78.0))
+        ro = np.clip(np.round(ro), 0, 255)
+        go = np.clip(np.round(go), 0, 255)
+        bo = np.clip(np.round(bo), 0, 255)
     else:
         ro, go, bo = r, g, b
-    return np.stack([ro, go, bo], axis=-1).astype(np.uint8)
+    return np.round(np.stack([ro, go, bo], axis=-1)).astype(np.uint8)
 
 def patch_images(zuma_dir, tables, is_lite=False, sphere_mode='official'):
     img_dir = os.path.join(zuma_dir, 'images')
@@ -163,7 +172,7 @@ def patch_images(zuma_dir, tables, is_lite=False, sphere_mode='official'):
             w, h = im_dotz.size
             print(f"  [RESTORE] Restored baDotz.gif to native 6-dot resolution ({w}x{h})")
 
-        # In Full Edition, generate baDotz_extra.gif (11 dots)
+        # In Full Edition, generate baDotz_extra.gif (12 dots) purely via mathematics
         if not is_lite:
             im_rgba = im_dotz.convert('RGBA')
             arr_c = np.array(im_rgba)
@@ -172,7 +181,8 @@ def patch_images(zuma_dir, tables, is_lite=False, sphere_mode='official'):
                 (1, 'baDotz_Dot2_to_Dot8_Navy', 'Navy'),
                 (2, 'baDotz_Dot3_to_Dot9_Cyan', 'Cyan'),
                 (3, 'baDotz_Dot4_to_Dot10_Black', 'Black'),
-                (5, 'baDotz_Dot6_to_Dot11_Cream', 'Cream')
+                (5, 'baDotz_Dot6_to_Dot11_Cream', 'Cream'),
+                (4, 'baDotz_Dot5_to_Dot12_Brown', 'Brown')
             ]
             new_dots = []
             for s_idx, tbl_key, dst_col in dot_map_keys:
@@ -205,17 +215,19 @@ def patch_images(zuma_dir, tables, is_lite=False, sphere_mode='official'):
                 new_dots.append(out_dot)
 
             dotz_new_rgb = np.hstack([arr_c[:, :6*w_dot, :3]] + new_dots)
-            dotz_new_rgba = np.dstack([dotz_new_rgb, np.full((h, w_dot * 11), 255, dtype=np.uint8)])
+            dotz_new_rgba = np.dstack([dotz_new_rgb, np.full((h, w_dot * 12), 255, dtype=np.uint8)])
             out_im = Image.fromarray(dotz_new_rgba, mode='RGBA')
             out_gif = out_im.convert('P', palette=Image.ADAPTIVE, colors=256, dither=Image.Dither.NONE)
             out_gif.save(dotz_extra_path, format='GIF')
-            print(f"  [OK] Generated baDotz_extra.gif ({w_dot*11}x{h}, 11 dots, clean no-dither)")
+            print(f"  [OK] Generated baDotz_extra.gif ({w_dot*12}x{h}, 12 dots, clean no-dither)")
 
-    # 2. In Full Edition, generate 30 extra color files (Orange, Navy, Cyan, Black, Cream)
+    # 2. In Full Edition, generate 36 extra color files (Orange, Navy, Cyan, Black, Cream, Brown)
     if not is_lite:
         pairs = [(src.capitalize(), col.capitalize()) for col, src in EXTRA_COLOR_SOURCES]
         types = ['Accuracy', 'Backwards', 'Ball', 'Bomb', 'Light', 'Slow']
-        src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
+        src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'images')
+        if not os.path.isdir(src_media):
+            src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
 
         print(f"[ASSET] Patching extra color images into: {img_dir}")
         for src_col, dst_col in pairs:
@@ -250,7 +262,10 @@ def patch_images(zuma_dir, tables, is_lite=False, sphere_mode='official'):
                             print(f"  [OK] {os.path.basename(custom_src)} ({w}x{h}, official handcrafted asset deployed)")
                             continue
 
-                src_name = f'ba{t}{src_col}.gif'
+                if dst_col == 'Brown' and t != 'Ball':
+                    src_name = f'ba{t}Black.gif'
+                else:
+                    src_name = f'ba{t}{src_col}.gif'
                 dst_name = f'ba{t}{dst_col}.gif'
                 src_path = os.path.join(img_dir, src_name)
                 dst_path = os.path.join(img_dir, dst_name)
@@ -267,14 +282,22 @@ def patch_images(zuma_dir, tables, is_lite=False, sphere_mode='official'):
                 new_pal = pal_s.copy()
 
                 if t == 'Ball':
-                    # Strictly 100% identical to initial method from git commit
-                    for idx in range(len(pal_s)):
-                        sk = f"{pal_s[idx, 0]},{pal_s[idx, 1]},{pal_s[idx, 2]}"
-                        if sk in lut:
-                            new_pal[idx] = lut[sk]
-                        else:
-                            single_rgb = pal_s[idx:idx+1, :]
-                            new_pal[idx] = transform_fallback_affine(single_rgb, dst_col)[0]
+                    # Legacy sphere: Method B (Quadratic Luminance Tint Model)
+                    if dst_col == 'Brown':
+                        lum_p = 0.299 * pal_s[:, 0].astype(float) + 0.587 * pal_s[:, 1].astype(float) + 0.114 * pal_s[:, 2].astype(float)
+                        for idx in range(len(pal_s)):
+                            if idx == 255 or np.all(pal_s[idx] < 2):
+                                new_pal[idx] = [0, 0, 0]
+                            else:
+                                new_pal[idx] = transform_fallback_affine(np.array([[lum_p[idx], lum_p[idx], lum_p[idx]]]), 'Brown')[0]
+                    else:
+                        for idx in range(len(pal_s)):
+                            sk = f"{pal_s[idx, 0]},{pal_s[idx, 1]},{pal_s[idx, 2]}"
+                            if sk in lut:
+                                new_pal[idx] = lut[sk]
+                            else:
+                                single_rgb = pal_s[idx:idx+1, :]
+                                new_pal[idx] = transform_fallback_affine(single_rgb, dst_col)[0]
                             
                     im_gen = im_s.copy()
                     im_gen.putpalette(new_pal.flatten().tolist())
@@ -286,32 +309,40 @@ def patch_images(zuma_dir, tables, is_lite=False, sphere_mode='official'):
                     print(f"  [OK] {dst_name} ({w}x{h}, legacy algorithmic generation)")
                 else:
                     # Powerup sprites: protect transparent colorkey background (bg_idx)
-                    # so borders remain clean without dithering/noise artifacts
+                    # For Brown, derive from Black reference via pure mathematical quadratic tint
                     bg_idx = np.array(im_s)[0, 0]
-                    lut_keys = []
-                    lut_vals = []
-                    for k_str, v_val in lut.items():
-                        parts = [int(x) for x in k_str.split(',')]
-                        lut_keys.append(parts)
-                        lut_vals.append(v_val)
-                    lut_keys_arr = np.array(lut_keys) if lut_keys else None
+                    if dst_col == 'Brown':
+                        for idx in range(len(pal_s)):
+                            if idx == bg_idx or (pal_s[idx, 0] == 0 and pal_s[idx, 1] == 0 and pal_s[idx, 2] == 0):
+                                new_pal[idx] = [0, 0, 0]
+                            else:
+                                k = pal_s[idx, 0]
+                                new_pal[idx] = transform_fallback_affine(np.array([[k, k, k]]), 'Brown')[0]
+                    else:
+                        lut_keys = []
+                        lut_vals = []
+                        for k_str, v_val in lut.items():
+                            parts = [int(x) for x in k_str.split(',')]
+                            lut_keys.append(parts)
+                            lut_vals.append(v_val)
+                        lut_keys_arr = np.array(lut_keys) if lut_keys else None
 
-                    for idx in range(len(pal_s)):
-                        if idx == bg_idx:
-                            continue  # Keep transparent colorkey background intact
-                        c = pal_s[idx]
-                        sk = f"{c[0]},{c[1]},{c[2]}"
-                        if sk in lut:
-                            new_pal[idx] = lut[sk]
-                        elif lut_keys_arr is not None and len(lut_keys_arr) > 0:
-                            dists = np.sum((lut_keys_arr - c.astype(int))**2, axis=1)
-                            best_idx = np.argmin(dists)
-                            if dists[best_idx] <= 2500:
-                                new_pal[idx] = lut_vals[best_idx]
+                        for idx in range(len(pal_s)):
+                            if idx == bg_idx:
+                                continue  # Keep transparent colorkey background intact
+                            c = pal_s[idx]
+                            sk = f"{c[0]},{c[1]},{c[2]}"
+                            if sk in lut:
+                                new_pal[idx] = lut[sk]
+                            elif lut_keys_arr is not None and len(lut_keys_arr) > 0:
+                                dists = np.sum((lut_keys_arr - c.astype(int))**2, axis=1)
+                                best_idx = np.argmin(dists)
+                                if dists[best_idx] <= 2500:
+                                    new_pal[idx] = lut_vals[best_idx]
+                                else:
+                                    new_pal[idx] = transform_fallback_affine(c[None, :], dst_col)[0]
                             else:
                                 new_pal[idx] = transform_fallback_affine(c[None, :], dst_col)[0]
-                        else:
-                            new_pal[idx] = transform_fallback_affine(c[None, :], dst_col)[0]
                             
                     im_gen = im_s.copy()
                     im_gen.putpalette(new_pal.flatten().tolist())
@@ -364,12 +395,12 @@ def patch_resources_file(zuma_dir, is_lite=False):
                     pass
 
     # Clean resources.xml so that it is strictly 6 colors
-    balls_pat = r'<Image\s+id="WHITE_BALL"[^>]*>.*?</Image>|<Image\s+id="WHITE_BALL"[^>]*/>(?:\s*<Image\s+id="(?:ORANGE|NAVY|CYAN|BLACK|CREAM)_BALL"[^>]*/>)+'
+    balls_pat = r'<Image\s+id="WHITE_BALL"[^>]*>.*?</Image>|<Image\s+id="WHITE_BALL"[^>]*/>(?:\s*<Image\s+id="(?:ORANGE|NAVY|CYAN|BLACK|CREAM|BROWN)_BALL"[^>]*/>)+'
     vanilla_white_ball = _fmt_ball('WHITE_BALL', white['path'], white['alphagrid'], white['rows'], 'BALL_END')
     text_clean = re.sub(balls_pat, lambda m: vanilla_white_ball, text, flags=re.S)
 
-    # Remove extra powerup tags: ORANGE_, NAVY_, CYAN_, BLACK_, CREAM_
-    text_clean = re.sub(r'\s*<Image\s+id="(?:ORANGE|NAVY|CYAN|BLACK|CREAM)_[^>]*/>', '', text_clean)
+    # Remove extra powerup tags: ORANGE_, NAVY_, CYAN_, BLACK_, CREAM_, BROWN_
+    text_clean = re.sub(r'\s*<Image\s+id="(?:ORANGE|NAVY|CYAN|BLACK|CREAM|BROWN)_[^>]*/>', '', text_clean)
 
     # Ensure NEXT_BALL is baDotz cols=6 in vanilla manifest
     text_clean = re.sub(r'<Image\s+id="NEXT_BALL"[^>]*/>', '<Image id="NEXT_BALL"\t\t\t\t\t\tpath="baDotz" cols=6 />', text_clean)
@@ -416,7 +447,7 @@ def patch_resources_file(zuma_dir, is_lite=False):
     # resources.xml is the game's pristine vanilla manifest and must remain 100% untouched.
     # All extensions and additions are strictly written to properties/resources_extra.xml.
 
-    # In Full Edition, generate 11-color properties/resources_extra.xml
+    # In Full Edition, generate 12-color properties/resources_extra.xml
     if not is_lite:
         extra_ball_lines = [_fmt_ball('WHITE_BALL', white['path'], white['alphagrid'], white['rows'])]
         for col, src in EXTRA_COLOR_SOURCES:
@@ -425,11 +456,11 @@ def patch_resources_file(zuma_dir, is_lite=False):
             extra_ball_lines.append(
                 _fmt_ball(f'{col}_BALL', ball_path,
                           src_attrs[src]['alphagrid'], dyn_rows,
-                          'BALL_END' if col == 'CREAM' else None)
+                          'BALL_END' if col == 'BROWN' else None)
             )
         extra_balls = '\n'.join(extra_ball_lines)
         text_extra = re.sub(r'<Image\s+id="WHITE_BALL"[^>]*alias="BALL_END"[^>]*/>', lambda m: extra_balls, text_clean)
-        text_extra = re.sub(r'<Image\s+id="NEXT_BALL"[^>]*/>', '<Image id="NEXT_BALL"\t\t\t\t\t\tpath="baDotz_extra" cols=11 />', text_extra)
+        text_extra = re.sub(r'<Image\s+id="NEXT_BALL"[^>]*/>', '<Image id="NEXT_BALL"\t\t\t\t\t\tpath="baDotz_extra" cols=12 />', text_extra)
 
         sections = [
             ('WHITE_ACCURACY', 'ACCURACY', 'baAccuracy', '_ballalpha'),
@@ -460,7 +491,7 @@ def patch_resources_file(zuma_dir, is_lite=False):
         p_extra = os.path.join(zuma_dir, 'properties', 'resources_extra.xml')
         with open(p_extra, 'w', encoding='utf-8', newline='\r\n') as f:
             f.write(text_extra)
-        print("  [OK] resources_extra.xml generated with 11-color support (baDotz_extra, cols=11).")
+        print("  [OK] resources_extra.xml generated with 12-color support (baDotz_extra, cols=12).")
 
         # Clean up legacy resource_extra.xml if present
         legacy_extra = os.path.join(zuma_dir, 'properties', 'resource_extra.xml')
@@ -531,7 +562,9 @@ def patch_dialog_button(zuma_dir, tables):
 
 
 def patch_temple5_media(zuma_dir):
-    src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
+    src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'images')
+    if not os.path.isdir(src_media):
+        src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
     if not os.path.isdir(src_media):
         return
     img_dir = os.path.join(zuma_dir, 'images')
@@ -558,7 +591,9 @@ def patch_temple5_media(zuma_dir):
 
 
 def patch_dev_media(zuma_dir):
-    src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
+    src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'images')
+    if not os.path.isdir(src_media):
+        src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
     if not os.path.isdir(src_media):
         return
     img_dir = os.path.join(zuma_dir, 'images')
@@ -636,7 +671,9 @@ def patch_dev_media(zuma_dir):
 
 
 def patch_outscreen_media(zuma_dir):
-    src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
+    src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'images')
+    if not os.path.isdir(src_media):
+        src_media = os.path.join(SCRIPT_DIR, '..', 'assets', 'media')
     if not os.path.isdir(src_media):
         return
     img_dir = os.path.join(zuma_dir, 'images')

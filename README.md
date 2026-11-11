@@ -1,4 +1,4 @@
-﻿# ZuCompleluxe (v0.7)
+# ZuCompleluxe (v0.7)
 
 > **Version:** 0.7  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap / Regional PE Builds)  
@@ -50,7 +50,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **In-Place Unique Attribute Modification**:
   - Allocation capacity: `push 0x12C` (300 B) -> `push 0x308` (776 B)
   - Vector constructor bounds: `push 3` (`6A 03`) -> `push 10` (`6A 0A`)
-  - Frog ball color divisor: `6` -> `11`
+  - Frog ball color divisor: `6` -> `12` (DIV12 dynamic runtime hook via `zumaextracolor.dll`)
   - Sentinel descriptor status: default `mNumColors` set to `0` to discriminate explicit XML overrides from unassigned slots.
   - Loop redirection: Active and staging curve pointer arrays repointed to dynamic heap arrays.
 - **Dynamic Runtime Config Injection (`.zdata` @ `+0x400`)**: Engine function RVAs (`Curve::Curve`, `CurveDesc`, `std::string::assign`, `Curve::Init`, `op_new`, `Graphics::DrawImage`, `Graphics::SetFont`, `Graphics::SetColor`, font pointers, `IMAGE_DIALOG_BUTTON`, `ZumaApp`, etc.) and buffer limits (`max_holes=10`) are resolved at build time and injected into `ZEP_EngineConfig` v3 in section `.zdata`.
@@ -58,6 +58,16 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 ---
 
 ## Key Features
+
+- **Native Standalone Executable & Modernized Clay UI (`ZuCompleluxe.exe` & `ZuCompleluxe-lite.exe`)**:
+  - Pure C99 Win32 desktop executable with zero external Python or Pip runtime dependencies.
+  - Powered by the `nicbarker/clay` high-performance UI layout engine with custom double-buffered GDI rendering.
+  - Typographic integration: embedded Atkinson Hyperlegible (regular/bold) for interface text and JetBrains Mono (regular/bold) for numeric inputs and diagnostic logs.
+  - Native Windows DWM theming: automatic light/dark mode adaptation with Windows 11 rounded window corners (`DWMWCP_ROUNDSMALL`), border color synchronization, and owner-drawn menus matching ZuPather styling with 0px discrepancy.
+  - Dual segmented operational modes:
+    - **Full-Game Mode**: Standard locked turnkey Compleluxe 1200x675 HD (16:9) modded game package with bundled custom stages (1-1 to 1-6), official handcrafted spheres, and locked component dependencies.
+    - **Patch-Only Mode**: Fully customizable mode defaulting to 640x480 vanilla with selectable resolution presets, manual W x H inputs, 2 authentic Ball Spheres methods (Official Handcrafted Extra Spheres vs Legacy Algorithmic Color Transformation), and granular checklist controls.
+  - Full CLI headless automation support (`--patch-only`, `--full-game`, `--dir`, `-y`, `--restore`, `--screenshot`).
 
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization.
@@ -70,7 +80,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
     - **Automated UPX Decompression (`builder/ensure_unpacked.py`)**: Transparently detects UPX-compressed executables (`UPX0`/`UPX1`/`UPX!`), automatically bootstraps official pinned UPX v5.2.1 win64 (`builder/.tools/upx.exe`) with SHA-256 verification, and decompresses to a clean vanilla baseline PE. *(Note: Antivirus software may occasionally flag UPX decompressor binaries as heuristic false positives; `upx.exe` is fetched directly from official UPX releases with cryptographically validated SHA-256).*
     - **Dual-Backup Idempotency Architecture**: Automatically creates an untouched byte-exact backup (`modules\bak\<target>.orig`, strictly immutable and never overwritten) and plain baseline (`modules\bak\Zuma.base.exe`). Prevents corruption if the target binary is already patched, and migrates legacy backups (`Zuma.exe.bak` / `modules\bak\Zuma.exe`) automatically.
   - Automatically backs up vanilla files (`resources.xml`, `levels.xml`, `baDotz.gif`) into `modules\bak\`.
-  - Automatically synthesizes all 30 extra ball/powerup GIF assets, extends `baDotz.gif` to 11 dots, generates locked button textures, deploys Secret Temple 5 (`advtemple5.jpg`, `_advtemple5.gif`, `advdoor5.jpg`) and DevTester HelpScreen media, and patches `resources.xml` and `levels.xml` via `builder/patch_assets.py`.
+  - Automatically synthesizes all 36 extra ball/powerup GIF assets (6 extra colors), extends `baDotz.gif` to 12 dots, generates locked button textures, deploys Secret Temple 5 (`advtemple5.jpg`, `_advtemple5.gif`, `advdoor5.jpg`) and DevTester HelpScreen media, and patches `resources.xml` and unified `levels.xml` via `builder/patch_assets.py`.
 - **Gauntlet Custom Map Subsystem (`zumacustommap.dll` & `.zcm`)**:
   - Automatically discovers custom maps defined in `levels/levels.xml` outside of Adventure `StageProgression` (up to 256 custom maps) and adds them to the Gauntlet carousel.
   - Supports custom `<Gauntlet>` XML tags and preserves natural 4-tier rank progression (7 stages -> Eagle, 14 -> Jaguar, 21 -> Sun God).
@@ -98,8 +108,8 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **Dynamic Multi-Skull Subsystem (10 Holes) & Priority-Aware Rendering**:
   - Native physical hole allocation for up to 10 skulls with automatic multi-curve mouth-opening interpolation (`max` percentage across feeding curves).
   - Priority-aware layering (`Overlay [prio P] -> Skull [prio P] -> Balls [prio P]`) ensuring same-priority cutouts never occlude skulls while higher-priority cutouts cover lower-priority skulls naturally.
-- **Official Handcrafted Extra Spheres Mode (High Quality GIFs)** *(New in v0.6.1)*:
-  - Official handcrafted 11-ball sprite sheets (`baBallBlack.gif`, `baBallCream.gif`, `baBallCyan.gif`, `baBallNavy.gif`, `baBallOrange.gif`) authored in collaboration with **Jacob / JCB** ([JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg)).
+- **Official Handcrafted Extra Spheres Mode (High Quality GIFs)**:
+  - Official handcrafted 12-ball sprite sheets (`baBallBlack.gif`, `baBallCream.gif`, `baBallCyan.gif`, `baBallNavy.gif`, `baBallOrange.gif`, `baBallBrown.gif`) authored in collaboration with **Jacob / JCB** ([JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg)).
   - Automated row detection (`detect_dynamic_ball_rows`) in `builder/patch_assets.py` dynamically computes sprite sheet frame counts from actual image dimensions and alphagrid masks, preventing sprite stretching or animation artifacts.
   - Interactive selection during build: `--spheres=official` (Official Handcrafted GIFs, default) or `--spheres=legacy` (Algorithmic Palette LUT transformation).
 - **Dynamic Widescreen Backdrop Auto-Centering & Outscreen Clipping (`zumareshandler.dll`)** *(New in v0.6.1)*:
@@ -108,8 +118,8 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Resolves PopCap widget clipping mask (`w[0x1B] = 0`), eliminating black voids on the right edge of stretched backdrops.
   - Fixes the idle mouse hover black screen bug on `LoadingScreen` by preserving the backbuffer and eliminating full-screen clears inside graphics constructors.
   - Restores `AdventureScreen` composite temple layering (`IMG_ADVTEMPLE1..4`, `IMG_ADVMIDDLE`, `IMG_ADVTEMPLE2V`, `IMG_ADVTEMPLE3V`), removing misaligned layer offsets.
-- **Dedicated 11-Color Sidecar (`zumaextracolor.dll` & `.zcol`)**:
-  - Expands Zuma's 6 ball colors to 11 colors (`Blue`, `Yellow`, `Red`, `Green`, `Purple`, `White`, `Orange`, `Navy`, `Cyan`, `Black`, `Cream`) with dynamic stage/rank progression and PopCap resource tree walking.
+- **Dedicated 12-Color Sidecar (`zumaextracolor.dll` & `.zcol`)**:
+  - Expands Zuma's 6 ball colors to 12 colors (`Blue`, `Yellow`, `Red`, `Green`, `Purple`, `White`, `Orange`, `Navy`, `Cyan`, `Black`, `Cream`, `Brown`) with dynamic stage/rank progression (Cream and Brown appearing synchronously in Adventure Stage 13+ and Gauntlet Sun God 8+) and PopCap resource tree walking.
 - **Animated WebP Backgrounds & Sprites (`zumawebpbg.dll`, `zumawebpsprite.dll` & `.anim`)**:
   - Decoupled into `zumawebpbg.dll` (animated background playback at native 1:1 scale and PopCap ImageLib hook) and `zumawebpsprite.dll` (multi-layer sprite playback across layers 0..4 with alpha transparency preservation).
   - Integrated `libwebp` demuxing and decoding enabling animated backgrounds (`bg.webp`) and multi-layer sprites with extensionless XML resolution and `#1` WebP priority.
@@ -174,16 +184,16 @@ ZuCompleluxe/
 │   ├── requirements.txt         # Pinned Python package dependencies for automated bootstrap
 │   ├── probe_compiler.py        # 32-bit compiler detector and runtime GUI dialog suppressor
 │   ├── prepare_embed.py         # Isolated-mode .pth patcher for embedded Python
-│   ├── color_tables.json        # Exact RGB palette lookup tables for 11-color GIF synthesis
+│   ├── color_tables.json        # Exact RGB palette lookup tables for 12-color GIF synthesis
 │   ├── customres_sigs.json      # Dynamic AOB signature definitions for custom resolution
 │   ├── ensure_unpacked.py       # Ephemeral UPX decompression baseline tool
 │   ├── find_target_exe.py       # Adaptive Zuma Deluxe executable discovery
 │   ├── patch_anim_hook.py        # WebP drawing hooks (PreDraw and LoadImage in .anim)
-│   ├── patch_assets.py           # Automated 11-color GIF synthesizer, Temple 5 & Dev Help media patcher
+│   ├── patch_assets.py           # Automated 12-color GIF synthesizer, Temple 5 & Dev Help media patcher
 │   ├── patch_custommap.py        # Gauntlet Custom Map hooks (.zcm RX section)
 │   ├── patch_customres.py        # .zres RX section injection, .zdata ZTable setup & resolution AOB patching
 │   ├── patch_customres_assets.py # Bicubic-scaled high-res UI asset generator (imagescustomres/)
-│   ├── patch_extracolor.py       # 11-color mod (.zcol RX section, vanilla fallback, palettes)
+│   ├── patch_extracolor.py       # 12-color mod (.zcol RX section, vanilla fallback, palettes)
 │   ├── patch_extrapath.py        # Stage 1: Board curve heap array expansion (.zep RX section)
 │   ├── patch_extrapath_stage2.py # Stage 2: Runtime curve 4..10 & skull priority (.zep2 RX section)
 │   ├── patch_imports.py          # Mandatory gatekeeper + dynamic loader (.zldr) & ZEP_EngineConfig v3 (.zdata)
@@ -227,7 +237,7 @@ ZuCompleluxe/
 │   ├── zumawebpbg.dll.c          # Animated WebP level background engine
 │   ├── zumawebpsprite.dll.c      # Multi-layer animated sprite engine
 │   ├── zumaextrapath.dll.c       # Dynamic curve 4..10, 10-hole HoleMgr & skull priority
-│   ├── zumaextracolor.dll.c      # 11-ball color progression & PopCap resource tree walker
+│   ├── zumaextracolor.dll.c      # 12-ball color progression & PopCap resource tree walker
 │   ├── zumacustommap.dll.c       # Gauntlet Custom Map discovery, carousel & progression
 │   ├── zumacplxcredit.dll.c      # Standalone Developer Credits & interactive GitHub button
 │   ├── zumatestingkit.dll.c      # Virtual DevTester profile, Temple 5, MMB cheat & DevTester Guide
@@ -268,7 +278,7 @@ Ensure *Zuma Deluxe* (`Zuma.exe`) is completely closed and not running in the ba
 
 #### Step 2: Run the Patcher
 Navigate to your extracted patcher folder and double-click:
-- **`build_full.bat`** for the **Full Edition** (with 10-curve multi-path, 11-ball colors, and WebP animated background/sprite playback).
+- **`build_full.bat`** for the **Full Edition** (with 10-curve multi-path, 12-ball colors, and WebP animated background/sprite playback).
 - **`build_lite.bat`** for the **Lite Edition** (lightweight core engine with 6-ball colors, 3 curves, custom resolutions, and F11 borderless fullscreen).
 
 *(Tip: If your Zuma Deluxe is installed under protected system paths like `C:\Program Files (x86)\...`, right-click the `.bat` file and select **"Run as administrator"**).*
@@ -377,7 +387,7 @@ To enable the built-in **`DevTester`** profile (unlocking all 12 Adventure stage
 
 ## Configuration Example (`levels.xml`)
 
-To define up to 10 curves and up to 11 ball colors in a level, configure the `<Graphics>` and `<StageProgression>` tags in `levels/levels.xml`:
+To define up to 10 curves and up to 12 ball colors in a level, configure the `<Graphics>` and `<StageProgression>` tags in `levels/levels.xml`:
 
 ```xml
 <Graphics id="spiral" 
@@ -416,7 +426,7 @@ Section    VA           VirtualSize    RawSize    Chars        Access   Purpose
 GARR       0x00589000   0x00001000     0x000719   0xE0000060   [RWX]    PopCap startup entry point (0x00589000)
 .zdata     0x0058A000   0x00002000     0x002000   0xC0000040   [RW]     Zero-init sidecar IAT, ZEP_EngineConfig v3, color arrays, ZTable (+0x1800)
 .zldr      0x0058C000   0x00001000     0x001000   0x60000020   [RX]     Mandatory gatekeeper check & dynamic sidecar loader
-.zcol      0x0058D000   0x00001000     0x001000   0x60000020   [RX]     11-color thunks, vanilla image copy & color clamps
+.zcol      0x0058D000   0x00001000     0x001000   0x60000020   [RX]     12-color thunks, vanilla image copy & color clamps
 .anim      0x0058E000   0x00001000     0x001000   0x60000020   [RX]     WebP PreDraw and LoadImage trampolines
 .zep       0x0058F000   0x00001000     0x001000   0x60000020   [RX]     Stage 1: 10-curve Board heap array allocation
 .zep2      0x00590000   0x00001000     0x001000   0x60000020   [RX]     Stage 2: Curve 4..10 routing, clamps & skull priority
@@ -482,6 +492,6 @@ GARR       0x00589000   0x00001000     0x000719   0xE0000060   [RWX]    PopCap s
 - **No Assets Distributed**: This repository does not distribute any proprietary game assets (such as `.pak` archives, audio tracks, or retail executables). Users must legally own an authentic retail copy of *Zuma Deluxe* (v1.0.0.1) to apply the patches.
 - **Source License**: All original code, scripts in `builder/`, and sidecar libraries in this repository are authored by [Rizky Bayuu](https://github.com/rizkybayuu) and licensed under the [MIT License](LICENSE.md).
 - **Official Collaboration & Extra Spheres Credits**:
-  - **Collaborator**: Special thanks to **JCB** (also known as **Jacob** / [JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg) on YouTube, [JCBGameStudios](https://github.com/JCBGameStudios) on GitHub) for collaborating with the project and creating the official handcrafted 5 extra sphere assets (Black, Cream, Cyan, Navy, Orange) specifically designed for *Zuma Compleluxe*.
+  - **Collaborator**: Special thanks to **JCB** (also known as **Jacob** / [JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg) on YouTube, [JCBGameStudios](https://github.com/JCBGameStudios) on GitHub) for collaborating with the project and creating the official handcrafted 6 extra sphere assets (Black, Cream, Cyan, Navy, Orange, Brown) specifically designed for *Zuma Compleluxe*.
   - *Note on GitHub availability*: The developer's GitHub profile may return HTTP 404 for public visitors due to regional/sanctions restrictions affecting developers in the Russian Federation, but Jacob actively collaborates on project repositories and accepts private repository collaboration invitations.
   - *Asset Licensing*: By mutual agreement between Jacob and Rizky Bayuu, the extra sphere assets follow the project's non-commercial MIT License / open collaboration policy.

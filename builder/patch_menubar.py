@@ -2,7 +2,7 @@
 """
 Smart Menubar Patcher & Generator for Zuma Deluxe
 Reconstructs menubar.jpg and _menubar.gif for ANY arbitrary resolution (>= 480x320)
-using authentic reference tiles extracted from Zuma800x600 reference stored in assets/media.
+using authentic reference tiles extracted from Zuma800x600 reference stored in assets/images.
 
 Constraints:
 - Global Minimum Window Resolution: 480x320.
@@ -186,6 +186,10 @@ def generate_menubar(v_rgb, v_mask, target_w, target_h, assets_dir=None):
     target_h = max(MIN_H, target_h)
 
     if assets_dir is None:
+        assets_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'images')
+        if not os.path.isdir(assets_dir):
+            assets_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'images')
+    if not os.path.isdir(assets_dir):
         assets_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'media')
 
     out_rgb = np.zeros((target_h, target_w, 3), dtype=np.uint8)
@@ -405,7 +409,9 @@ if __name__ == '__main__':
         print(f"[ERROR] Vanilla menubar not found at:\n  {vanilla_jpg}\n  {vanilla_gif}")
         sys.exit(1)
 
-    assets_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'media')
+    assets_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'images')
+    if not os.path.isdir(assets_dir):
+        assets_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'media')
     ensure_master_assets(assets_dir)
 
     v_rgb  = np.array(Image.open(vanilla_jpg).convert('RGB'))

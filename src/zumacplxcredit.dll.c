@@ -394,9 +394,9 @@ EXPORT void * __cdecl ZCC_GetCreditsTable(void)
         g_extended_credits[40].text = "Rizky Bayuu \"Lamp?x\"";
         g_extended_credits[40].spacing = 25;
 
-        /* Entry 41: Role "5 Extra Spheres Mod" -> NativeAlienExtended18 (FONT_HEADER / TITLE) */
+        /* Entry 41: Role "6 Extra Spheres Mod" -> NativeAlienExtended18 (FONT_HEADER / TITLE) */
         g_extended_credits[41].font = (g_p_font_header && *g_p_font_header) ? *g_p_font_header : NULL;
-        g_extended_credits[41].text = "5 Extra Spheres Mod";
+        g_extended_credits[41].text = "6 Extra Spheres Mod";
         g_extended_credits[41].spacing = 0;
 
         /* Entry 42: Name "Jacob \"JCB\"" -> NativeAlienExtended16 (FONT_NAME / BROWNTITLE) */

@@ -10,6 +10,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.7] - 2026-11-09
 
 ### Added
+- **Native Standalone Executable & Modernized Clay UI (`ZuCompleluxe.exe` & `ZuCompleluxe-lite.exe`)**:
+  - Re-engineered the patcher into a standalone, pure C99 Win32 desktop application with zero external Python or Pip runtime dependencies.
+  - Powered by the `nicbarker/clay` high-performance UI layout engine with custom double-buffered GDI rendering.
+  - Typographic integration: embedded Atkinson Hyperlegible (regular/bold) for interface text and JetBrains Mono (regular/bold) for numeric inputs and diagnostic logs.
+  - Native Windows DWM theming: automatic light/dark mode adaptation with Windows 11 rounded window corners (`DWMWCP_ROUNDSMALL`), border color synchronization, and owner-drawn menus (`WM_UAHDRAWMENU`/`WM_UAHDRAWMENUITEM`/`WM_UAHMEASUREMENUITEM`) matching ZuPather styling with 0px discrepancy.
+  - Dual segmented operational modes:
+    - **Full-Game Mode**: Standard locked turnkey Compleluxe 1200x675 HD (16:9) modded game package with bundled custom stages (1-1 to 1-6), official handcrafted spheres, and locked component dependencies.
+    - **Patch-Only Mode**: Fully customizable mode defaulting to 640x480 vanilla with selectable resolution presets, manual W x H inputs, 2 authentic Ball Spheres methods (Official Handcrafted Extra Spheres vs Legacy Algorithmic Color Transformation), and granular checklist controls.
+  - Full CLI headless automation support (`--patch-only`, `--full-game`, `--dir`, `-y`, `--restore`, `--screenshot`).
+- **12th Ball Color Extension (Brown) & Community Collaboration (`zumaextracolor.dll`, `patch_extracolor.py`)**:
+  - Integrated official handcrafted 12-ball sprite sheet (`baBallBrown.gif`) created specifically for *Zuma Compleluxe* in collaboration with **Jacob / JCB** ([JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg) on YouTube, [JCBGameStudios](https://github.com/JCBGameStudios) on GitHub).
+  - Updated in-game developer rolling credits table (`src/zumacplxcredit.dll.c`) to acknowledge Jacob "JCB" for the "6 Extra Spheres Mod".
+  - Expanded engine palette from 11 to 12 colors (`ZEC_NSLOTS = 12`, `ZEC_NEXTRA = 6`) across `zumaextracolor.dll`, `.zcol` thunks, and asset synthesizers.
+  - Fixed in-engine `.zcol` assembly getter clamps in 32-bit PE (`builder/patch_extracolor.py`): upgraded both ball and powerup image getter comparisons from `cmp eax, 10` (`\x83\xF8\x0A`) to `cmp eax, 11` (`\x83\xF8\x0B`), allowing the 12th color (index 11) to be dispatched dynamically without truncation to Cream.
+  - Expanded 2D rotation caches (`va_powerup_rot` with 48 slots / stride=12, `va_bomblight_rot` with 12 slots), particle template caches (`va_particle_balls` with 12 slots), and rotation cleanup loop bounds (`stride=0x30` = 12 * 4).
+  - Configured natural 12-color progression: Adventure Stage 13+ and Gauntlet Sun God 8+ naturally spawn all 12 colors (Cream and Brown appearing synchronously) without requiring explicit XML overrides.
+  - Added universal XML color override: explicit `colors="..."` attributes in `levels.xml` now cleanly override defaults across all game modes (clamped between 1 and 12).
+  - Upgraded runtime frog shooter indicator dots divisor to DIV12 (`push 0x0C` / `6A 0C 59 F7 F9`).
+- **Unified `levels.xml` System & Pipeline Consolidation**:
+  - Consolidated and unified all level definitions into a single, clean `assets/levels/levels.xml`, completely eliminating redundant `levels_zcplx.xml` duplicates across project directories and game builds.
+  - Updated asset extraction and patcher pipeline (`zc_pe_patcher.c`, `zc_resource.c`, `zc_resource.h`, `res/zucompleluxe.rc`, `builder/update_level_resources.py`, `builder/bundle_levels.py`) to manage a single `levels.xml`, safely backing up vanilla `levels.xml` to `bak/levels/levels.xml`.
+  - Cleaned up obsolete `levels_zcplx.xml` references, ensuring seamless interoperability and clean distribution.
 - **Architectural Driver Consolidation (`zumapathattr.dll` Supersedes `zumateleport.dll`)**:
   - Consolidated the experimental portal teleportation driver (`zumateleport.dll`, first introduced in `v0.6.2`) into the unified `zumapathattr.dll` sidecar.
   - `zumapathattr.dll` now serves as ZuCompleluxe's unified curve attribute, unconstrained float32 trailer (`ZPV1`), portal teleportation, and extended multi-layer priority engine.
