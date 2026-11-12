@@ -452,6 +452,13 @@ struct ZC_EngineCoords {
     int gaunt_btn_surv_x, gaunt_btn_surv_y;
     int gaunt_btn_prac_x, gaunt_btn_prac_y;
     int mg_back_x, mg_back_y;
+    int mm_btn1_x, mm_btn1_y;
+    int mm_btn2_x, mm_btn2_y;
+    int mm_btn3_x, mm_btn3_y;
+    int mm_btn4_x, mm_btn4_y;
+    int mm_btn5_x, mm_btn5_y;
+    int mm_hat_x, mm_hat_y;
+    int mm_eyes_x, mm_eyes_y;
 };
 
 struct ZC_AdvDoorBase {
@@ -566,6 +573,13 @@ bool zc_generate_populated_layout_xml(
     coords.gaunt_btn_surv_x= 506; coords.gaunt_btn_surv_y= 413;
     coords.gaunt_btn_prac_x= 505; coords.gaunt_btn_prac_y= 446;
     coords.mg_back_x       = 164; coords.mg_back_y       = 445;
+    coords.mm_btn1_x       = 452; coords.mm_btn1_y       = 64;
+    coords.mm_btn2_x       = 436; coords.mm_btn2_y       = 153;
+    coords.mm_btn3_x       = 418; coords.mm_btn3_y       = 236;
+    coords.mm_btn4_x       = 394; coords.mm_btn4_y       = 305;
+    coords.mm_btn5_x       = 496; coords.mm_btn5_y       = 315;
+    coords.mm_hat_x        = 188; coords.mm_hat_y        = 247;
+    coords.mm_eyes_x       = 191; coords.mm_eyes_y       = 331;
 
     // Scan Zuma.exe or Zuma.exe.bak for engine coordinates
     char exe_path[MAX_PATH];
@@ -627,6 +641,41 @@ bool zc_generate_populated_layout_xml(
                     if (p) {
                         coords.mg_back_y = *(const int32_t *)(p + 2);
                         coords.mg_back_x = *(const int32_t *)(p + 9);
+                    }
+                    p = zc_find_pat(buf, sz, "6A 40 68 C4 01 00 00");
+                    if (p) {
+                        coords.mm_btn1_y = p[1];
+                        coords.mm_btn1_x = *(const int32_t *)(p + 3);
+                    }
+                    p = zc_find_pat(buf, sz, "68 99 00 00 00 68 B4 01 00 00");
+                    if (p) {
+                        coords.mm_btn2_y = *(const int32_t *)(p + 1);
+                        coords.mm_btn2_x = *(const int32_t *)(p + 6);
+                    }
+                    p = zc_find_pat(buf, sz, "68 EC 00 00 00 68 A2 01 00 00");
+                    if (p) {
+                        coords.mm_btn3_y = *(const int32_t *)(p + 1);
+                        coords.mm_btn3_x = *(const int32_t *)(p + 6);
+                    }
+                    p = zc_find_pat(buf, sz, "68 31 01 00 00 68 8A 01 00 00");
+                    if (p) {
+                        coords.mm_btn4_y = *(const int32_t *)(p + 1);
+                        coords.mm_btn4_x = *(const int32_t *)(p + 6);
+                    }
+                    p = zc_find_pat(buf, sz, "68 3B 01 00 00 68 F0 01 00 00");
+                    if (p) {
+                        coords.mm_btn5_y = *(const int32_t *)(p + 1);
+                        coords.mm_btn5_x = *(const int32_t *)(p + 6);
+                    }
+                    p = zc_find_pat(buf, sz, "F7 00 00 00 68 BC 00 00 00 51 8B CE");
+                    if (p) {
+                        coords.mm_hat_y = *(const int32_t *)p;
+                        coords.mm_hat_x = *(const int32_t *)(p + 5);
+                    }
+                    p = zc_find_pat(buf, sz, "BF 00 00 00 B9 4B");
+                    if (p) {
+                        coords.mm_eyes_x = *(const int32_t *)p;
+                        coords.mm_eyes_y = *(const int32_t *)(p + 5);
                     }
                 }
                 free(buf);
@@ -783,15 +832,15 @@ bool zc_generate_populated_layout_xml(
     fprintf(f_out, "    <!-- 8. Main Menu Screen Components                                        -->\r\n");
     fprintf(f_out, "    <!-- ===================================================================== -->\r\n");
     fprintf(f_out, "    <MainMenu>\r\n");
-    fprintf(f_out, "        <AdventureBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(452), ZC_SC(64));
-    fprintf(f_out, "        <GauntletBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(436), ZC_SC(153));
-    fprintf(f_out, "        <OptionsBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(418), ZC_SC(236));
-    fprintf(f_out, "        <MoreGamesBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(394), ZC_SC(305));
-    fprintf(f_out, "        <QuitBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(496), ZC_SC(315));
+    fprintf(f_out, "        <AdventureBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(coords.mm_btn1_x), ZC_SC(coords.mm_btn1_y));
+    fprintf(f_out, "        <GauntletBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(coords.mm_btn2_x), ZC_SC(coords.mm_btn2_y));
+    fprintf(f_out, "        <OptionsBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(coords.mm_btn3_x), ZC_SC(coords.mm_btn3_y));
+    fprintf(f_out, "        <MoreGamesBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(coords.mm_btn4_x), ZC_SC(coords.mm_btn4_y));
+    fprintf(f_out, "        <QuitBtn x=\"%d\" y=\"%d\" />\r\n", ZC_SC(coords.mm_btn5_x), ZC_SC(coords.mm_btn5_y));
     fprintf(f_out, "        <WelcomeText y=\"%d\" />\r\n", ZC_SC(2));
     fprintf(f_out, "        <UserSwitchText y=\"%d\" />\r\n", ZC_SC(43));
-    fprintf(f_out, "        <FrogEyes x=\"%d\" y=\"%d\" />\r\n", ZC_SC(191), ZC_SC(331));
-    fprintf(f_out, "        <Hat x=\"%d\" y=\"%d\" />\r\n", ZC_SC(188), ZC_SC(247));
+    fprintf(f_out, "        <FrogEyes x=\"%d\" y=\"%d\" />\r\n", ZC_SC(coords.mm_eyes_x), ZC_SC(coords.mm_eyes_y));
+    fprintf(f_out, "        <Hat x=\"%d\" y=\"%d\" />\r\n", ZC_SC(coords.mm_hat_x), ZC_SC(coords.mm_hat_y));
     fprintf(f_out, "        <Sun x=\"%d\" y=\"%d\" />\r\n", ZC_SC(-135), ZC_SC(-140));
     fprintf(f_out, "        <MMSun x=\"%d\" y=\"%d\" />\r\n", ZC_SC(0), ZC_SC(0));
     fprintf(f_out, "        <EyeRay1 x=\"%d\" y=\"%d\" />\r\n", ZC_SC(29), ZC_SC(25));
