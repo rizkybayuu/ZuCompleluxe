@@ -927,7 +927,7 @@ bool zc_generate_populated_layout_xml(
     fprintf(f_out, "    <!-- ===================================================================== -->\r\n");
     fprintf(f_out, "    <TempleCleared>\r\n");
     fprintf(f_out, "        <ContinueBtn x=\"%d\" y=\"%d\" align=\"center\" />\r\n", 410 + delta_x, 450 + delta_y);
-    fprintf(f_out, "        <Title x=\"%d\" y=\"%d\" align=\"center\" />\r\n", stage_cx, 120 + delta_y);
+    fprintf(f_out, "        <Title x=\"%d\" y=\"120\" align=\"center\" />\r\n", stage_cx);
     fprintf(f_out, "        <TikiHead x=\"%d\" y=\"%d\" align=\"center\" />\r\n", 50 + delta_x, 160 + delta_y);
     fprintf(f_out, "        <DialogText x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" align=\"center\" />\r\n",
             220 + delta_x, 180 + delta_y, ZC_SC(380), ZC_SC(150));
