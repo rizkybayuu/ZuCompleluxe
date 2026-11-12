@@ -146,8 +146,15 @@ def generate_resized_images(w, h, game_dir, out_dir=None):
                 # Alpha mask: grayscale intensity determines transparency
                 im_gray = im.convert('L')
                 res = im_gray.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                # Clean up low-alpha background noise / JPEG fringing (values < 12 become 0, > 245 become 255)
+                res = res.point(lambda p: 0 if p < 12 else (255 if p > 245 else p))
                 if rel_name.lower().endswith('.gif'):
-                    res_p = res.convert('P', palette=Image.Palette.ADAPTIVE, colors=256)
+                    linear_pal = []
+                    for i in range(256):
+                        linear_pal.extend([i, i, i])
+                    pal_img = Image.new("P", (1, 1))
+                    pal_img.putpalette(linear_pal)
+                    res_p = res.quantize(palette=pal_img, dither=0)
                     res_p.save(out_path)
                 elif rel_name.lower().endswith('.jpg') or rel_name.lower().endswith('.jpeg'):
                     res.convert('RGB').save(out_path, quality=95)

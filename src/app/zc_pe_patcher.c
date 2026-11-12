@@ -703,10 +703,18 @@ bool zc_pe_patch_game(const zc_patch_options_t *opts, zc_patch_result_t *out_res
     // 8. Extract Assets and Layout XML
     logger("[ASSETS] Deploying game XML definitions and visual assets...");
     zc_asset_patch_xml_and_media(opts->target_zuma_dir, opts->is_lite, opts->official_spheres, opts->comp_checked, logger);
+    zc_generate_populated_layout_xml(opts->target_zuma_dir, target_w, target_h, logger);
 
     if (target_w != 640 || target_h != 480) {
         logger("[ASSETS] Generating scaled high-resolution visual layout...");
         zc_asset_patch_custom_resolution(opts->target_zuma_dir, target_w, target_h, opts->comp_checked, logger);
+    } else {
+        char customres_dir[MAX_PATH];
+        snprintf(customres_dir, sizeof(customres_dir), "%s\\imagescustomres", opts->target_zuma_dir);
+        if (GetFileAttributesA(customres_dir) != INVALID_FILE_ATTRIBUTES) {
+            remove_directory_recursive(customres_dir);
+            logger("[CLEANUP] Removed imagescustomres\\ directory (native 640x480 uses original images\\).");
+        }
     }
 
     // 9. Deploy custom levels if in Full-Game Mode

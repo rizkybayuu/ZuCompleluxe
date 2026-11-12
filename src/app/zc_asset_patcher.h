@@ -26,6 +26,13 @@ bool zc_asset_patch_custom_resolution(
     zc_log_fn logger
 );
 
+bool zc_generate_populated_layout_xml(
+    const char *target_zuma_dir,
+    int target_w,
+    int target_h,
+    zc_log_fn logger
+);
+
 #ifdef __cplusplus
 }
 #endif

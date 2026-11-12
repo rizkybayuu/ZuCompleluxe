@@ -1917,7 +1917,7 @@ bool zc_generate_legacy_balls(const char *target_zuma_dir, const bool *comp_chec
         { "Cyan",   "Red",    16 },
         { "Black",  "Green",  14 },
         { "Cream",  "White",  15 },
-        { "Brown",  "Purple", 124 }
+        { "Brown",  "Black",  124 }
     };
 
     int count = 0;

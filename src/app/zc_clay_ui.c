@@ -377,6 +377,13 @@ static bool s_is_dragging_comp_scroll = false;
 static int  s_drag_comp_start_y = 0;
 static int  s_drag_comp_start_scroll = 0;
 
+static inline bool zc_ui_is_comp_omitted(int idx) {
+    if (idx < 0 || idx >= ZC_COMP_COUNT) return false;
+    if (g_ui_state.is_lite && g_comp_metas[idx].omitted_in_lite) return true;
+    if (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480 && g_comp_metas[idx].category == 3) return true;
+    return false;
+}
+
 static COLORREF zc_get_comp_color(zc_comp_type_t type, bool is_omitted, bool is_dark) {
     if (is_omitted) {
         return is_dark ? RGB(120, 130, 145) : RGB(140, 148, 160);
@@ -421,6 +428,9 @@ static RECT s_rc_scroll_thumb;
 static void zc_sync_res_preset_auto(void) {
     if (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480) {
         g_ui_state.res_preset = ZC_RES_PRESET_640x480;
+        for (int i = 54; i < 54 + 70; ++i) {
+            g_ui_state.comp_checked[i] = false;
+        }
     } else if (g_ui_state.custom_w == 1200 && g_ui_state.custom_h == 675) {
         g_ui_state.res_preset = ZC_RES_PRESET_1200x675;
     } else {
@@ -429,6 +439,7 @@ static void zc_sync_res_preset_auto(void) {
 }
 
 static void zc_commit_custom_res_edit(void) {
+    bool was_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
     if (g_ui_state.editing_custom_w) {
         int val = atoi(g_ui_state.edit_buf);
         if (val < 480) val = 480;
@@ -441,6 +452,12 @@ static void zc_commit_custom_res_edit(void) {
         g_ui_state.custom_h = val;
         zc_sync_res_preset_auto();
         g_ui_state.editing_custom_h = false;
+    }
+    bool is_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
+    if (was_640 && !is_640 && !g_ui_state.is_lite) {
+        for (int i = 54; i < 54 + 70; ++i) {
+            g_ui_state.comp_checked[i] = true;
+        }
     }
 }
 
@@ -668,7 +685,7 @@ bool zc_ui_init(HWND hwnd, bool is_lite) {
     g_ui_state.comp_hovered_idx = -1;
     g_ui_state.comp_scroll_y = 0;
     for (int i = 0; i < ZC_COMP_COUNT; ++i) {
-        if (is_lite && g_comp_metas[i].omitted_in_lite) {
+        if (zc_ui_is_comp_omitted(i)) {
             g_ui_state.comp_checked[i] = false;
         } else {
             g_ui_state.comp_checked[i] = true;
@@ -853,8 +870,12 @@ void zc_ui_handle_mouse_wheel(int delta, bool is_shift_down, bool is_ctrl_down) 
         }
         if (g_ui_state.res_preset == ZC_RES_PRESET_640x480) {
             g_ui_state.custom_w = 640; g_ui_state.custom_h = 480;
+            for (int i = 54; i < 54 + 70; ++i) g_ui_state.comp_checked[i] = false;
         } else if (g_ui_state.res_preset == ZC_RES_PRESET_1200x675) {
             g_ui_state.custom_w = 1200; g_ui_state.custom_h = 675;
+            if (!g_ui_state.is_lite) {
+                for (int i = 54; i < 54 + 70; ++i) g_ui_state.comp_checked[i] = true;
+            }
         }
         if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
         return;
@@ -1172,13 +1193,12 @@ void zc_ui_trigger_patch(void) {
         char orphan_reason[512] = {0};
 
         for (int i = 0; i < ZC_COMP_COUNT; ++i) {
+            if (zc_ui_is_comp_omitted(i)) continue;
             if (g_comp_metas[i].type == ZC_COMP_TYPE_CORE) {
-                if (g_ui_state.is_lite && g_comp_metas[i].omitted_in_lite) continue;
                 if (!g_ui_state.comp_checked[i]) {
                     has_unchecked_blue = true;
                 }
             } else if (g_comp_metas[i].type == ZC_COMP_TYPE_DEPENDENT_CRITICAL) {
-                if (g_ui_state.is_lite && g_comp_metas[i].omitted_in_lite) continue;
                 int p = g_comp_metas[i].parent_dep;
                 if (p >= 0 && p < ZC_COMP_COUNT && g_ui_state.comp_checked[p] && !g_ui_state.comp_checked[i]) {
                     has_orphan_dependent = true;
@@ -1267,6 +1287,9 @@ void zc_ui_handle_click(int x, int y) {
             g_ui_state.res_preset = ZC_RES_PRESET_640x480;
             g_ui_state.custom_w = 640;
             g_ui_state.custom_h = 480;
+            for (int i = 54; i < 54 + 70; ++i) {
+                g_ui_state.comp_checked[i] = false;
+            }
             g_ui_state.editing_custom_w = false;
             g_ui_state.editing_custom_h = false;
             g_ui_state.open_dropdown = ZC_DROPDOWN_NONE;
@@ -1274,9 +1297,15 @@ void zc_ui_handle_click(int x, int y) {
             return;
         }
         if (pt_in_rc(&s_rc_menu_res_items[1], x, y)) {
+            bool was_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
             g_ui_state.res_preset = ZC_RES_PRESET_1200x675;
             g_ui_state.custom_w = 1200;
             g_ui_state.custom_h = 675;
+            if (was_640 && !g_ui_state.is_lite) {
+                for (int i = 54; i < 54 + 70; ++i) {
+                    g_ui_state.comp_checked[i] = true;
+                }
+            }
             g_ui_state.editing_custom_w = false;
             g_ui_state.editing_custom_h = false;
             g_ui_state.open_dropdown = ZC_DROPDOWN_NONE;
@@ -1341,7 +1370,7 @@ void zc_ui_handle_click(int x, int y) {
             g_ui_state.custom_h = g_ui_state.is_lite ? 480 : 675;
             g_ui_state.official_spheres = true;
             for (int i = 0; i < ZC_COMP_COUNT; ++i) {
-                if (g_ui_state.is_lite && g_comp_metas[i].omitted_in_lite) {
+                if (zc_ui_is_comp_omitted(i)) {
                     g_ui_state.comp_checked[i] = false;
                 } else {
                     g_ui_state.comp_checked[i] = true;
@@ -1410,7 +1439,7 @@ void zc_ui_handle_click(int x, int y) {
     if (!g_ui_state.full_game_mode) {
         if (pt_in_rc(&s_rc_btn_comp_check_all, x, y)) {
             for (int i = 0; i < ZC_COMP_COUNT; ++i) {
-                if (g_ui_state.is_lite && g_comp_metas[i].omitted_in_lite) continue;
+                if (zc_ui_is_comp_omitted(i)) continue;
                 g_ui_state.comp_checked[i] = true;
             }
             if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
@@ -1429,15 +1458,18 @@ void zc_ui_handle_click(int x, int y) {
         if (pt_in_rc(&s_rc_comp_box, x, y)) {
             // Category All / None buttons
             for (int c = 0; c < ZC_COMP_CAT_COUNT; ++c) {
+                bool is_cat3_omitted = (c == 3 && g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
                 if (pt_in_rc(&s_rc_comp_cat_all[c], x, y)) {
+                    if (is_cat3_omitted) return;
                     for (int i = s_comp_cats[c].start_idx; i < s_comp_cats[c].start_idx + s_comp_cats[c].count; ++i) {
-                        if (g_ui_state.is_lite && g_comp_metas[i].omitted_in_lite) continue;
+                        if (zc_ui_is_comp_omitted(i)) continue;
                         g_ui_state.comp_checked[i] = true;
                     }
                     if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
                     return;
                 }
                 if (pt_in_rc(&s_rc_comp_cat_none[c], x, y)) {
+                    if (is_cat3_omitted) return;
                     for (int i = s_comp_cats[c].start_idx; i < s_comp_cats[c].start_idx + s_comp_cats[c].count; ++i) {
                         g_ui_state.comp_checked[i] = false;
                     }
@@ -1449,8 +1481,8 @@ void zc_ui_handle_click(int x, int y) {
             // Item toggle click
             for (int i = 0; i < ZC_COMP_COUNT; ++i) {
                 if (pt_in_rc(&s_rc_comp_items[i], x, y)) {
-                    if (g_ui_state.is_lite && g_comp_metas[i].omitted_in_lite) {
-                        return; // Omitted in Lite cannot be changed
+                    if (zc_ui_is_comp_omitted(i)) {
+                        return; // Omitted cannot be changed
                     }
                     g_ui_state.comp_checked[i] = !g_ui_state.comp_checked[i];
                     if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
@@ -2359,15 +2391,25 @@ void zc_ui_render(HDC hdc) {
             FillRect(mem, &r_cat, br_cat);
             DeleteObject(br_cat);
 
+            bool is_cat3_omitted = (c == 3 && g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
+            const char *cat_title = s_comp_cats[c].title;
+            char cat_title_buf[128];
+            if (is_cat3_omitted) {
+                snprintf(cat_title_buf, sizeof(cat_title_buf),
+                         "imagescustomres/ (Omitted — native images/ already match 640x480)");
+                cat_title = cat_title_buf;
+            }
+
             RECT rc_txt = { r_cat.left + 8, r_cat.top, s_rc_comp_cat_all[c].left - 4, r_cat.bottom };
             SelectObject(mem, g_ui_state.font_primary_bold);
-            SetTextColor(mem, is_locked_mode ? th->text_dim : th->text_accent_blue);
-            DrawTextA(mem, s_comp_cats[c].title, -1, &rc_txt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SetTextColor(mem, (is_locked_mode || is_cat3_omitted) ? th->text_dim : th->text_accent_blue);
+            DrawTextA(mem, cat_title, -1, &rc_txt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
+            bool cat_btn_locked = is_locked_mode || is_cat3_omitted;
             bool all_hov = pt_in_rc(&s_rc_comp_cat_all[c], g_ui_state.mouse_x, g_ui_state.mouse_y) && pt_in_rc(&s_rc_comp_box, g_ui_state.mouse_x, g_ui_state.mouse_y);
             bool none_hov = pt_in_rc(&s_rc_comp_cat_none[c], g_ui_state.mouse_x, g_ui_state.mouse_y) && pt_in_rc(&s_rc_comp_box, g_ui_state.mouse_x, g_ui_state.mouse_y);
-            draw_zupather_button(mem, &s_rc_comp_cat_all[c], "All", false, all_hov && g_ui_state.mouse_down, all_hov, is_locked_mode, th, g_ui_state.font_mono_regular);
-            draw_zupather_button(mem, &s_rc_comp_cat_none[c], "None", false, none_hov && g_ui_state.mouse_down, none_hov, is_locked_mode, th, g_ui_state.font_mono_regular);
+            draw_zupather_button(mem, &s_rc_comp_cat_all[c], "All", false, all_hov && g_ui_state.mouse_down && !cat_btn_locked, all_hov && !cat_btn_locked, cat_btn_locked, th, g_ui_state.font_mono_regular);
+            draw_zupather_button(mem, &s_rc_comp_cat_none[c], "None", false, none_hov && g_ui_state.mouse_down && !cat_btn_locked, none_hov && !cat_btn_locked, cat_btn_locked, th, g_ui_state.font_mono_regular);
         }
 
         for (int i = s_comp_cats[c].start_idx; i < s_comp_cats[c].start_idx + s_comp_cats[c].count; ++i) {
@@ -2381,7 +2423,9 @@ void zc_ui_render(HDC hdc) {
                 DeleteObject(br_ihov);
             }
 
-            bool is_omitted = (g_ui_state.is_lite && g_comp_metas[i].omitted_in_lite);
+            bool is_omitted = zc_ui_is_comp_omitted(i);
+            bool is_omitted_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480 && g_comp_metas[i].category == 3);
+            bool is_omitted_lite = (g_ui_state.is_lite && g_comp_metas[i].omitted_in_lite);
             bool is_chk = g_ui_state.comp_checked[i];
             bool is_locked = g_ui_state.full_game_mode;
 
@@ -2451,7 +2495,9 @@ void zc_ui_render(HDC hdc) {
             RECT rc_tag = { r_item.right - 140, r_item.top, r_item.right - 6, r_item.bottom };
             SelectObject(mem, g_ui_state.font_mono_regular);
             SetTextColor(mem, th->text_dim);
-            if (is_omitted) {
+            if (is_omitted_640) {
+                DrawTextA(mem, "[Omitted (640x480)]", -1, &rc_tag, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            } else if (is_omitted_lite) {
                 DrawTextA(mem, "[Omitted in Lite]", -1, &rc_tag, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             } else {
                 DrawTextA(mem, g_comp_metas[i].cat_name, -1, &rc_tag, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
@@ -2520,9 +2566,14 @@ void zc_ui_render(HDC hdc) {
         tt_text = "Full-Game Mode Active: Standard Compleluxe configuration with bundled levels (1-1 to 1-6) is locked.";
     } else if (g_ui_state.comp_hovered_idx >= 0 && g_ui_state.comp_hovered_idx < ZC_COMP_COUNT) {
         int idx = g_ui_state.comp_hovered_idx;
-        bool is_omitted = (g_ui_state.is_lite && g_comp_metas[idx].omitted_in_lite);
+        bool is_omitted = zc_ui_is_comp_omitted(idx);
+        bool is_omitted_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480 && g_comp_metas[idx].category == 3);
         dot_col = zc_get_comp_color(g_comp_metas[idx].type, is_omitted, is_dark);
-        tt_text = g_comp_metas[idx].tooltip;
+        if (is_omitted_640) {
+            tt_text = "Omitted for 640x480 — imagescustomres/ is not needed because native images/ already match 640x480.";
+        } else {
+            tt_text = g_comp_metas[idx].tooltip;
+        }
     }
 
     int dot_x = s_rc_comp_tooltip.left + 8;
