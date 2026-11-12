@@ -698,6 +698,18 @@ bool zc_generate_populated_layout_xml(
 
 #define ZC_SC(v) ((int)((double)(v) * scale + ((v) >= 0 ? 0.5 : -0.5)))
 
+    int delta_x = (target_w - 640) / 2;
+    int delta_y = (target_h - 480) / 2;
+    int stage_cx = target_w / 2;
+    int stage_text_y = 150 + delta_y;
+    int complete_cy = 250 + delta_y;
+    int frog_bx = stage_cx - (int)(170.0 * scale_w + 0.5);
+    int frog_cx = stage_cx + (int)(180.0 * scale_w + 0.5);
+    int frog_dx = stage_cx;
+    int frog_y = complete_cy;
+    int frog_target_x = stage_cx;
+    int frog_target_y = 200 + delta_y;
+
     fprintf(f_out, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n");
     fprintf(f_out, "<!--\r\n");
     fprintf(f_out, "  =============================================================================  \r\n");
@@ -901,12 +913,12 @@ bool zc_generate_populated_layout_xml(
     fprintf(f_out, "    <!-- 12. Stage Complete Banner & Frog Animation                            -->\r\n");
     fprintf(f_out, "    <!-- ===================================================================== -->\r\n");
     fprintf(f_out, "    <StageComplete>\r\n");
-    fprintf(f_out, "        <StageText x=\"%d\" y=\"%d\" align=\"top-center\" />\r\n", ZC_SC(320), ZC_SC(150));
-    fprintf(f_out, "        <CompleteText x=\"%d\" y=\"%d\" align=\"top-center\" />\r\n", ZC_SC(320), ZC_SC(250));
-    fprintf(f_out, "        <FrogWriting y=\"%d\" align=\"top-center\" />\r\n", ZC_SC(250));
+    fprintf(f_out, "        <StageText x=\"%d\" y=\"%d\" align=\"top-center\" />\r\n", stage_cx, stage_text_y);
+    fprintf(f_out, "        <CompleteText x=\"%d\" y=\"%d\" align=\"center\" />\r\n", stage_cx, complete_cy);
+    fprintf(f_out, "        <FrogWriting y=\"%d\" align=\"top-center\" />\r\n", complete_cy);
     fprintf(f_out, "        <FrogWaypoints bx=\"%d\" cx=\"%d\" dx=\"%d\" y=\"%d\" align=\"center\" />\r\n",
-            ZC_SC(150), ZC_SC(500), ZC_SC(320), ZC_SC(250));
-    fprintf(f_out, "        <FrogTarget x=\"%d\" y=\"%d\" align=\"center\" />\r\n", ZC_SC(320), ZC_SC(200));
+            frog_bx, frog_cx, frog_dx, frog_y);
+    fprintf(f_out, "        <FrogTarget x=\"%d\" y=\"%d\" align=\"center\" />\r\n", frog_target_x, frog_target_y);
     fprintf(f_out, "    </StageComplete>\r\n\r\n");
 
     /* 13. Temple Cleared / Congratulations Dialog Box */
@@ -914,13 +926,13 @@ bool zc_generate_populated_layout_xml(
     fprintf(f_out, "    <!-- 13. Temple Cleared / Congratulations Dialog Box                       -->\r\n");
     fprintf(f_out, "    <!-- ===================================================================== -->\r\n");
     fprintf(f_out, "    <TempleCleared>\r\n");
-    fprintf(f_out, "        <ContinueBtn x=\"%d\" y=\"%d\" align=\"center\" />\r\n", ZC_SC(410), ZC_SC(450));
-    fprintf(f_out, "        <Title x=\"%d\" y=\"%d\" align=\"center\" />\r\n", ZC_SC(320), ZC_SC(120));
-    fprintf(f_out, "        <TikiHead x=\"%d\" y=\"%d\" align=\"center\" />\r\n", ZC_SC(50), ZC_SC(160));
+    fprintf(f_out, "        <ContinueBtn x=\"%d\" y=\"%d\" align=\"center\" />\r\n", 410 + delta_x, 450 + delta_y);
+    fprintf(f_out, "        <Title x=\"%d\" y=\"%d\" align=\"center\" />\r\n", stage_cx, 120 + delta_y);
+    fprintf(f_out, "        <TikiHead x=\"%d\" y=\"%d\" align=\"center\" />\r\n", 50 + delta_x, 160 + delta_y);
     fprintf(f_out, "        <DialogText x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" align=\"center\" />\r\n",
-            ZC_SC(220), ZC_SC(180), ZC_SC(380), ZC_SC(150));
-    fprintf(f_out, "        <FrogMedallion x=\"%d\" y=\"%d\" align=\"center\" />\r\n", ZC_SC(120), ZC_SC(380));
-    fprintf(f_out, "        <FrogReply x=\"%d\" y=\"%d\" align=\"center\" />\r\n", ZC_SC(200), ZC_SC(280));
+            220 + delta_x, 180 + delta_y, ZC_SC(380), ZC_SC(150));
+    fprintf(f_out, "        <FrogMedallion x=\"%d\" y=\"%d\" align=\"center\" />\r\n", 120 + delta_x, 290 + delta_y);
+    fprintf(f_out, "        <FrogReply x=\"%d\" y=\"%d\" align=\"center\" />\r\n", 220 + delta_x, 350 + delta_y);
     fprintf(f_out, "    </TempleCleared>\r\n\r\n");
 
     /* 14. End Credits Screen Layout */
@@ -928,9 +940,12 @@ bool zc_generate_populated_layout_xml(
     fprintf(f_out, "    <!-- 14. End Credits Screen Layout                                         -->\r\n");
     fprintf(f_out, "    <!-- ===================================================================== -->\r\n");
     fprintf(f_out, "    <CreditsScreen>\r\n");
-    fprintf(f_out, "        <WhateverBtn offsetX=\"%d\" />\r\n", ZC_SC(130));
-    fprintf(f_out, "        <CreditsText centerX=\"%d\" />\r\n", ZC_SC(320));
-    fprintf(f_out, "        <ScrollStart y=\"%d\" />\r\n", ZC_SC(480));
+    fprintf(f_out, "        <!-- Distance in pixels from right screen edge for Whatever button (130 px = 10 px margin) -->\r\n");
+    fprintf(f_out, "        <WhateverBtn offsetX=\"130\" />\r\n");
+    fprintf(f_out, "        <!-- Center X coordinate for scrolling credit text lines (dead center: %d) -->\r\n", stage_cx);
+    fprintf(f_out, "        <CreditsText centerX=\"%d\" />\r\n", stage_cx);
+    fprintf(f_out, "        <!-- Starting Y coordinate where credits roll up onto the display -->\r\n");
+    fprintf(f_out, "        <ScrollStart y=\"%d\" />\r\n", target_h + 20);
     fprintf(f_out, "    </CreditsScreen>\r\n\r\n");
 
     /* 15. Help & Instructions Screen Elements */
