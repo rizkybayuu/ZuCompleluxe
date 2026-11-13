@@ -140,45 +140,56 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
     endif()
 endif()
 
-if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bin/Zuma_full.exe")
-    message(WARNING "bin/Zuma_full.exe was not found. Generate it via build_full.bat using your retail Zuma.exe before building the standalone app resource bundle.")
-endif()
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bin/Zuma_full.exe")
+    add_executable(ZuCompleluxe WIN32
+        ${ZC_APP_SOURCES}
+        ${ZC_APP_HEADERS}
+        res/zucompleluxe.rc
+    )
 
-add_executable(ZuCompleluxe WIN32
-    ${ZC_APP_SOURCES}
-    ${ZC_APP_HEADERS}
-    res/zucompleluxe.rc
-)
+    set_target_properties(ZuCompleluxe PROPERTIES
+        OUTPUT_NAME "ZuCompleluxe"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
 
-set_target_properties(ZuCompleluxe PROPERTIES
-    OUTPUT_NAME "ZuCompleluxe"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-)
+    target_compile_definitions(ZuCompleluxe PRIVATE _WIN32_WINNT=0x0600)
 
-target_compile_definitions(ZuCompleluxe PRIVATE _WIN32_WINNT=0x0600)
+    if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(ZuCompleluxe PRIVATE -O2 -s)
+        target_link_options(ZuCompleluxe PRIVATE -s -mwindows)
+    endif()
 
-if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(ZuCompleluxe PRIVATE -O2 -s)
-    target_link_options(ZuCompleluxe PRIVATE -s -mwindows)
-endif()
+    target_link_libraries(ZuCompleluxe PRIVATE
+        user32
+        gdi32
+        comctl32
+        shell32
+        ole32
+        uuid
+        dwmapi
+        uxtheme
+        wininet
+        z
+        gdiplus
+        shlwapi
+        crypt32
+        advapi32
+    )
 
-target_link_libraries(ZuCompleluxe PRIVATE
-    user32
-    gdi32
-    comctl32
-    shell32
-    ole32
-    uuid
-    dwmapi
-    uxtheme
-    wininet
-    z
-    gdiplus
-    shlwapi
-    crypt32
-    advapi32
-)
-
-if(ZC_CORE_SIDECAR_TARGETS)
-    add_dependencies(ZuCompleluxe ${ZC_CORE_SIDECAR_TARGETS})
+    if(ZC_CORE_SIDECAR_TARGETS)
+        add_dependencies(ZuCompleluxe ${ZC_CORE_SIDECAR_TARGETS})
+    endif()
+else()
+    message(STATUS "bin/Zuma_full.exe not found (retail binary omitted from Git). Compiling app C sources as ZuCompleluxeAppObjs; run build_full.bat against your retail Zuma.exe to enable full standalone .exe resource linking.")
+    add_library(ZuCompleluxeAppObjs OBJECT
+        ${ZC_APP_SOURCES}
+        ${ZC_APP_HEADERS}
+    )
+    target_compile_definitions(ZuCompleluxeAppObjs PRIVATE _WIN32_WINNT=0x0600)
+    if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(ZuCompleluxeAppObjs PRIVATE -O2)
+    endif()
+    if(ZC_CORE_SIDECAR_TARGETS)
+        add_dependencies(ZuCompleluxeAppObjs ${ZC_CORE_SIDECAR_TARGETS})
+    endif()
 endif()

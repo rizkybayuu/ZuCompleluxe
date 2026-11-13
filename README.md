@@ -65,11 +65,10 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Typographic integration: embedded Atkinson Hyperlegible (regular/bold) for interface text and JetBrains Mono (regular/bold) for numeric inputs and diagnostic logs.
   - Native Windows DWM theming: automatic light/dark mode adaptation with Windows 11 rounded window corners (`DWMWCP_ROUNDSMALL`), border color synchronization, and owner-drawn menus matching ZuPather styling with 0px discrepancy.
   - Dual segmented operational modes:
-    - **Full-Game Mode**: Standard locked turnkey Compleluxe 1200x675 HD (16:9) modded game package with bundled custom stages (1-1 to 1-6), official handcrafted spheres, and locked component dependencies.
-    - **Patch-Only Mode**: Fully customizable mode defaulting to 640x480 vanilla with selectable resolution presets, manual W x H inputs, 2 authentic Ball Spheres methods (Official Handcrafted Extra Spheres vs Legacy Algorithmic Color Transformation), and granular checklist controls.
-  - **Separated Preferences & Patch Presets**: Independent **Preferences** (theme, auto-update, console behavior, safeguards, optional GitHub account sign-in) and **Patch Presets** dialogs matching ZuPather styling.
-  - **Detailed Diagnostic Console & Active Game Process Safeguard**: Automatically inspects `Zuma.exe` (PE32 + size), all 5 core asset directories, and `.zdata/.zldr` patch signatures at startup and `Browse...`; monitors running `Zuma.exe` instances in real time (`Quit Game` red button + 50% opacity `Patch Zuma Deluxe` with `Patch Anyway` / `Go Back` confirmation) and preserves omitted `CompMask` component states across `Full <-> Lite <-> Full` sessions.
-  - Full CLI headless automation support (`--patch-only`, `--full-game`, `--dir`, `-y`, `--restore`, `--screenshot`).
+    - **Full-Game Mode**: Turnkey 1200x675 HD (16:9) modded experience with bundled custom stages (1-1 to 2-3), handcrafted 3D-shaded spheres, and locked core dependencies.
+    - **Patch-Only Mode**: Customizable modding mode defaulting to 640x480 vanilla with selectable resolution presets, custom W x H inputs, sphere pipeline selection, and granular component toggles.
+  - **Preferences, Patch Presets & Auto-Updater**: Independent **Preferences** (theme, auto-update, console behavior, safeguards, optional GitHub account sign-in) and **Patch Presets** dialogs, plus one-click game folder restoration and full CLI headless automation (`--patch-only`, `--full-game`, `--dir`, `-y`, `--restore`, `--screenshot`).
+  - **Live Diagnostic Console & Active Game Safeguards**: Real-time game folder inspection and running `Zuma.exe` detection with a **`Quit Game`** control and safe Patch/Restore confirmation prompts.
 
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization.
@@ -182,6 +181,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 ```text
 ZuCompleluxe/
 ├── builder/                     # Byte-level PE patchers, code cave generators, and asset tools
+│   ├── __init__.py              # PEP 517 package marker for the builder toolkit
 │   ├── libwebp/                 # Bundled 32-bit libwebp headers and static archives (libwebpdemux.a, libwebpdecoder.a)
 │   ├── bootstrap.bat            # Multi-tier zero-dependency toolchain bootstrap engine
 │   ├── requirements.txt         # Pinned Python package dependencies for automated bootstrap
@@ -236,7 +236,9 @@ ZuCompleluxe/
 │   ├── UNMAPPED_AND_EXTENDED_LAYOUT_ELEMENTS.md # Granular control guide for all extended and unmapped UI elements
 │   ├── ZUMA_ENGINE_MECHANICS_AND_ZUPATHER_INTEGRATION_GUIDE.md # Cross-project integration guide with ZuPather
 │   └── ZUMA_EXE_DEEP_TRACE_AND_LAYOUT_SPECIFICATION.md # Deep assembly trace of 134 native Zuma UI elements
-├── src/                          # C source files for the 11 modular sidecar DLLs
+├── cmake/                       # CMake module helpers
+│   └── sources.cmake            # Explicit C99 source and header manifest
+├── src/                          # C source files for the 12 modular sidecar DLLs & standalone GUI app
 │   ├── zumadllchecker.dll.c      # Mandatory pre-launch gatekeeper, PE metadata reader & dependency UI
 │   ├── zumapriolayer.c / .h / .def # High-priority sprite & cutout rendering layer, earthquake bake & blend modes
 │   ├── zrh_layout.c / .h         # XML layout parser and coordinate mapping subsystem for zumareshandler
@@ -257,6 +259,8 @@ ZuCompleluxe/
 ├── build_app_lite.bat            # Standalone Native GUI App Builder (ZuCompleluxe-lite.exe)
 ├── build_full.bat                # [DEPRECATED] Legacy CLI/Batch Patcher (Full Edition)
 ├── build_lite.bat                # [DEPRECATED] Legacy CLI/Batch Patcher (Lite Edition)
+├── CMakeLists.txt                # CMake >= 3.20 build configuration (standalone app & sidecar DLLs)
+├── pyproject.toml                # PEP 621 / setuptools Python packaging & dependency manifest
 ├── .gitattributes                # Line ending normalizations (*.bat eol=crlf)
 ├── .gitignore                    # Git exclusion rules
 ├── LICENSE.md                    # Legal notices and MIT license
@@ -335,6 +339,34 @@ ZuCompleluxe uses a strictly non-destructive **Single-Backup Architecture**. If 
 2. Copy `Zuma.exe` from `modules\bak\` back into your root Zuma Deluxe folder, replacing the patched `Zuma.exe`.
 3. *(Optional)* Delete the `modules\` and `imagescustomres\` folders.
 4. Your game is now restored to its authentic vanilla state.
+
+*(Inside `ZuCompleluxe.exe`, clicking **Restore Original** performs this safely—dimming to 50% opacity and prompting **`Active Game Process`** with **`Restore Anyway`** / **`Go Back`** if `Zuma.exe` is still running.)*
+
+---
+
+### Building from Source (CMake & Python Packaging)
+
+#### 1. Native MinGW Batch Build (Recommended Quick Build)
+Ensure a 32-bit MinGW toolchain is available in `tools\w64devkit\bin\` (or `PATH`), then run:
+```bat
+build_app_full.bat
+```
+
+#### 2. Standard CMake Build (C99 + Win32 Resources)
+Uses [CMakeLists.txt](CMakeLists.txt) and [cmake/sources.cmake](cmake/sources.cmake) to build all 32-bit x86 sidecar DLLs (`bin/modules/*.dll`) and the standalone `ZuCompleluxe.exe`:
+```bat
+:: Configure with 32-bit MinGW Makefiles and build
+cmake -S . -B build -G "MinGW Makefiles"
+cmake --build build --parallel
+```
+*(Note: Embedding the turnkey executable resource requires `bin/Zuma_full.exe`, generated by running `build_full.bat` once against your legal retail copy of `Zuma.exe`. Pass `-DZUCOMPLELUXE_BUILD_SIDECARS=OFF` if you only want to recompile `ZuCompleluxe.exe` against existing sidecar DLLs.)*
+
+#### 3. Python Builder Package (`pyproject.toml`)
+The `builder/` PE-patching and asset toolkit includes PEP 621 / PEP 517 metadata ([pyproject.toml](pyproject.toml)) aligned with [builder/requirements.txt](builder/requirements.txt) (Python `>= 3.11`):
+```bat
+pip install -e .
+```
+Direct script execution (`python builder/verify_pe.py ...`, etc.) remains fully supported.
 
 ---
 
