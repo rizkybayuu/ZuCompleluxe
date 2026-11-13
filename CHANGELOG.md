@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.7] - 2026-11-09
+## [0.7] - 2026-11-13
 
 ### Added
 - **Native Standalone Executable & Modernized Clay UI (`ZuCompleluxe.exe` & `ZuCompleluxe-lite.exe`)**:
@@ -18,9 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Dual segmented operational modes:
     - **Full-Game Mode**: Standard locked turnkey Compleluxe 1200x675 HD (16:9) modded game package with bundled custom stages (1-1 to 1-6), official handcrafted spheres, and locked component dependencies.
     - **Patch-Only Mode**: Fully customizable mode defaulting to 640x480 vanilla with selectable resolution presets, manual W x H inputs, 2 authentic Ball Spheres methods (Official Handcrafted Extra Spheres vs Legacy Algorithmic Color Transformation), and granular checklist controls.
+  - **Separated Preferences & Patch Presets Dialogs**: Dedicated **Preferences** (theme, auto-update, console behavior, safeguards, GitHub account sign-in via DPAPI) and **Patch Presets** dialogs with independent toolbar/menu entries matching ZuPather styling.
+  - **Detailed Diagnostic Console Folder Inspection**: Automatic startup (`STARTUP`) and `Browse...` (`BROWSE`) verification logging `Zuma.exe` (`32-bit PE x86` + size in KB), all 5 core asset directories (`images\`, `properties\`, `sounds\`, `levels\`, `music\`), `.zdata/.zldr` patch signatures, backup availability, and `[READY]`/`[INVALID]` status.
+  - **Active Game Process Tracking & Safeguard Controls**: Real-time `Zuma.exe` polling (`WM_TIMER`) that converts **`Launch Game`** into a red **`Quit Game`** button to terminate the running game cleanly, dims **`Patch Zuma Deluxe`** to **50% opacity**, and opens an **`Active Game Process`** confirmation dialog (**`Patch Anyway`** to terminate `Zuma.exe` and proceed, or **`Go Back`** to cancel).
+  - **Non-Destructive Omitted Component Preservation**: Preserves `CompMask` checked states for omitted components (e.g., `zumaextracolor.dll` in Lite edition or HD UI assets in `640x480`) across `Full <-> Lite <-> Full` sessions and resolution switches, filtering omitted items only on a temporary copy right before patching.
   - Full CLI headless automation support (`--patch-only`, `--full-game`, `--dir`, `-y`, `--restore`, `--screenshot`).
 - **12th Ball Color Extension (Brown) & Community Collaboration (`zumaextracolor.dll`, `patch_extracolor.py`)**:
-  - Integrated official handcrafted 12-ball sprite sheet (`baBallBrown.gif`) created specifically for *Zuma Compleluxe* in collaboration with **Jacob / JCB** ([JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg) on YouTube, [JCBGameStudios](https://github.com/JCBGameStudios) on GitHub).
+  - Integrated official handcrafted 12-ball sprite sheets (`baBallBlack.gif`, `baBallCream.gif`, `baBallCyan.gif`, `baBallNavy.gif`, `baBallOrange.gif`, `baBallBrown.gif`) created for *Zuma Compleluxe* in collaboration with **Jacob / JCB** ([JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg) on YouTube, [JCBGameStudios](https://github.com/JCBGameStudios) on GitHub), further customized and re-shaded in **Blender** by Rizky Bayuu for richer **3D shading** and visual depth.
   - Updated in-game developer rolling credits table (`src/zumacplxcredit.dll.c`) to acknowledge Jacob "JCB" for the "6 Extra Spheres Mod".
   - Expanded engine palette from 11 to 12 colors (`ZEC_NSLOTS = 12`, `ZEC_NEXTRA = 6`) across `zumaextracolor.dll`, `.zcol` thunks, and asset synthesizers.
   - Fixed in-engine `.zcol` assembly getter clamps in 32-bit PE (`builder/patch_extracolor.py`): upgraded both ball and powerup image getter comparisons from `cmp eax, 10` (`\x83\xF8\x0A`) to `cmp eax, 11` (`\x83\xF8\x0B`), allowing the 12th color (index 11) to be dispatched dynamically without truncation to Cream.
@@ -60,6 +64,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Replaced `xml_draw` pattern search with caller pattern in `BallDrawer::Draw` (`8B 4D 0C 53 57 E8 ?? ?? ?? ?? 8B 4D 10 53 57 E8`), resolving `0x00405AF0` dynamically with 100% uniqueness (exact 1 match) even when the function prologue contains patch caves.
   - Extended `AppPtr` signature to `55 8B EC A1 ?? ?? ?? ?? 8B 88 C0 04 00 00 8B 11` (exact 1 match in binary), eliminating ambiguous multi-match errors.
   - Corrected `ZPL_DrawHigh` cutout caller from `fn(&s->slot[idx], graphics, 0)` to `fn(hm, graphics, pri)`, ensuring `HoleMgr*` is passed cleanly and routed to `ZPL_GetListBase` via Site XD without stack or heap corruption.
+- **`layout.xml` & `zumareshandler.dll` UI Layout Synchronization**:
+  - Fixed pre-scaled `properties/layout.xml` coordinate handling (`g_layout.help_*` fields used directly without double-scaling), `ZRH_COORD_AUTO` fallback resolution, `ClampPushInt8` signed-byte overflow guards, and `OptionsDialog` -> `HelpScreen` z-order promotion (`CollectAndPromotePopupDialogs`).
+- **Startup `HelpScreen` -> Stuck `PAUSED` Overlay (`zumareshandler.dll`)**:
+  - Kept `HelpScreen` bounds at centered `4:3` `(0, 0, cw, ch)` in `hk_help_resize` (preserving child layout and `WidgetManager` translation) while adding a `Board::MouseDown` (`0x004fe8a4`) vtable guard (`hk_board_mousedown`) when `mHelpScreen` (`app + 0x5F4`) is active so clicks outside the `4:3` box (such as widescreen pillars) cannot reach `Board` and decrement `mPauseCount` out of sync (`0 -> -1`).
+- **`HelpScreen` Widescreen Backdrop Clipping & Centering Adjustment (Normal & DevTester)**:
+  - **Normal `HelpScreen` (`zumareshandler.dll`)**: Resolved `IMAGE_HELP_FRONT` (`g_pImgHelpFront`) across both unpatched/Lite sites and `.ztk` TestingKit code caves alongside `IMAGE_HELP_BACK` (`g_pImgHelpBack`), routed draws through `hk_DrawHelpScreenFront` (`DrawCenteredScreenBackdrop`) and `hk_DrawHelpScreenBack` (centering across widescreen widths when `img_w > cw` while preserving `layout.xml` coordinates for standard frames), and updated `GetActiveBackdropClipBox` to adjust `HelpScreen` pillar clipping dynamically.
+  - **DevTester `HelpScreen` (`zumatestingkit.dll`)**: Exported `ZTK_GetActiveHelpBackdrop()` for `GetActiveBackdropClipBox` integration and updated `ZTK_DrawHelpScreen` to center `IMAGE_HELP_FRONT_DEV` (and widescreen `IMAGE_HELP_BACK_DEV` when `bw > cw`) against full window dimensions and `4:3` offsets while keeping tutorial overlays aligned.
+- **Modal Card Header Separators & About Engine Expansion Summary (`zc_clay_ui.c`, `zc_update.c`)**:
+  - Added global thin horizontal separator lines below section card headers across `Preferences`, `About ZuCompleluxe`, and related modal cards, and simplified the `Engine Expansion` summary wording.
+- **Full-Height Alignment for Patch Components & Diagnostic Console (`zc_clay_ui.c`, `zc_main.c`)**:
+  - Adjusted checklist and console container proportions so `Patch Components` and `Diagnostic Console` fill cleanly down to the bottom card borders without trailing dead space.
+- **Independent `Patch-Only` vs `Full-Game` Config Persistence (`zc_config.c`, `zc_config.h`, `zc_main.c`)**:
+  - Separated and preserved `Patch-Only` resolution and component state across `Patch-Only <-> Full-Game` mode switches so switching modes never discards previous `Patch-Only` settings.
+- **Auto-Updater Path-Safe Startup Cleanup & 4-Component Semver (`zc_main.c`, `zc_update.c`)**:
+  - Resolved startup update residual cleanup (`*.old`, `*_new.exe`, `*_update.zip`) against the executable directory via `GetModuleFileNameA` (safe across any launch working directory) and upgraded `compare_semver_tags` to 4-component (`major.minor.patch.build`) parsing.
 ## [0.6.2] - 2026-11-08
 
 ### Added

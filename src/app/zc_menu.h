@@ -24,6 +24,9 @@ extern "C" {
 #define ID_MENU_THEME_SYSTEM         1012
 #define ID_MENU_THEME_TOGGLE         1013
 
+#define ID_MENU_SETTINGS_PREFERENCES 1015
+#define ID_MENU_SETTINGS_PRESETS     1016
+
 #define ID_MENU_HELP_SHORTCUTS       1020
 #define ID_MENU_HELP_CHECK_UPDATES   1021
 #define ID_MENU_HELP_AUTO_DISABLED   1022
@@ -31,6 +34,7 @@ extern "C" {
 #define ID_MENU_HELP_AUTO_SILENT     1024
 #define ID_MENU_HELP_BUY_COFFEE      1025
 #define ID_MENU_HELP_ABOUT           1026
+#define ID_MENU_HELP_GITHUB_CONNECT  1027
 
 /* Undocumented UAH (User32 Aero Hooks) Window Messages & Structures for Dark Menu Bar */
 #ifndef WM_UAHDRAWMENU

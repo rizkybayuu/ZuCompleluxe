@@ -13,6 +13,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <dwmapi.h>
+#include <tlhelp32.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -332,19 +333,44 @@ const zc_comp_meta_t g_comp_metas[ZC_COMP_COUNT] = {
       "Child of zumaextracolor.dll - Slow-down powerup for Brown balls." },
 };
 
-#define ZC_COMP_CAT_COUNT 5
+#define ZC_COMP_CAT_COUNT 4
 
 static const struct {
     const char *title;
-    int start_idx;
-    int count;
+    int cat_id;
 } s_comp_cats[ZC_COMP_CAT_COUNT] = {
-    { "modules/ (Sidecar Native Dynamic Libraries)", 0, 12 },
-    { "properties/ (XML Game Definitions)", 12, 2 },
-    { "images/ (UI & Gameplay Graphics)", 14, 40 },
-    { "imagescustomres/ (Widescreen Scaled Graphics)", 54, 70 },
-    { "images/ (12th Color Brown Expansion Assets)", 124, 6 }
+    { "modules/ (Sidecar Native Dynamic Libraries)", 0 },
+    { "properties/ (XML Game Definitions)", 1 },
+    { "images/ (UI & Gameplay Graphics)", 2 },
+    { "imagescustomres/ (Widescreen Scaled Graphics)", 3 }
 };
+
+/* Collects g_comp_metas indices belonging to cat_id, keeping 12th color Brown assets grouped with sibling colors inside images/. */
+static int zc_collect_cat_indices(int cat_id, int out_idxs[ZC_COMP_COUNT]) {
+    int n = 0;
+    if (cat_id == 2) {
+        /* Spheres: Black..Orange (14..18) + Brown (124) */
+        for (int i = 14; i <= 18; ++i) out_idxs[n++] = i;
+        out_idxs[n++] = 124;
+        /* Next-ball indicator dot strip */
+        out_idxs[n++] = 19;
+        /* Powerups (Accuracy, Backwards, Bomb, Light, Slow) + Brown sibling at each row end */
+        for (int row = 0; row < 5; ++row) {
+            int base = 20 + row * 5;
+            for (int c = 0; c < 5; ++c) out_idxs[n++] = base + c;
+            out_idxs[n++] = 125 + row;
+        }
+        /* Remaining gameplay/dev/temple5 images (45..53) */
+        for (int i = 45; i <= 53; ++i) out_idxs[n++] = i;
+        return n;
+    }
+    for (int i = 0; i < ZC_COMP_COUNT; ++i) {
+        if (g_comp_metas[i].category == cat_id) {
+            out_idxs[n++] = i;
+        }
+    }
+    return n;
+}
 
 /* UI Click and Interactive Regions */
 static RECT s_rc_toolbar;
@@ -404,8 +430,8 @@ static COLORREF zc_get_comp_color(zc_comp_type_t type, bool is_omitted, bool is_
 static int zc_comp_get_total_content_h(void) {
     int item_h = 20;
     int cat_h = 20;
-    int bottom_pad = 24;
-    return (4 * cat_h) + (ZC_COMP_COUNT * item_h) + bottom_pad;
+    int bottom_pad = 0;
+    return (ZC_COMP_CAT_COUNT * cat_h) + (ZC_COMP_COUNT * item_h) + bottom_pad;
 }
 
 static int zc_comp_get_max_scroll(void) {
@@ -424,13 +450,12 @@ static RECT s_rc_btn_launch;
 static RECT s_rc_log_card;
 static RECT s_rc_scroll_track;
 static RECT s_rc_scroll_thumb;
+static RECT s_rc_hscroll_track;
+static RECT s_rc_hscroll_thumb;
 
 static void zc_sync_res_preset_auto(void) {
     if (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480) {
         g_ui_state.res_preset = ZC_RES_PRESET_640x480;
-        for (int i = 54; i < 54 + 70; ++i) {
-            g_ui_state.comp_checked[i] = false;
-        }
     } else if (g_ui_state.custom_w == 1200 && g_ui_state.custom_h == 675) {
         g_ui_state.res_preset = ZC_RES_PRESET_1200x675;
     } else {
@@ -438,8 +463,23 @@ static void zc_sync_res_preset_auto(void) {
     }
 }
 
+static void zc_snapshot_patch_only_state(void) {
+    g_ui_state.patch_only_res_preset = g_ui_state.res_preset;
+    g_ui_state.patch_only_w = (g_ui_state.custom_w >= 480) ? g_ui_state.custom_w : 640;
+    g_ui_state.patch_only_h = (g_ui_state.custom_h >= 320) ? g_ui_state.custom_h : 480;
+    g_ui_state.patch_only_official_spheres = g_ui_state.official_spheres;
+    memcpy(g_ui_state.patch_only_comp_checked, g_ui_state.comp_checked, sizeof(g_ui_state.comp_checked));
+}
+
+static void zc_restore_patch_only_state(void) {
+    g_ui_state.custom_w = (g_ui_state.patch_only_w >= 480) ? g_ui_state.patch_only_w : 640;
+    g_ui_state.custom_h = (g_ui_state.patch_only_h >= 320) ? g_ui_state.patch_only_h : 480;
+    zc_sync_res_preset_auto();
+    g_ui_state.official_spheres = g_ui_state.patch_only_official_spheres;
+    memcpy(g_ui_state.comp_checked, g_ui_state.patch_only_comp_checked, sizeof(g_ui_state.comp_checked));
+}
+
 static void zc_commit_custom_res_edit(void) {
-    bool was_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
     if (g_ui_state.editing_custom_w) {
         int val = atoi(g_ui_state.edit_buf);
         if (val < 480) val = 480;
@@ -452,12 +492,6 @@ static void zc_commit_custom_res_edit(void) {
         g_ui_state.custom_h = val;
         zc_sync_res_preset_auto();
         g_ui_state.editing_custom_h = false;
-    }
-    bool is_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
-    if (was_640 && !is_640 && !g_ui_state.is_lite) {
-        for (int i = 54; i < 54 + 70; ++i) {
-            g_ui_state.comp_checked[i] = true;
-        }
     }
 }
 
@@ -571,6 +605,194 @@ void zc_ui_set_theme(zc_theme_t theme) {
     s_in_ui_set_theme = false;
 }
 
+#ifndef PROCESS_QUERY_LIMITED_INFORMATION
+#define PROCESS_QUERY_LIMITED_INFORMATION 0x1000
+#endif
+
+static bool zc_match_running_exe_entry(const PROCESSENTRY32 *pe) {
+    if (!pe) return false;
+    const char *target_exe = (g_ui_state.zuma_exe_name[0]) ? g_ui_state.zuma_exe_name : "Zuma.exe";
+    if (_stricmp(pe->szExeFile, target_exe) != 0 && _stricmp(pe->szExeFile, "Zuma.exe") != 0) {
+        return false;
+    }
+    if (!g_ui_state.zuma_dir[0]) return true;
+
+    typedef BOOL (WINAPI *PFN_QueryFullProcessImageNameA)(HANDLE, DWORD, LPSTR, PDWORD);
+    static PFN_QueryFullProcessImageNameA s_pfnQueryFull = NULL;
+    static bool s_query_resolved = false;
+    if (!s_query_resolved) {
+        s_query_resolved = true;
+        HMODULE hK32 = GetModuleHandleA("kernel32.dll");
+        if (hK32) {
+            s_pfnQueryFull = (PFN_QueryFullProcessImageNameA)GetProcAddress(hK32, "QueryFullProcessImageNameA");
+        }
+    }
+    if (!s_pfnQueryFull) return true;
+
+    HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe->th32ProcessID);
+    if (!hProc) return true;
+
+    char full_path[MAX_PATH] = {0};
+    DWORD path_len = MAX_PATH;
+    bool matched = true;
+    if (s_pfnQueryFull(hProc, 0, full_path, &path_len) && path_len > 0) {
+        char norm_dir[MAX_PATH] = {0};
+        strncpy(norm_dir, g_ui_state.zuma_dir, sizeof(norm_dir) - 1);
+        size_t dlen = strlen(norm_dir);
+        while (dlen > 0 && (norm_dir[dlen - 1] == '\\' || norm_dir[dlen - 1] == '/')) {
+            norm_dir[--dlen] = '\0';
+        }
+        matched = (dlen > 0 && _strnicmp(full_path, norm_dir, dlen) == 0 &&
+                   (full_path[dlen] == '\\' || full_path[dlen] == '/'));
+    }
+    CloseHandle(hProc);
+    return matched;
+}
+
+static bool zc_find_running_zuma_process(DWORD *out_pid) {
+    if (out_pid) *out_pid = 0;
+    if (!g_ui_state.is_valid_dir || !g_ui_state.zuma_dir[0]) return false;
+
+    HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (hSnap == INVALID_HANDLE_VALUE) return false;
+
+    PROCESSENTRY32 pe;
+    memset(&pe, 0, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+
+    bool found = false;
+    if (Process32First(hSnap, &pe)) {
+        do {
+            if (zc_match_running_exe_entry(&pe)) {
+                if (out_pid) *out_pid = pe.th32ProcessID;
+                found = true;
+                break;
+            }
+        } while (Process32Next(hSnap, &pe));
+    }
+    CloseHandle(hSnap);
+    return found;
+}
+
+void zc_ui_poll_game_status(void) {
+    DWORD pid = 0;
+    bool running = zc_find_running_zuma_process(&pid);
+    bool changed = (running != g_ui_state.is_game_running) || (running && pid != g_ui_state.game_pid);
+    if (changed) {
+        bool was_running = g_ui_state.is_game_running;
+        g_ui_state.is_game_running = running;
+        g_ui_state.game_pid = running ? pid : 0;
+        if (was_running && !running) {
+            zc_ui_log("[GAME] Zuma.exe process exited.");
+        }
+        if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+            InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        }
+    }
+}
+
+static bool zc_terminate_running_zuma_processes(void) {
+    HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (hSnap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32 pe;
+        memset(&pe, 0, sizeof(pe));
+        pe.dwSize = sizeof(pe);
+        if (Process32First(hSnap, &pe)) {
+            do {
+                if (zc_match_running_exe_entry(&pe)) {
+                    HANDLE hProc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID);
+                    if (hProc) {
+                        TerminateProcess(hProc, 0);
+                        WaitForSingleObject(hProc, 3000);
+                        CloseHandle(hProc);
+                    }
+                }
+            } while (Process32Next(hSnap, &pe));
+        }
+        CloseHandle(hSnap);
+    }
+    Sleep(150);
+    zc_ui_poll_game_status();
+    return !g_ui_state.is_game_running;
+}
+
+static bool zc_dir_exists(const char *base_dir, const char *sub_dir) {
+    char p[MAX_PATH];
+    snprintf(p, sizeof(p), "%s\\%s", base_dir, sub_dir);
+    DWORD attr = GetFileAttributesA(p);
+    return (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY));
+}
+
+static bool zc_file_exists_non_dir(const char *path) {
+    DWORD attr = GetFileAttributesA(path);
+    return (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY));
+}
+
+static void zc_ui_log_folder_inspection(const char *source_tag) {
+    char line[512];
+    const char *tag = (source_tag && *source_tag) ? source_tag : "DETECT";
+    snprintf(line, sizeof(line), "[DETECT] (%s) Inspecting target folder: %s",
+             tag, g_ui_state.zuma_dir[0] ? g_ui_state.zuma_dir : "(none)");
+    zc_ui_log(line);
+
+    if (g_ui_state.is_valid_dir) {
+        const char *exe_name = g_ui_state.zuma_exe_name[0] ? g_ui_state.zuma_exe_name : "Zuma.exe";
+        char exe_path[MAX_PATH];
+        snprintf(exe_path, sizeof(exe_path), "%s\\%s", g_ui_state.zuma_dir, exe_name);
+        WIN32_FILE_ATTRIBUTE_DATA fad;
+        DWORD kb = 0;
+        if (GetFileAttributesExA(exe_path, GetFileExInfoStandard, &fad)) {
+            ULONGLONG bytes = (((ULONGLONG)fad.nFileSizeHigh) << 32) | (ULONGLONG)fad.nFileSizeLow;
+            kb = (DWORD)((bytes + 1023ULL) / 1024ULL);
+        }
+        snprintf(line, sizeof(line), "  [OK] Game executable verified: %s (32-bit PE x86, %lu KB)", exe_name, (unsigned long)kb);
+        zc_ui_log(line);
+
+        const char *core_dirs[] = { "images", "properties", "sounds", "levels", "music" };
+        char dirs_found[256] = {0};
+        for (size_t i = 0; i < sizeof(core_dirs) / sizeof(core_dirs[0]); ++i) {
+            if (zc_dir_exists(g_ui_state.zuma_dir, core_dirs[i])) {
+                if (dirs_found[0]) strncat(dirs_found, ", ", sizeof(dirs_found) - strlen(dirs_found) - 1);
+                strncat(dirs_found, core_dirs[i], sizeof(dirs_found) - strlen(dirs_found) - 1);
+                strncat(dirs_found, "\\", sizeof(dirs_found) - strlen(dirs_found) - 1);
+            }
+        }
+        snprintf(line, sizeof(line), "  [OK] Core asset directories found: %s", dirs_found[0] ? dirs_found : "(minimal structure)");
+        zc_ui_log(line);
+
+        char bak1[MAX_PATH], bak2[MAX_PATH], bak3[MAX_PATH];
+        snprintf(bak1, sizeof(bak1), "%s\\modules\\bak\\%s", g_ui_state.zuma_dir, exe_name);
+        snprintf(bak2, sizeof(bak2), "%s\\modules\\bak\\Zuma.exe", g_ui_state.zuma_dir);
+        snprintf(bak3, sizeof(bak3), "%s\\%s.bak", g_ui_state.zuma_dir, exe_name);
+        bool has_bak = zc_file_exists_non_dir(bak1) || zc_file_exists_non_dir(bak2) || zc_file_exists_non_dir(bak3);
+
+        if (g_ui_state.is_patched) {
+            snprintf(line, sizeof(line), "  [OK] Patch signature detected (.zdata/.zldr section active%s)",
+                     has_bak ? ", backup present" : "");
+            zc_ui_log(line);
+            zc_ui_log("[READY] Target folder is VALID and ALREADY PATCHED - Ready to launch or re-patch.");
+        } else {
+            zc_ui_log("  [OK] Clean vanilla executable detected (no prior patch sections).");
+            zc_ui_log("[READY] Target folder is VALID and READY for patching.");
+        }
+    } else {
+        if (!g_ui_state.zuma_dir[0] || !zc_dir_exists(g_ui_state.zuma_dir, "images")) {
+            zc_ui_log("  [WARN] Missing required component: images\\ asset directory not found.");
+        } else {
+            bool has_support = zc_dir_exists(g_ui_state.zuma_dir, "sounds") ||
+                               zc_dir_exists(g_ui_state.zuma_dir, "properties") ||
+                               zc_dir_exists(g_ui_state.zuma_dir, "levels") ||
+                               zc_dir_exists(g_ui_state.zuma_dir, "data");
+            if (!has_support) {
+                zc_ui_log("  [WARN] Missing required component: sounds\\, properties\\, levels\\, or data\\ directory.");
+            } else {
+                zc_ui_log("  [WARN] Missing required component: valid 32-bit PE x86 Zuma.exe executable not found.");
+            }
+        }
+        zc_ui_log("[INVALID] Target directory is not a valid Zuma Deluxe installation.");
+    }
+}
+
 static void refresh_zuma_status(void) {
     char exe[MAX_PATH] = "Zuma.exe";
     g_ui_state.is_valid_dir = zc_is_valid_zuma_dir(g_ui_state.zuma_dir, exe, sizeof(exe));
@@ -580,9 +802,18 @@ static void refresh_zuma_status(void) {
     } else {
         g_ui_state.is_patched = false;
     }
+    zc_ui_poll_game_status();
 }
 
 static void auto_detect_zuma_dir(void) {
+    // 0. Saved directory from configuration if valid
+    char saved_exe[MAX_PATH] = {0};
+    if (g_ui_state.zuma_dir[0] && zc_is_valid_zuma_dir(g_ui_state.zuma_dir, saved_exe, sizeof(saved_exe))) {
+        strncpy(g_ui_state.zuma_exe_name, saved_exe, sizeof(g_ui_state.zuma_exe_name) - 1);
+        refresh_zuma_status();
+        return;
+    }
+
     // 1. Highest Priority: The folder where ZuCompleluxe.exe itself is located
     char app_dir[MAX_PATH] = {0};
     if (GetModuleFileNameA(NULL, app_dir, sizeof(app_dir)) > 0) {
@@ -650,29 +881,68 @@ static void auto_detect_zuma_dir(void) {
     refresh_zuma_status();
 }
 
+void zc_ui_sanitize_omitted_components(void) {
+    if (g_ui_state.full_game_mode) {
+        g_ui_state.res_preset = g_ui_state.is_lite ? ZC_RES_PRESET_640x480 : ZC_RES_PRESET_1200x675;
+        g_ui_state.custom_w = g_ui_state.is_lite ? 640 : 1200;
+        g_ui_state.custom_h = g_ui_state.is_lite ? 480 : 675;
+        g_ui_state.official_spheres = true;
+        for (int i = 0; i < ZC_COMP_COUNT; ++i) {
+            g_ui_state.comp_checked[i] = true;
+        }
+    } else {
+        if (g_ui_state.custom_w < 480) g_ui_state.custom_w = 640;
+        if (g_ui_state.custom_h < 320) g_ui_state.custom_h = 480;
+        zc_sync_res_preset_auto();
+    }
+    if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+        InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+    }
+}
+
 bool zc_ui_init(HWND hwnd, bool is_lite) {
     memset(&g_ui_state, 0, sizeof(g_ui_state));
     g_ui_state.hwnd = hwnd;
     g_ui_state.is_lite = is_lite;
 
+    /* Default configuration prior to loading properties/zucomplexconf.inf */
+    g_ui_state.official_spheres = true;
+    g_ui_state.full_game_mode = false;
+    g_ui_state.res_preset = ZC_RES_PRESET_640x480;
+    g_ui_state.custom_w = 640;
+    g_ui_state.custom_h = 480;
+    for (int i = 0; i < ZC_COMP_COUNT; ++i) {
+        g_ui_state.comp_checked[i] = true;
+    }
+    zc_snapshot_patch_only_state();
+
     load_zc_config(is_lite);
+    if (!g_zc_pref_remember_config) {
+        g_ui_state.zuma_dir[0] = '\0';
+        g_ui_state.full_game_mode = false;
+        g_ui_state.official_spheres = true;
+        g_ui_state.res_preset = is_lite ? ZC_RES_PRESET_640x480 : ZC_RES_PRESET_1200x675;
+        g_ui_state.custom_w = is_lite ? 640 : 1200;
+        g_ui_state.custom_h = is_lite ? 480 : 675;
+        for (int i = 0; i < ZC_COMP_COUNT; ++i) {
+            g_ui_state.comp_checked[i] = true;
+        }
+        zc_snapshot_patch_only_state();
+    } else if (g_zc_pref_auto_apply_preset && g_zc_active_preset >= 0 && g_zc_active_preset < g_zc_preset_count) {
+        zc_preset_apply(g_zc_active_preset);
+    }
+    if (!g_ui_state.full_game_mode) {
+        zc_snapshot_patch_only_state();
+    }
+    zc_ui_sanitize_omitted_components();
+
     bool init_dark = (g_zc_theme_pref == ZC_THEME_PREF_SYSTEM)
         ? is_system_dark_mode()
         : (g_zc_theme_pref == ZC_THEME_PREF_DARK);
     g_ui_state.theme = init_dark ? ZC_THEME_DARK : ZC_THEME_LIGHT;
 
-    g_ui_state.official_spheres = true;
-    if (g_ui_state.full_game_mode) {
-        g_ui_state.res_preset = is_lite ? ZC_RES_PRESET_640x480 : ZC_RES_PRESET_1200x675;
-        g_ui_state.custom_w = is_lite ? 640 : 1200;
-        g_ui_state.custom_h = is_lite ? 480 : 675;
-    } else {
-        g_ui_state.res_preset = ZC_RES_PRESET_640x480;
-        g_ui_state.custom_w = 640;
-        g_ui_state.custom_h = 480;
-    }
     g_ui_state.window_w = 780;
-    g_ui_state.window_h = 730;
+    g_ui_state.window_h = 732;
     if (hwnd && IsWindow(hwnd)) {
         RECT rc;
         if (GetClientRect(hwnd, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
@@ -684,13 +954,6 @@ bool zc_ui_init(HWND hwnd, bool is_lite) {
 
     g_ui_state.comp_hovered_idx = -1;
     g_ui_state.comp_scroll_y = 0;
-    for (int i = 0; i < ZC_COMP_COUNT; ++i) {
-        if (zc_ui_is_comp_omitted(i)) {
-            g_ui_state.comp_checked[i] = false;
-        } else {
-            g_ui_state.comp_checked[i] = true;
-        }
-    }
 
     init_embedded_fonts();
 
@@ -704,14 +967,18 @@ bool zc_ui_init(HWND hwnd, bool is_lite) {
     }
 
     zc_ui_set_theme(g_ui_state.theme);
-    g_ui_state.log_vis_lines = 14;
+    g_ui_state.log_vis_lines = 8;
     auto_detect_zuma_dir();
 
     zc_ui_log("ZuCompleluxe v0.7 initialized.");
-    char init_buf[160];
-    snprintf(init_buf, sizeof(init_buf), "Target Folder: %s [%s]",
-             g_ui_state.zuma_dir, g_ui_state.is_valid_dir ? (g_ui_state.is_patched ? "Patched" : "Ready") : "Invalid Directory");
-    zc_ui_log(init_buf);
+    zc_ui_log_folder_inspection("STARTUP");
+    if (g_ui_state.is_game_running) {
+        char run_msg[128];
+        snprintf(run_msg, sizeof(run_msg), "[GAME] Active %s process detected (PID %lu).",
+                 g_ui_state.zuma_exe_name[0] ? g_ui_state.zuma_exe_name : "Zuma.exe",
+                 (unsigned long)g_ui_state.game_pid);
+        zc_ui_log(run_msg);
+    }
 
     return true;
 }
@@ -752,17 +1019,21 @@ void zc_ui_set_mouse(int x, int y, bool is_down) {
             s_is_dragging_comp_scroll = false;
             ReleaseCapture();
         }
-        if (g_ui_state.is_dragging_scroll) {
+        if (g_ui_state.is_dragging_scroll || g_ui_state.is_dragging_hscroll) {
             g_ui_state.is_dragging_scroll = false;
+            g_ui_state.is_dragging_hscroll = false;
             ReleaseCapture();
         }
     }
 
     if (g_ui_state.is_dragging_scroll) {
         int track_h = s_rc_scroll_track.bottom - s_rc_scroll_track.top;
-        if (track_h > 30) {
+        int thumb_h = s_rc_scroll_thumb.bottom - s_rc_scroll_thumb.top;
+        int travel_h = track_h - thumb_h;
+        if (travel_h < 1) travel_h = track_h;
+        if (travel_h > 10) {
             int dy = y - g_ui_state.drag_start_y;
-            float scroll_ratio = (float)dy / (float)track_h;
+            float scroll_ratio = (float)dy / (float)travel_h;
             int vis = g_ui_state.log_vis_lines > 0 ? g_ui_state.log_vis_lines : 14;
             int max_scroll = g_ui_state.log_count - vis;
             if (max_scroll < 0) max_scroll = 0;
@@ -770,6 +1041,22 @@ void zc_ui_set_mouse(int x, int y, bool is_down) {
             if (new_scroll < 0) new_scroll = 0;
             if (new_scroll > max_scroll) new_scroll = max_scroll;
             g_ui_state.log_scroll = new_scroll;
+            if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        }
+    }
+
+    if (g_ui_state.is_dragging_hscroll) {
+        int track_w = s_rc_hscroll_track.right - s_rc_hscroll_track.left;
+        int thumb_w = s_rc_hscroll_thumb.right - s_rc_hscroll_thumb.left;
+        int travel_w = track_w - thumb_w;
+        if (travel_w < 1) travel_w = track_w;
+        if (travel_w > 10 && g_ui_state.log_max_scroll_x > 0) {
+            int dx = x - g_ui_state.drag_start_x;
+            float scroll_ratio = (float)dx / (float)travel_w;
+            int new_sx = g_ui_state.drag_start_scroll_x + (int)(scroll_ratio * g_ui_state.log_max_scroll_x);
+            if (new_sx < 0) new_sx = 0;
+            if (new_sx > g_ui_state.log_max_scroll_x) new_sx = g_ui_state.log_max_scroll_x;
+            g_ui_state.log_scroll_x = new_sx;
             if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
         }
     }
@@ -870,12 +1157,8 @@ void zc_ui_handle_mouse_wheel(int delta, bool is_shift_down, bool is_ctrl_down) 
         }
         if (g_ui_state.res_preset == ZC_RES_PRESET_640x480) {
             g_ui_state.custom_w = 640; g_ui_state.custom_h = 480;
-            for (int i = 54; i < 54 + 70; ++i) g_ui_state.comp_checked[i] = false;
         } else if (g_ui_state.res_preset == ZC_RES_PRESET_1200x675) {
             g_ui_state.custom_w = 1200; g_ui_state.custom_h = 675;
-            if (!g_ui_state.is_lite) {
-                for (int i = 54; i < 54 + 70; ++i) g_ui_state.comp_checked[i] = true;
-            }
         }
         if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
         return;
@@ -888,7 +1171,16 @@ void zc_ui_handle_mouse_wheel(int delta, bool is_shift_down, bool is_ctrl_down) 
         return;
     }
 
-    // 5. Otherwise: Scroll live diagnostics console
+    // 5. Otherwise: Scroll live diagnostics console (Shift+Wheel scrolls horizontally)
+    if (is_shift_down && pt_in_rc(&s_rc_log_card, g_ui_state.mouse_x, g_ui_state.mouse_y)) {
+        int step_x = (delta / WHEEL_DELTA) * (is_ctrl_down ? 120 : 48);
+        g_ui_state.log_scroll_x -= step_x;
+        if (g_ui_state.log_scroll_x < 0) g_ui_state.log_scroll_x = 0;
+        if (g_ui_state.log_scroll_x > g_ui_state.log_max_scroll_x) g_ui_state.log_scroll_x = g_ui_state.log_max_scroll_x;
+        if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        return;
+    }
+
     int lines = delta / WHEEL_DELTA * (is_fast ? 8 : 3);
     g_ui_state.log_scroll -= lines;
     int vis = g_ui_state.log_vis_lines > 0 ? g_ui_state.log_vis_lines : 14;
@@ -896,6 +1188,15 @@ void zc_ui_handle_mouse_wheel(int delta, bool is_shift_down, bool is_ctrl_down) 
     if (max_scroll < 0) max_scroll = 0;
     if (g_ui_state.log_scroll < 0) g_ui_state.log_scroll = 0;
     if (g_ui_state.log_scroll > max_scroll) g_ui_state.log_scroll = max_scroll;
+    if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+}
+
+void zc_ui_handle_mouse_hwheel(int delta) {
+    if (g_ui_state.log_max_scroll_x <= 0) return;
+    int step_x = (delta / WHEEL_DELTA) * 48;
+    g_ui_state.log_scroll_x += step_x;
+    if (g_ui_state.log_scroll_x < 0) g_ui_state.log_scroll_x = 0;
+    if (g_ui_state.log_scroll_x > g_ui_state.log_max_scroll_x) g_ui_state.log_scroll_x = g_ui_state.log_max_scroll_x;
     if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
 }
 
@@ -985,6 +1286,22 @@ void zc_ui_handle_keydown(int vk) {
             g_ui_state.edit_cursor_pos = (int)strlen(g_ui_state.edit_buf);
         }
         if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+    } else if (!g_ui_state.editing_custom_w && !g_ui_state.editing_custom_h) {
+        if (vk == VK_LEFT && g_ui_state.log_scroll_x > 0) {
+            g_ui_state.log_scroll_x -= 48;
+            if (g_ui_state.log_scroll_x < 0) g_ui_state.log_scroll_x = 0;
+            if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        } else if (vk == VK_RIGHT && g_ui_state.log_scroll_x < g_ui_state.log_max_scroll_x) {
+            g_ui_state.log_scroll_x += 48;
+            if (g_ui_state.log_scroll_x > g_ui_state.log_max_scroll_x) g_ui_state.log_scroll_x = g_ui_state.log_max_scroll_x;
+            if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        } else if (vk == VK_HOME && g_ui_state.log_scroll_x != 0) {
+            g_ui_state.log_scroll_x = 0;
+            if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        } else if (vk == VK_END && g_ui_state.log_scroll_x != g_ui_state.log_max_scroll_x) {
+            g_ui_state.log_scroll_x = g_ui_state.log_max_scroll_x;
+            if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        }
     }
 }
 
@@ -992,22 +1309,24 @@ void zc_ui_log(const char *msg) {
     if (!msg || !*msg) return;
 
     if (g_ui_state.log_count < 128) {
-        strncpy(g_ui_state.log_lines[g_ui_state.log_count], msg, 159);
-        g_ui_state.log_lines[g_ui_state.log_count][159] = '\0';
+        strncpy(g_ui_state.log_lines[g_ui_state.log_count], msg, 255);
+        g_ui_state.log_lines[g_ui_state.log_count][255] = '\0';
         g_ui_state.log_count++;
     } else {
         for (int i = 0; i < 127; ++i) {
-            memcpy(g_ui_state.log_lines[i], g_ui_state.log_lines[i + 1], 160);
+            memcpy(g_ui_state.log_lines[i], g_ui_state.log_lines[i + 1], 256);
         }
-        strncpy(g_ui_state.log_lines[127], msg, 159);
-        g_ui_state.log_lines[127][159] = '\0';
+        strncpy(g_ui_state.log_lines[127], msg, 255);
+        g_ui_state.log_lines[127][255] = '\0';
     }
 
-    // Auto scroll to bottom
-    int vis = g_ui_state.log_vis_lines > 0 ? g_ui_state.log_vis_lines : 14;
-    int max_scroll = g_ui_state.log_count - vis;
-    if (max_scroll < 0) max_scroll = 0;
-    g_ui_state.log_scroll = max_scroll;
+    // Auto scroll to bottom when enabled in Preferences
+    if (g_zc_pref_auto_scroll_console) {
+        int vis = g_ui_state.log_vis_lines > 0 ? g_ui_state.log_vis_lines : 14;
+        int max_scroll = g_ui_state.log_count - vis;
+        if (max_scroll < 0) max_scroll = 0;
+        g_ui_state.log_scroll = max_scroll;
+    }
 
     strncpy(g_ui_state.status_text, msg, sizeof(g_ui_state.status_text) - 1);
 
@@ -1028,11 +1347,28 @@ static LRESULT CALLBACK CbtDialogHookProc(int nCode, WPARAM wParam, LPARAM lPara
     return CallNextHookEx(s_hCbtDialogHook, nCode, wParam, lParam);
 }
 
-void zc_ui_browse_folder(void) {
+void zc_ui_set_zuma_dir(const char *new_dir) {
+    if (!new_dir || !*new_dir) return;
+    if (_stricmp(g_ui_state.zuma_dir, new_dir) != 0) {
+        strncpy(g_ui_state.zuma_dir, new_dir, sizeof(g_ui_state.zuma_dir) - 1);
+        g_ui_state.zuma_dir[sizeof(g_ui_state.zuma_dir) - 1] = '\0';
+    }
+    refresh_zuma_status();
+    save_zc_config(g_ui_state.is_lite);
+    zc_ui_log_folder_inspection("BROWSE");
+    if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+        InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+    }
+}
+
+bool zc_ui_pick_folder(HWND owner, const char *initial_dir, char *out_path, size_t out_sz) {
+    if (!out_path || out_sz == 0) return false;
+    out_path[0] = '\0';
+    HWND h_owner = (owner && IsWindow(owner)) ? owner : g_ui_state.hwnd;
     bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
 
     /* 1. Ensure window attributes & preferred app mode match current theme prior to dialog creation */
-    update_window_theme_attributes(g_ui_state.hwnd, is_dark);
+    update_window_theme_attributes(h_owner, is_dark);
 
     HRESULT hr_co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
@@ -1044,6 +1380,8 @@ void zc_ui_browse_folder(void) {
     HRESULT hr = CoCreateInstance(&s_CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &s_IID_IFileOpenDialog, (void **)&pfd);
     bool picked = false;
 
+    const char *init_dir = (initial_dir && *initial_dir) ? initial_dir : g_ui_state.zuma_dir;
+
     if (SUCCEEDED(hr) && pfd) {
         DWORD dwFlags = 0;
         pfd->lpVtbl->GetOptions(pfd, &dwFlags);
@@ -1052,14 +1390,14 @@ void zc_ui_browse_folder(void) {
         pfd->lpVtbl->SetOkButtonLabel(pfd, L"Select Folder");
 
         /* Set initial directory if already set */
-        if (g_ui_state.zuma_dir[0] != '\0') {
+        if (init_dir && init_dir[0] != '\0') {
             typedef HRESULT (WINAPI *PFN_SHCreateItemFromParsingName)(PCWSTR, void*, const GUID*, void**);
             HMODULE hShell = GetModuleHandleA("shell32.dll");
             if (hShell) {
                 PFN_SHCreateItemFromParsingName pfnSHCreate = (PFN_SHCreateItemFromParsingName)GetProcAddress(hShell, "SHCreateItemFromParsingName");
                 if (pfnSHCreate) {
                     wchar_t winit[MAX_PATH];
-                    MultiByteToWideChar(CP_ACP, 0, g_ui_state.zuma_dir, -1, winit, MAX_PATH);
+                    MultiByteToWideChar(CP_ACP, 0, init_dir, -1, winit, MAX_PATH);
                     IShellItem *psi_folder = NULL;
                     if (SUCCEEDED(pfnSHCreate(winit, NULL, &s_IID_IShellItem, (void **)&psi_folder)) && psi_folder) {
                         pfd->lpVtbl->SetFolder(pfd, psi_folder);
@@ -1072,7 +1410,7 @@ void zc_ui_browse_folder(void) {
         /* Hook to enforce dark/light theme on modern explorer dialog */
         s_hCbtDialogHook = SetWindowsHookExA(WH_CBT, CbtDialogHookProc, NULL, GetCurrentThreadId());
 
-        hr = pfd->lpVtbl->Show(pfd, g_ui_state.hwnd);
+        hr = pfd->lpVtbl->Show(pfd, h_owner);
 
         if (s_hCbtDialogHook) {
             UnhookWindowsHookEx(s_hCbtDialogHook);
@@ -1086,15 +1424,8 @@ void zc_ui_browse_folder(void) {
                 PWSTR pszPath = NULL;
                 hr = psi->lpVtbl->GetDisplayName(psi, SIGDN_FILESYSPATH, &pszPath);
                 if (SUCCEEDED(hr) && pszPath) {
-                    char path[MAX_PATH];
-                    WideCharToMultiByte(CP_ACP, 0, pszPath, -1, path, sizeof(path), NULL, NULL);
+                    WideCharToMultiByte(CP_ACP, 0, pszPath, -1, out_path, (int)out_sz, NULL, NULL);
                     CoTaskMemFree(pszPath);
-                    strncpy(g_ui_state.zuma_dir, path, sizeof(g_ui_state.zuma_dir) - 1);
-                    refresh_zuma_status();
-                    save_zc_config(g_ui_state.is_lite);
-                    char msg[256];
-                    snprintf(msg, sizeof(msg), "Selected game folder: %s", g_ui_state.zuma_dir);
-                    zc_ui_log(msg);
                     picked = true;
                 }
                 psi->lpVtbl->Release(psi);
@@ -1107,20 +1438,13 @@ void zc_ui_browse_folder(void) {
         /* Fallback to legacy SHBrowseForFolderA if IFileOpenDialog fails or cannot be shown */
         BROWSEINFOA bi;
         memset(&bi, 0, sizeof(bi));
-        bi.hwndOwner = g_ui_state.hwnd;
+        bi.hwndOwner = h_owner;
         bi.lpszTitle = "Select Zuma Deluxe Installation Directory:";
         bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
 
         PIDLIST_ABSOLUTE pidl = SHBrowseForFolderA(&bi);
         if (pidl) {
-            char path[MAX_PATH];
-            if (SHGetPathFromIDListA(pidl, path)) {
-                strncpy(g_ui_state.zuma_dir, path, sizeof(g_ui_state.zuma_dir) - 1);
-                refresh_zuma_status();
-                save_zc_config(g_ui_state.is_lite);
-                char msg[256];
-                snprintf(msg, sizeof(msg), "Selected game folder: %s", g_ui_state.zuma_dir);
-                zc_ui_log(msg);
+            if (SHGetPathFromIDListA(pidl, out_path)) {
                 picked = true;
             }
             CoTaskMemFree(pidl);
@@ -1129,6 +1453,14 @@ void zc_ui_browse_folder(void) {
 
     if (SUCCEEDED(hr_co)) {
         CoUninitialize();
+    }
+    return picked;
+}
+
+void zc_ui_browse_folder(void) {
+    char picked_dir[MAX_PATH] = {0};
+    if (zc_ui_pick_folder(g_ui_state.hwnd, g_ui_state.zuma_dir, picked_dir, sizeof(picked_dir))) {
+        zc_ui_set_zuma_dir(picked_dir);
     }
 }
 
@@ -1154,7 +1486,9 @@ static DWORD WINAPI PatchWorkerThread(LPVOID lpParam) {
     opts.is_lite = g_ui_state.is_lite;
     opts.official_spheres = g_ui_state.official_spheres;
     opts.full_game_mode = g_ui_state.full_game_mode;
-    memcpy(opts.comp_checked, g_ui_state.comp_checked, sizeof(opts.comp_checked));
+    for (int i = 0; i < ZC_COMP_COUNT; ++i) {
+        opts.comp_checked[i] = zc_ui_is_comp_omitted(i) ? false : g_ui_state.comp_checked[i];
+    }
     opts.logger = zc_ui_log;
 
     zc_patch_result_t res;
@@ -1165,6 +1499,7 @@ static DWORD WINAPI PatchWorkerThread(LPVOID lpParam) {
     g_ui_state.patch_progress = ok ? 1.0f : 0.0f;
 
     refresh_zuma_status();
+    zc_safeguard_beep(ok ? MB_OK : MB_ICONWARNING);
     if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
     return ok ? 0 : 1;
 }
@@ -1176,6 +1511,7 @@ static DWORD WINAPI RestoreWorkerThread(LPVOID lpParam) {
     g_ui_state.is_patching = false;
     g_ui_state.patch_success = false;
     refresh_zuma_status();
+    zc_safeguard_beep(ok ? MB_OK : MB_ICONWARNING);
     if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
     return ok ? 0 : 1;
 }
@@ -1185,6 +1521,35 @@ void zc_ui_trigger_patch(void) {
     if (!g_ui_state.is_valid_dir) {
         zc_ui_log("[ERROR] Cannot patch: Invalid Zuma Deluxe directory.");
         return;
+    }
+
+    zc_ui_poll_game_status();
+    if (g_ui_state.is_game_running) {
+        zc_safeguard_beep(MB_ICONWARNING);
+        if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+            const char *exe_name = g_ui_state.zuma_exe_name[0] ? g_ui_state.zuma_exe_name : "Zuma.exe";
+            char warn_body[512];
+            snprintf(warn_body, sizeof(warn_body),
+                     "%s (PID %lu) is currently running.\n\n"
+                     "Patching while the game is active will fail due to locked files. "
+                     "Do you want to terminate %s and continue patching anyway?",
+                     exe_name, (unsigned long)g_ui_state.game_pid, exe_name);
+            if (!zc_show_themed_notice_action_dialog(
+                    g_ui_state.hwnd,
+                    "Active Game Process",
+                    "Zuma Deluxe Is Still Running",
+                    warn_body, 520,
+                    "Patch Anyway", "Go Back", 126, 96)) {
+                zc_ui_log("[PATCH] Patch aborted: Zuma.exe is still active.");
+                return;
+            }
+        }
+        zc_ui_log("[PATCH] Terminating active Zuma.exe process before patching...");
+        if (!zc_terminate_running_zuma_processes()) {
+            zc_ui_log("[ERROR] Could not terminate Zuma.exe. Please close the game manually.");
+            return;
+        }
+        zc_ui_log("[SUCCESS] Active Zuma.exe process terminated. Continuing patch...");
     }
 
     if (!g_ui_state.full_game_mode) {
@@ -1227,12 +1592,33 @@ void zc_ui_trigger_patch(void) {
             }
 
             if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
-                if (!zc_show_themed_confirm_dialog(
+                if (!zc_show_safeguard_confirm_dialog(
                         g_ui_state.hwnd,
+                        ZC_SAFE_COMP_CONFLICT,
                         "Component Conflict Warning",
                         "Component Prerequisite Warning",
                         warn_msg)) {
                     zc_ui_log("[PATCH] Patch cancelled by user due to unchecked components or missing dependencies.");
+                    return;
+                }
+            }
+        }
+
+        int target_w = 640, target_h = 480;
+        if (g_ui_state.res_preset == ZC_RES_PRESET_1200x675) {
+            target_w = 1200; target_h = 675;
+        } else if (g_ui_state.res_preset == ZC_RES_PRESET_CUSTOM) {
+            target_w = g_ui_state.custom_w; target_h = g_ui_state.custom_h;
+        }
+        if (!g_ui_state.is_lite && target_w == 640 && target_h == 480) {
+            if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+                if (!zc_show_safeguard_confirm_dialog(
+                        g_ui_state.hwnd,
+                        ZC_SAFE_LOWRES_OMIT,
+                        "640x480 Resolution Notice",
+                        "Custom-Resolution Assets Omitted at 640x480",
+                        "In 640x480 mode, 70 custom-resolution UI assets (imagescustomres/) are automatically omitted. Continue patching at 640x480?")) {
+                    zc_ui_log("[PATCH] Patch cancelled by user (640x480 omitted modules notice).");
                     return;
                 }
             }
@@ -1249,9 +1635,10 @@ void zc_ui_trigger_restore(void) {
         return;
     }
     if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
-        if (!zc_show_themed_confirm_dialog(g_ui_state.hwnd, "Restore Original Files",
-                                          "Restore Original Zuma Deluxe?",
-                                          "This will remove all patch files and restore your original Zuma Deluxe executable and game files. Continue?")) {
+        if (!zc_show_safeguard_confirm_dialog(g_ui_state.hwnd, ZC_SAFE_RESTORE_ORIG,
+                                              "Restore Original Files",
+                                              "Restore Original Zuma Deluxe?",
+                                              "This will remove all patch files and restore your original Zuma Deluxe executable and game files. Continue?")) {
             return;
         }
     }
@@ -1260,6 +1647,20 @@ void zc_ui_trigger_restore(void) {
 
 void zc_ui_trigger_launch(void) {
     if (!g_ui_state.is_valid_dir) return;
+    zc_ui_poll_game_status();
+    if (g_ui_state.is_game_running) {
+        zc_ui_log("[GAME] Stopping active Zuma.exe process...");
+        if (zc_terminate_running_zuma_processes()) {
+            zc_ui_log("[SUCCESS] Zuma Deluxe process terminated.");
+        } else {
+            zc_ui_log("[ERROR] Failed to terminate active Zuma.exe process.");
+        }
+        if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+            InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        }
+        return;
+    }
+
     char exe_path[MAX_PATH];
     snprintf(exe_path, sizeof(exe_path), "%s\\%s", g_ui_state.zuma_dir, g_ui_state.zuma_exe_name);
 
@@ -1271,9 +1672,17 @@ void zc_ui_trigger_launch(void) {
 
     zc_ui_log("[LAUNCH] Launching game executable: Zuma.exe");
     if (CreateProcessA(exe_path, NULL, NULL, NULL, FALSE, 0, NULL, g_ui_state.zuma_dir, &si, &pi)) {
+        g_ui_state.is_game_running = true;
+        g_ui_state.game_pid = pi.dwProcessId;
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
         zc_ui_log("[SUCCESS] Zuma Deluxe launched successfully!");
+        if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+            InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        }
+        if (g_zc_pref_minimize_on_launch && g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+            ShowWindow(g_ui_state.hwnd, SW_MINIMIZE);
+        }
     } else {
         zc_ui_log("[ERROR] Failed to launch game executable.");
     }
@@ -1287,9 +1696,6 @@ void zc_ui_handle_click(int x, int y) {
             g_ui_state.res_preset = ZC_RES_PRESET_640x480;
             g_ui_state.custom_w = 640;
             g_ui_state.custom_h = 480;
-            for (int i = 54; i < 54 + 70; ++i) {
-                g_ui_state.comp_checked[i] = false;
-            }
             g_ui_state.editing_custom_w = false;
             g_ui_state.editing_custom_h = false;
             g_ui_state.open_dropdown = ZC_DROPDOWN_NONE;
@@ -1297,15 +1703,9 @@ void zc_ui_handle_click(int x, int y) {
             return;
         }
         if (pt_in_rc(&s_rc_menu_res_items[1], x, y)) {
-            bool was_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
             g_ui_state.res_preset = ZC_RES_PRESET_1200x675;
             g_ui_state.custom_w = 1200;
             g_ui_state.custom_h = 675;
-            if (was_640 && !g_ui_state.is_lite) {
-                for (int i = 54; i < 54 + 70; ++i) {
-                    g_ui_state.comp_checked[i] = true;
-                }
-            }
             g_ui_state.editing_custom_w = false;
             g_ui_state.editing_custom_h = false;
             g_ui_state.open_dropdown = ZC_DROPDOWN_NONE;
@@ -1352,9 +1752,11 @@ void zc_ui_handle_click(int x, int y) {
     if (pt_in_rc(&s_rc_seg_patch_only, x, y)) {
         if (g_ui_state.full_game_mode) {
             g_ui_state.full_game_mode = false;
-            g_ui_state.res_preset = ZC_RES_PRESET_640x480;
-            g_ui_state.custom_w = 640;
-            g_ui_state.custom_h = 480;
+            g_ui_state.editing_custom_w = false;
+            g_ui_state.editing_custom_h = false;
+            g_ui_state.open_dropdown = ZC_DROPDOWN_NONE;
+            zc_restore_patch_only_state();
+            zc_ui_sanitize_omitted_components();
             save_zc_config(g_ui_state.is_lite);
             zc_ui_log("[MODE] Switched to Patch-Only Mode (Fully customizable components).");
             if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
@@ -1364,17 +1766,16 @@ void zc_ui_handle_click(int x, int y) {
 
     if (pt_in_rc(&s_rc_seg_full_game, x, y)) {
         if (!g_ui_state.full_game_mode) {
+            zc_commit_custom_res_edit();
+            zc_snapshot_patch_only_state();
             g_ui_state.full_game_mode = true;
+            g_ui_state.open_dropdown = ZC_DROPDOWN_NONE;
             g_ui_state.res_preset = g_ui_state.is_lite ? ZC_RES_PRESET_640x480 : ZC_RES_PRESET_1200x675;
             g_ui_state.custom_w = g_ui_state.is_lite ? 640 : 1200;
             g_ui_state.custom_h = g_ui_state.is_lite ? 480 : 675;
             g_ui_state.official_spheres = true;
             for (int i = 0; i < ZC_COMP_COUNT; ++i) {
-                if (zc_ui_is_comp_omitted(i)) {
-                    g_ui_state.comp_checked[i] = false;
-                } else {
-                    g_ui_state.comp_checked[i] = true;
-                }
+                g_ui_state.comp_checked[i] = true;
             }
             save_zc_config(g_ui_state.is_lite);
             zc_ui_log("[MODE] Switched to Full-Game Mode (Standard complete package).");
@@ -1448,6 +1849,7 @@ void zc_ui_handle_click(int x, int y) {
 
         if (pt_in_rc(&s_rc_btn_comp_desel_all, x, y)) {
             for (int i = 0; i < ZC_COMP_COUNT; ++i) {
+                if (zc_ui_is_comp_omitted(i)) continue;
                 g_ui_state.comp_checked[i] = false;
             }
             if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
@@ -1458,10 +1860,14 @@ void zc_ui_handle_click(int x, int y) {
         if (pt_in_rc(&s_rc_comp_box, x, y)) {
             // Category All / None buttons
             for (int c = 0; c < ZC_COMP_CAT_COUNT; ++c) {
-                bool is_cat3_omitted = (c == 3 && g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
+                int cat_id = s_comp_cats[c].cat_id;
+                bool is_cat3_omitted = (cat_id == 3 && g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
                 if (pt_in_rc(&s_rc_comp_cat_all[c], x, y)) {
                     if (is_cat3_omitted) return;
-                    for (int i = s_comp_cats[c].start_idx; i < s_comp_cats[c].start_idx + s_comp_cats[c].count; ++i) {
+                    int cat_idxs[ZC_COMP_COUNT];
+                    int cat_cnt = zc_collect_cat_indices(cat_id, cat_idxs);
+                    for (int k = 0; k < cat_cnt; ++k) {
+                        int i = cat_idxs[k];
                         if (zc_ui_is_comp_omitted(i)) continue;
                         g_ui_state.comp_checked[i] = true;
                     }
@@ -1470,7 +1876,11 @@ void zc_ui_handle_click(int x, int y) {
                 }
                 if (pt_in_rc(&s_rc_comp_cat_none[c], x, y)) {
                     if (is_cat3_omitted) return;
-                    for (int i = s_comp_cats[c].start_idx; i < s_comp_cats[c].start_idx + s_comp_cats[c].count; ++i) {
+                    int cat_idxs[ZC_COMP_COUNT];
+                    int cat_cnt = zc_collect_cat_indices(cat_id, cat_idxs);
+                    for (int k = 0; k < cat_cnt; ++k) {
+                        int i = cat_idxs[k];
+                        if (zc_ui_is_comp_omitted(i)) continue;
                         g_ui_state.comp_checked[i] = false;
                     }
                     if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
@@ -1540,6 +1950,35 @@ void zc_ui_handle_click(int x, int y) {
         SetCapture(g_ui_state.hwnd);
         return;
     }
+
+    if (pt_in_rc(&s_rc_scroll_track, x, y)) {
+        int vis = g_ui_state.log_vis_lines > 0 ? g_ui_state.log_vis_lines : 14;
+        int max_scroll = g_ui_state.log_count - vis;
+        if (max_scroll < 0) max_scroll = 0;
+        if (y < s_rc_scroll_thumb.top) g_ui_state.log_scroll -= vis;
+        else if (y > s_rc_scroll_thumb.bottom) g_ui_state.log_scroll += vis;
+        if (g_ui_state.log_scroll < 0) g_ui_state.log_scroll = 0;
+        if (g_ui_state.log_scroll > max_scroll) g_ui_state.log_scroll = max_scroll;
+        if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        return;
+    }
+
+    if (pt_in_rc(&s_rc_hscroll_thumb, x, y)) {
+        g_ui_state.is_dragging_hscroll = true;
+        g_ui_state.drag_start_x = x;
+        g_ui_state.drag_start_scroll_x = g_ui_state.log_scroll_x;
+        SetCapture(g_ui_state.hwnd);
+        return;
+    }
+
+    if (pt_in_rc(&s_rc_hscroll_track, x, y)) {
+        if (x < s_rc_hscroll_thumb.left) g_ui_state.log_scroll_x -= 120;
+        else if (x > s_rc_hscroll_thumb.right) g_ui_state.log_scroll_x += 120;
+        if (g_ui_state.log_scroll_x < 0) g_ui_state.log_scroll_x = 0;
+        if (g_ui_state.log_scroll_x > g_ui_state.log_max_scroll_x) g_ui_state.log_scroll_x = g_ui_state.log_max_scroll_x;
+        if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);
+        return;
+    }
 }
 
 /* Helper Drawing Functions (Directly matching ZuPather's GDI engine) */
@@ -1561,10 +2000,26 @@ static void draw_zupather_card(HDC hdc, int x, int y, int w, int h, const char *
         HFONT old_f = (HFONT)SelectObject(hdc, g_ui_state.font_primary_bold);
         DrawTextA(hdc, title, -1, &rc_t, DT_SINGLELINE | DT_LEFT | DT_TOP | DT_NOPREFIX);
         SelectObject(hdc, old_f);
+
+        int sep_y = y + 28;
+        HPEN sep_pen = CreatePen(PS_SOLID, 1, th->card_border);
+        HPEN old_sp = (HPEN)SelectObject(hdc, sep_pen);
+        MoveToEx(hdc, x + 12, sep_y, NULL);
+        LineTo(hdc, x + w - 12, sep_y);
+        SelectObject(hdc, old_sp);
+        DeleteObject(sep_pen);
     }
 }
 
-static void draw_zupather_button(HDC hdc, const RECT *rc, const char *label, bool is_primary, bool is_pressed, bool is_hover, bool is_disabled, const zc_theme_colors_t *th, HFONT font) {
+static COLORREF blend_color_50(COLORREF c, COLORREF bg) {
+    return RGB(
+        ((int)GetRValue(c) + (int)GetRValue(bg)) / 2,
+        ((int)GetGValue(c) + (int)GetGValue(bg)) / 2,
+        ((int)GetBValue(c) + (int)GetBValue(bg)) / 2
+    );
+}
+
+static void draw_zupather_button_ex(HDC hdc, const RECT *rc, const char *label, bool is_primary, bool is_pressed, bool is_hover, bool is_disabled, const zc_theme_colors_t *th, HFONT font, bool half_opacity) {
     COLORREF bg_col;
     COLORREF border_col;
     COLORREF text_col;
@@ -1589,6 +2044,12 @@ static void draw_zupather_button(HDC hdc, const RECT *rc, const char *label, boo
         text_col = th->btn_text;
     }
 
+    if (half_opacity && !is_disabled) {
+        bg_col = blend_color_50(bg_col, th->workspace_bg);
+        border_col = blend_color_50(border_col, th->workspace_bg);
+        text_col = blend_color_50(text_col, bg_col);
+    }
+
     HBRUSH br = CreateSolidBrush(bg_col);
     HPEN pen = CreatePen(PS_SOLID, 1, border_col);
     HBRUSH old_br = (HBRUSH)SelectObject(hdc, br);
@@ -1604,6 +2065,10 @@ static void draw_zupather_button(HDC hdc, const RECT *rc, const char *label, boo
     HFONT old_f = (HFONT)SelectObject(hdc, font ? font : g_ui_state.font_primary_regular);
     DrawTextA(hdc, label, -1, (RECT*)rc, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
     SelectObject(hdc, old_f);
+}
+
+static void draw_zupather_button(HDC hdc, const RECT *rc, const char *label, bool is_primary, bool is_pressed, bool is_hover, bool is_disabled, const zc_theme_colors_t *th, HFONT font) {
+    draw_zupather_button_ex(hdc, rc, label, is_primary, is_pressed, is_hover, is_disabled, th, font, false);
 }
 
 /* ZuPather Clean 1px Number Input Box with Non-Destructive Caret */
@@ -1912,12 +2377,12 @@ void zc_ui_render(HDC hdc) {
             }) {}
         }
 
-        // Main Content Area (ZuPather Parity: 18px side padding, 16px vertical padding, 10px childGap)
+        // Main Content Area (18px side padding, 14px vertical padding, 10px childGap)
         CLAY(CLAY_ID("ZCContent"), {
             .layout = {
                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
                 .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_GROW() },
-                .padding = { 18, 18, 16, 16 },
+                .padding = { 18, 18, 14, 14 },
                 .childGap = 10
             }
         }) {
@@ -1938,12 +2403,12 @@ void zc_ui_render(HDC hdc) {
                 }) {}
             }
 
-        // Card 1: Configuration Card (PATCH CONFIGURATION - 365px)
+        // Card 1: Configuration Card (PATCH CONFIGURATION - 372px)
         CLAY(CLAY_ID("ZCCardConfig"), {
             .layout = {
                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
-                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(365) },
-                .padding = { 14, 14, 28, 10 },
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(372) },
+                .padding = { 14, 14, 34, 10 },
                 .childGap = 6
             }
         }) {
@@ -2006,10 +2471,10 @@ void zc_ui_render(HDC hdc) {
                 CLAY(CLAY_ID("ZCBtnCompDeselAll"), { .layout = { .sizing = { CLAY_SIZING_FIXED(84), CLAY_SIZING_FIXED(20) } } }) {}
             }
 
-            // Row 5: Checklist Box (s_rc_comp_box) (185px)
+            // Row 5: Checklist Box (s_rc_comp_box) (184px = 2px + 9*20px + 2px exact)
             CLAY(CLAY_ID("ZCCompBox"), {
                 .layout = {
-                    .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(185) }
+                    .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(184) }
                 }
             }) {}
 
@@ -2026,7 +2491,7 @@ void zc_ui_render(HDC hdc) {
             .layout = {
                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
                 .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_GROW() },
-                .padding = { 14, 14, 28, 10 }
+                .padding = { 14, 14, 34, 10 }
             }
         }) {
             CLAY(CLAY_ID("ZCConsoleBox"), {
@@ -2374,7 +2839,10 @@ void zc_ui_render(HDC hdc) {
         s_rc_comp_cat_none[c]   = (RECT){ s_rc_comp_cat_headers[c].right - 32, cur_y + 1, s_rc_comp_cat_headers[c].right - 4, cur_y + item_h - 1 };
         cur_y += item_h;
 
-        for (int i = s_comp_cats[c].start_idx; i < s_comp_cats[c].start_idx + s_comp_cats[c].count; ++i) {
+        int cat_idxs[ZC_COMP_COUNT];
+        int cat_cnt = zc_collect_cat_indices(s_comp_cats[c].cat_id, cat_idxs);
+        for (int k = 0; k < cat_cnt; ++k) {
+            int i = cat_idxs[k];
             s_rc_comp_items[i] = (RECT){ s_rc_comp_box.left + 2, cur_y, s_rc_comp_box.left + 2 + box_inner_w, cur_y + item_h };
             cur_y += item_h;
         }
@@ -2386,17 +2854,18 @@ void zc_ui_render(HDC hdc) {
 
     for (int c = 0; c < ZC_COMP_CAT_COUNT; ++c) {
         RECT r_cat = s_rc_comp_cat_headers[c];
+        int cat_id = s_comp_cats[c].cat_id;
         if (r_cat.bottom > s_rc_comp_box.top && r_cat.top < s_rc_comp_box.bottom) {
             HBRUSH br_cat = CreateSolidBrush(is_dark ? RGB(28, 32, 42) : RGB(228, 233, 242));
             FillRect(mem, &r_cat, br_cat);
             DeleteObject(br_cat);
 
-            bool is_cat3_omitted = (c == 3 && g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
+            bool is_cat3_omitted = (cat_id == 3 && g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480);
             const char *cat_title = s_comp_cats[c].title;
             char cat_title_buf[128];
             if (is_cat3_omitted) {
                 snprintf(cat_title_buf, sizeof(cat_title_buf),
-                         "imagescustomres/ (Omitted — native images/ already match 640x480)");
+                         "imagescustomres/ (Omitted - native images/ already match 640x480)");
                 cat_title = cat_title_buf;
             }
 
@@ -2412,7 +2881,10 @@ void zc_ui_render(HDC hdc) {
             draw_zupather_button(mem, &s_rc_comp_cat_none[c], "None", false, none_hov && g_ui_state.mouse_down && !cat_btn_locked, none_hov && !cat_btn_locked, cat_btn_locked, th, g_ui_state.font_mono_regular);
         }
 
-        for (int i = s_comp_cats[c].start_idx; i < s_comp_cats[c].start_idx + s_comp_cats[c].count; ++i) {
+        int cat_idxs[ZC_COMP_COUNT];
+        int cat_cnt = zc_collect_cat_indices(cat_id, cat_idxs);
+        for (int k = 0; k < cat_cnt; ++k) {
+            int i = cat_idxs[k];
             RECT r_item = s_rc_comp_items[i];
             if (r_item.bottom <= s_rc_comp_box.top || r_item.top >= s_rc_comp_box.bottom) continue;
 
@@ -2570,7 +3042,7 @@ void zc_ui_render(HDC hdc) {
         bool is_omitted_640 = (g_ui_state.custom_w == 640 && g_ui_state.custom_h == 480 && g_comp_metas[idx].category == 3);
         dot_col = zc_get_comp_color(g_comp_metas[idx].type, is_omitted, is_dark);
         if (is_omitted_640) {
-            tt_text = "Omitted for 640x480 — imagescustomres/ is not needed because native images/ already match 640x480.";
+            tt_text = "Omitted for 640x480 - imagescustomres/ is not needed because native images/ already match 640x480.";
         } else {
             tt_text = g_comp_metas[idx].tooltip;
         }
@@ -2612,15 +3084,52 @@ void zc_ui_render(HDC hdc) {
     DeleteObject(br_cbox);
     DeleteObject(pen_cbox);
 
-    // Inner Log Viewport
-    RECT rc_log_inner = { rc_console_box.left + 8, rc_console_box.top + 6, rc_console_box.right - 14, rc_console_box.bottom - 6 };
+    // Measure widest log line to decide horizontal scrollbar visibility & clamp offsets
+    SelectObject(mem, g_ui_state.font_mono_regular);
+    int log_view_left = rc_console_box.left + 8;
+    int log_view_right = rc_console_box.right - 14;
+    int view_w = log_view_right - log_view_left;
+    if (view_w < 16) view_w = 16;
+
+    int max_line_w = 0;
+    for (int i = 0; i < g_ui_state.log_count; ++i) {
+        const char *l = g_ui_state.log_lines[i];
+        int llen = (int)strlen(l);
+        if (llen <= 0) continue;
+        SIZE sz = { 0, 0 };
+        if (GetTextExtentPoint32A(mem, l, llen, &sz) && sz.cx > max_line_w) {
+            max_line_w = sz.cx;
+        }
+    }
+
+    int max_scroll_x = (max_line_w > view_w) ? (max_line_w - view_w + 10) : 0;
+    bool need_hscroll = (max_scroll_x > 0);
+    g_ui_state.log_max_scroll_x = max_scroll_x;
+    if (g_ui_state.log_scroll_x > max_scroll_x) g_ui_state.log_scroll_x = max_scroll_x;
+    if (g_ui_state.log_scroll_x < 0) g_ui_state.log_scroll_x = 0;
+
+    // Inner Log Viewport (reserve bottom strip when horizontal scrollbar is active)
+    RECT rc_log_inner = {
+        log_view_left,
+        rc_console_box.top + 6,
+        log_view_right,
+        rc_console_box.bottom - (need_hscroll ? 15 : 6)
+    };
     int line_h = 16;
     int max_vis_lines = (rc_log_inner.bottom - rc_log_inner.top) / line_h;
     if (max_vis_lines < 1) max_vis_lines = 1;
     g_ui_state.log_vis_lines = max_vis_lines;
 
-    // Draw Log Lines with ZuPather-styled syntax coloring
-    SelectObject(mem, g_ui_state.font_mono_regular);
+    int total_lines = g_ui_state.log_count;
+    int max_scroll = total_lines - max_vis_lines;
+    if (max_scroll < 0) max_scroll = 0;
+    if (g_ui_state.log_scroll > max_scroll) g_ui_state.log_scroll = max_scroll;
+    if (g_ui_state.log_scroll < 0) g_ui_state.log_scroll = 0;
+    bool need_vscroll = (total_lines > max_vis_lines);
+
+    // Draw Log Lines with strict GDI clipping so text never leaks outside console box
+    int saved_log_dc = SaveDC(mem);
+    IntersectClipRect(mem, rc_log_inner.left, rc_log_inner.top, rc_log_inner.right, rc_log_inner.bottom);
     int draw_y = rc_log_inner.top;
     int start_line = g_ui_state.log_scroll;
     if (start_line < 0) start_line = 0;
@@ -2635,28 +3144,23 @@ void zc_ui_render(HDC hdc) {
         else if (strstr(l, "[VERIFY]"))   SetTextColor(mem, th->text_accent_blue);
         else SetTextColor(mem, th->text_secondary);
 
-        TextOutA(mem, rc_log_inner.left, draw_y, l, strlen(l));
+        TextOutA(mem, rc_log_inner.left - g_ui_state.log_scroll_x, draw_y, l, (int)strlen(l));
         draw_y += line_h;
     }
+    RestoreDC(mem, saved_log_dc);
 
-    // Adaptive Theme Scrollbar (Right side of console)
+    // Adaptive Theme Vertical Scrollbar (Right side of console)
     int track_x = rc_console_box.right - 10;
     int track_y = rc_console_box.top + 4;
     int track_w = 6;
-    int track_h = rc_console_box.bottom - rc_console_box.top - 8;
+    int track_h = rc_console_box.bottom - rc_console_box.top - (need_hscroll ? 16 : 8);
     s_rc_scroll_track = (RECT){ track_x, track_y, track_x + track_w, track_y + track_h };
 
     HBRUSH br_track = CreateSolidBrush(is_dark ? RGB(25, 28, 35) : RGB(232, 236, 242));
     FillRect(mem, &s_rc_scroll_track, br_track);
     DeleteObject(br_track);
 
-    int total_lines = g_ui_state.log_count;
-    int max_scroll = total_lines - max_vis_lines;
-    if (max_scroll < 0) max_scroll = 0;
-    if (g_ui_state.log_scroll > max_scroll) g_ui_state.log_scroll = max_scroll;
-    if (g_ui_state.log_scroll < 0) g_ui_state.log_scroll = 0;
-
-    if (total_lines > max_vis_lines && track_h > 30) {
+    if (need_vscroll && track_h > 30) {
         float ratio = (float)max_vis_lines / (float)total_lines;
         int thumb_h = (int)(track_h * ratio);
         if (thumb_h < 24) thumb_h = 24;
@@ -2666,13 +3170,12 @@ void zc_ui_render(HDC hdc) {
         if (max_scroll > 0) {
             thumb_y += (int)((float)g_ui_state.log_scroll / (float)max_scroll * (track_h - thumb_h));
         }
-        // STRICT CLAMPING - Guaranteed to never escape track!
         if (thumb_y < track_y) thumb_y = track_y;
         if (thumb_y > track_y + track_h - thumb_h) thumb_y = track_y + track_h - thumb_h;
 
         s_rc_scroll_thumb = (RECT){ track_x, thumb_y, track_x + track_w, thumb_y + thumb_h };
 
-        bool is_hov_thumb = pt_in_rc(&s_rc_scroll_thumb, g_ui_state.mouse_x, g_ui_state.mouse_y);
+        bool is_hov_thumb = pt_in_rc(&s_rc_scroll_thumb, g_ui_state.mouse_x, g_ui_state.mouse_y) || g_ui_state.is_dragging_scroll;
         COLORREF thumb_col = is_hov_thumb ? (is_dark ? RGB(95, 105, 125) : RGB(140, 148, 160)) : (is_dark ? RGB(65, 75, 90) : RGB(175, 182, 195));
         HBRUSH br_thumb = CreateSolidBrush(thumb_col);
         HPEN null_pen = (HPEN)GetStockObject(NULL_PEN);
@@ -2684,6 +3187,48 @@ void zc_ui_render(HDC hdc) {
         DeleteObject(br_thumb);
     } else {
         s_rc_scroll_thumb = (RECT){ 0, 0, 0, 0 };
+    }
+
+    // Adaptive Theme Horizontal Scrollbar (Bottom of console when long lines exist)
+    if (need_hscroll) {
+        int hx = rc_console_box.left + 4;
+        int hy = rc_console_box.bottom - 10;
+        int hw = (rc_console_box.right - 14) - hx;
+        int hh = 6;
+        if (hw > 30) {
+            s_rc_hscroll_track = (RECT){ hx, hy, hx + hw, hy + hh };
+            HBRUSH br_htrack = CreateSolidBrush(is_dark ? RGB(25, 28, 35) : RGB(232, 236, 242));
+            FillRect(mem, &s_rc_hscroll_track, br_htrack);
+            DeleteObject(br_htrack);
+
+            int total_content_w = view_w + max_scroll_x;
+            float hratio = (float)view_w / (float)total_content_w;
+            int thumb_w = (int)(hw * hratio);
+            if (thumb_w < 28) thumb_w = 28;
+            if (thumb_w > hw) thumb_w = hw;
+
+            int thumb_x = hx + (int)((float)g_ui_state.log_scroll_x / (float)max_scroll_x * (hw - thumb_w));
+            if (thumb_x < hx) thumb_x = hx;
+            if (thumb_x > hx + hw - thumb_w) thumb_x = hx + hw - thumb_w;
+            s_rc_hscroll_thumb = (RECT){ thumb_x, hy, thumb_x + thumb_w, hy + hh };
+
+            bool is_hov_ht = pt_in_rc(&s_rc_hscroll_thumb, g_ui_state.mouse_x, g_ui_state.mouse_y) || g_ui_state.is_dragging_hscroll;
+            COLORREF hthumb_col = is_hov_ht ? (is_dark ? RGB(95, 105, 125) : RGB(140, 148, 160)) : (is_dark ? RGB(65, 75, 90) : RGB(175, 182, 195));
+            HBRUSH br_ht = CreateSolidBrush(hthumb_col);
+            HPEN null_pen = (HPEN)GetStockObject(NULL_PEN);
+            HBRUSH old_br_ht = (HBRUSH)SelectObject(mem, br_ht);
+            HPEN old_pen_ht = (HPEN)SelectObject(mem, null_pen);
+            RoundRect(mem, s_rc_hscroll_thumb.left, s_rc_hscroll_thumb.top, s_rc_hscroll_thumb.right, s_rc_hscroll_thumb.bottom, 4, 4);
+            SelectObject(mem, old_br_ht);
+            SelectObject(mem, old_pen_ht);
+            DeleteObject(br_ht);
+        } else {
+            s_rc_hscroll_track = (RECT){ 0, 0, 0, 0 };
+            s_rc_hscroll_thumb = (RECT){ 0, 0, 0, 0 };
+        }
+    } else {
+        s_rc_hscroll_track = (RECT){ 0, 0, 0, 0 };
+        s_rc_hscroll_thumb = (RECT){ 0, 0, 0, 0 };
     }
 
     // =========================================================================
@@ -2729,14 +3274,25 @@ void zc_ui_render(HDC hdc) {
                          pt_in_rc(&s_rc_btn_restore, g_ui_state.mouse_x, g_ui_state.mouse_y) && g_ui_state.mouse_down,
                          pt_in_rc(&s_rc_btn_restore, g_ui_state.mouse_x, g_ui_state.mouse_y), g_ui_state.is_patching, th, g_ui_state.font_primary_regular);
 
-    // Launch Game Button (Green Accent)
-    bool can_launch = g_ui_state.is_valid_dir && !g_ui_state.is_patching;
+    // Launch Game / Quit Game Button (Green Accent when idle, Red Accent when Zuma.exe active)
+    bool is_running = g_ui_state.is_game_running;
+    bool can_launch = (g_ui_state.is_valid_dir || is_running) && !g_ui_state.is_patching;
+    bool launch_hov = pt_in_rc(&s_rc_btn_launch, g_ui_state.mouse_x, g_ui_state.mouse_y);
+    bool launch_prs = launch_hov && g_ui_state.mouse_down;
     COLORREF launch_col;
     if (can_launch) {
-        if (is_dark) {
-            launch_col = pt_in_rc(&s_rc_btn_launch, g_ui_state.mouse_x, g_ui_state.mouse_y) ? RGB(170, 212, 140) : th->text_accent_green;
+        if (is_running) {
+            if (is_dark) {
+                launch_col = launch_prs ? RGB(205, 65, 65) : (launch_hov ? RGB(252, 125, 125) : th->text_accent_red);
+            } else {
+                launch_col = launch_prs ? RGB(150, 22, 22) : (launch_hov ? RGB(190, 35, 35) : th->text_accent_red);
+            }
         } else {
-            launch_col = pt_in_rc(&s_rc_btn_launch, g_ui_state.mouse_x, g_ui_state.mouse_y) ? RGB(28, 150, 62) : th->text_accent_green;
+            if (is_dark) {
+                launch_col = launch_prs ? RGB(115, 165, 90) : (launch_hov ? RGB(170, 212, 140) : th->text_accent_green);
+            } else {
+                launch_col = launch_prs ? RGB(16, 100, 38) : (launch_hov ? RGB(28, 150, 62) : th->text_accent_green);
+            }
         }
     } else {
         launch_col = th->btn_border;
@@ -2754,12 +3310,13 @@ void zc_ui_render(HDC hdc) {
     COLORREF launch_txt_col = can_launch ? (is_dark ? RGB(12, 15, 20) : RGB(255, 255, 255)) : th->text_dim;
     SetTextColor(mem, launch_txt_col);
     SelectObject(mem, g_ui_state.font_primary_bold);
-    DrawTextA(mem, "Launch Game", -1, &s_rc_btn_launch, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextA(mem, is_running ? "Quit Game" : "Launch Game", -1, &s_rc_btn_launch, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    // Patch Button (Blue Primary)
-    draw_zupather_button(mem, &s_rc_btn_patch, g_ui_state.is_patching ? "Patching..." : "Patch Zuma Deluxe",
-                         true, pt_in_rc(&s_rc_btn_patch, g_ui_state.mouse_x, g_ui_state.mouse_y) && g_ui_state.mouse_down,
-                         pt_in_rc(&s_rc_btn_patch, g_ui_state.mouse_x, g_ui_state.mouse_y), g_ui_state.is_patching, th, g_ui_state.font_primary_bold);
+    // Patch Button (Blue Primary, 50% Opacity while Zuma.exe is running)
+    draw_zupather_button_ex(mem, &s_rc_btn_patch, g_ui_state.is_patching ? "Patching..." : "Patch Zuma Deluxe",
+                            true, pt_in_rc(&s_rc_btn_patch, g_ui_state.mouse_x, g_ui_state.mouse_y) && g_ui_state.mouse_down,
+                            pt_in_rc(&s_rc_btn_patch, g_ui_state.mouse_x, g_ui_state.mouse_y), g_ui_state.is_patching, th,
+                            g_ui_state.font_primary_bold, is_running && !g_ui_state.is_patching);
 
     // =========================================================================
     // 8. Render Floating Dropdown Popup Lists (Overlays all cards like ZuPather)
@@ -2848,6 +3405,7 @@ bool zc_clay_layout_modal(
     int width,
     int hdr_h,
     int body_h,
+    bool has_checkboxes,
     bool has_cancel,
     int btn_w,
     int btn_h,
@@ -2868,6 +3426,9 @@ bool zc_clay_layout_modal(
     int text_r = width - 20;
 
     int content_bottom = icon_y + hdr_h + 8 + body_h;
+    if (has_checkboxes) {
+        content_bottom += 10 + 20 + 4 + 20;
+    }
     if (content_bottom < icon_y + icon_d) content_bottom = icon_y + icon_d;
 
     int btn_y = content_bottom + 20;
@@ -2927,6 +3488,20 @@ bool zc_clay_layout_modal(
                         .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED((float)body_h) }
                     }
                 }) {}
+                if (has_checkboxes) {
+                    CLAY(CLAY_ID("ModalGapBodyChk"), {
+                        .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(10) } }
+                    }) {}
+                    CLAY(CLAY_ID("ModalChkSession"), {
+                        .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) } }
+                    }) {}
+                    CLAY(CLAY_ID("ModalGapChks"), {
+                        .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(4) } }
+                    }) {}
+                    CLAY(CLAY_ID("ModalChkPerm"), {
+                        .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) } }
+                    }) {}
+                }
             }
         }
 
@@ -3002,6 +3577,11 @@ bool zc_clay_layout_modal(
     } else {
         int body_y = icon_y + hdr_h + 8;
         out_layout->rc_body = (RECT){ text_x, body_y, text_r, body_y + body_h };
+    }
+
+    if (has_checkboxes) {
+        out_layout->rc_chk_session = zc_get_clay_rect(CLAY_ID("ModalChkSession"));
+        out_layout->rc_chk_perm = zc_get_clay_rect(CLAY_ID("ModalChkPerm"));
     }
 
     Clay_ElementData btnPrimaryData = Clay_GetElementData(CLAY_ID("ModalBtnPrimary"));
@@ -3114,7 +3694,7 @@ bool zc_clay_layout_about(
             .layout = {
                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
                 .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
-                .padding = { 12, 12, 34, 8 },
+                .padding = { 12, 12, 34, 10 },
                 .childGap = 2
             }
         }) {
@@ -3122,16 +3702,16 @@ bool zc_clay_layout_about(
                 CLAY(CLAY_ID("AboutInfoRow" #n), { \
                     .layout = { \
                         .layoutDirection = CLAY_LEFT_TO_RIGHT, \
-                        .sizing = { CLAY_SIZING_GROW(), (n == 4) ? CLAY_SIZING_FIXED(76) : CLAY_SIZING_FIXED(19) }, \
+                        .sizing = { CLAY_SIZING_GROW(), (n == 4) ? CLAY_SIZING_FIXED(84) : CLAY_SIZING_FIXED(19) }, \
                         .childGap = 4, \
                         .childAlignment = { .y = (n == 4) ? CLAY_ALIGN_Y_TOP : CLAY_ALIGN_Y_CENTER } \
                     } \
                 }) { \
                     CLAY(CLAY_ID("AboutInfoLbl" #n), { \
-                        .layout = { .sizing = { CLAY_SIZING_FIXED(116), (n == 4) ? CLAY_SIZING_FIXED(76) : CLAY_SIZING_FIXED(19) } } \
+                        .layout = { .sizing = { CLAY_SIZING_FIXED(116), (n == 4) ? CLAY_SIZING_FIXED(84) : CLAY_SIZING_FIXED(19) } } \
                     }) {} \
                     CLAY(CLAY_ID("AboutInfoVal" #n), { \
-                        .layout = { .sizing = { CLAY_SIZING_GROW(), (n == 4) ? CLAY_SIZING_FIXED(76) : CLAY_SIZING_FIXED(19) } } \
+                        .layout = { .sizing = { CLAY_SIZING_GROW(), (n == 4) ? CLAY_SIZING_FIXED(84) : CLAY_SIZING_FIXED(19) } } \
                     }) {} \
                 }
 
@@ -3373,5 +3953,705 @@ bool zc_clay_layout_shortcuts(
     out_layout->rc_btn_close = zc_get_clay_rect(CLAY_ID("ShortcutsBtnClose"));
     out_layout->dialog_width = width;
     out_layout->dialog_height = out_layout->rc_footer_bar.bottom + 16;
+    return true;
+}
+
+static void ensure_clay_ready(int width, int height) {
+    if (!s_clay_init_done) {
+        init_embedded_fonts();
+        Clay_Arena arena = Clay_CreateArenaWithCapacityAndMemory(sizeof(s_clay_arena_mem), s_clay_arena_mem);
+        Clay_Dimensions dim = { (float)width, (float)height };
+        Clay_ErrorHandler err = { clay_error_cb, NULL };
+        Clay_Initialize(arena, dim, err);
+        Clay_SetMeasureTextFunction(clay_measure_text_cb, NULL);
+        s_clay_init_done = true;
+    }
+    Clay_SetLayoutDimensions((Clay_Dimensions){ (float)width, (float)height });
+}
+
+/* ========================================================================= */
+/* Declarative Settings & Preferences Layout via Clay (100% ZuPather Parity) */
+/* ========================================================================= */
+bool zc_clay_layout_preferences(
+    int width,
+    int top_offset,
+    bool is_lite,
+    ZCClayPrefLayout *out_layout
+) {
+    (void)is_lite;
+    if (!out_layout) return false;
+    memset(out_layout, 0, sizeof(*out_layout));
+    if (width <= 0) width = 528;
+
+    ensure_clay_ready(width, 720);
+    Clay_BeginLayout();
+
+    int pad_top = 14 + top_offset;
+    int pad_bottom = 14;
+
+    CLAY(CLAY_ID("PrefRoot"), {
+        .layout = {
+            .layoutDirection = CLAY_TOP_TO_BOTTOM,
+            .sizing = { CLAY_SIZING_FIXED((float)width), CLAY_SIZING_FIT() },
+            .padding = { 18, 18, (uint16_t)pad_top, (uint16_t)pad_bottom },
+            .childGap = 12
+        }
+    }) {
+        /* Header Banner (Matches ZuPather SettingsHeader) */
+        CLAY(CLAY_ID("PrefHeader"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(36) },
+                .childGap = 2
+            }
+        }) {
+            CLAY(CLAY_ID("PrefHeaderTitle"), {
+                .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(18) } }
+            }) {}
+            CLAY(CLAY_ID("PrefHeaderSub"), {
+                .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(16) } }
+            }) {}
+        }
+
+        /* Card 1: Patcher & Console Behavior (Matches ZuPather Card 1 style) */
+        CLAY(CLAY_ID("PrefCardBehavior"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                .padding = { 12, 12, 37, 10 },
+                .childGap = 6
+            }
+        }) {
+            CLAY(CLAY_ID("PrefItemBeh1"), {
+                .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() }, .childGap = 1 }
+            }) {
+                CLAY(CLAY_ID("PrefChkRemember"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) } } }) {}
+                CLAY(CLAY_ID("PrefDescRemember"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) }, .padding = { 22, 0, 0, 0 } } }) {}
+            }
+            CLAY(CLAY_ID("PrefItemBeh2"), {
+                .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() }, .childGap = 1 }
+            }) {
+                CLAY(CLAY_ID("PrefChkAutoScroll"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) } } }) {}
+                CLAY(CLAY_ID("PrefDescAutoScroll"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) }, .padding = { 22, 0, 0, 0 } } }) {}
+            }
+            CLAY(CLAY_ID("PrefItemBeh3"), {
+                .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() }, .childGap = 1 }
+            }) {
+                CLAY(CLAY_ID("PrefChkMinLaunch"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) } } }) {}
+                CLAY(CLAY_ID("PrefDescMinLaunch"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) }, .padding = { 22, 0, 0, 0 } } }) {}
+            }
+        }
+
+        /* Card 2: Workspace & Environment (Matches ZuPather Card 3 verbatim structure) */
+        CLAY(CLAY_ID("PrefCardWork"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                .padding = { 12, 12, 39, 10 },
+                .childGap = 6
+            }
+        }) {
+            CLAY(CLAY_ID("PrefWorkRow1"), {
+                .layout = {
+                    .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                    .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) },
+                    .childGap = 6,
+                    .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }
+                }
+            }) {
+                CLAY(CLAY_ID("PrefLblTheme"), { .layout = { .sizing = { CLAY_SIZING_FIXED(52), CLAY_SIZING_FIXED(24) } } }) {}
+                CLAY(CLAY_ID("PrefComboTheme"), { .layout = { .sizing = { CLAY_SIZING_FIXED(138), CLAY_SIZING_FIXED(24) } } }) {}
+                CLAY(CLAY_ID("PrefGapWorkRow1"), { .layout = { .sizing = { CLAY_SIZING_FIXED(14), CLAY_SIZING_FIXED(24) } } }) {}
+                CLAY(CLAY_ID("PrefLblAutoUpdate"), { .layout = { .sizing = { CLAY_SIZING_FIXED(88), CLAY_SIZING_FIXED(24) } } }) {}
+                CLAY(CLAY_ID("PrefComboAutoUpdate"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+            }
+            CLAY(CLAY_ID("PrefChkAutoApplyPreset"), {
+                .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) } }
+            }) {}
+            CLAY(CLAY_ID("PrefWorkRow3"), {
+                .layout = {
+                    .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                    .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) },
+                    .childGap = 8,
+                    .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }
+                }
+            }) {
+                CLAY(CLAY_ID("PrefLblZumaDir"), { .layout = { .sizing = { CLAY_SIZING_FIXED(86), CLAY_SIZING_FIXED(24) } } }) {}
+                CLAY(CLAY_ID("PrefTxtZumaDir"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                CLAY(CLAY_ID("PrefBtnChangeZuma"), { .layout = { .sizing = { CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(24) } } }) {}
+            }
+        }
+
+        /* Card 3: Notifications & Safeguards (Matches ZuPather Card 4: 10px:10px:10px) */
+        CLAY(CLAY_ID("PrefCardSafe"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                .padding = { 12, 12, 39, 10 },
+                .childGap = 10
+            }
+        }) {
+            CLAY(CLAY_ID("PrefSafeRow1"), {
+                .layout = {
+                    .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                    .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) },
+                    .childGap = 8,
+                    .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }
+                }
+            }) {
+                CLAY(CLAY_ID("PrefSafeLabel"), {
+                    .layout = { .sizing = { CLAY_SIZING_FIXED(98), CLAY_SIZING_FIXED(24) } }
+                }) {}
+                CLAY(CLAY_ID("PrefSafeCombo"), {
+                    .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } }
+                }) {}
+            }
+            CLAY(CLAY_ID("PrefSafeRow2"), {
+                .layout = {
+                    .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                    .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) },
+                    .childGap = 12,
+                    .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }
+                }
+            }) {
+                CLAY(CLAY_ID("PrefSafeChkSess"), {
+                    .layout = { .sizing = { CLAY_SIZING_FIXED(155), CLAY_SIZING_FIXED(20) } }
+                }) {}
+                CLAY(CLAY_ID("PrefSafeChkPerm"), {
+                    .layout = { .sizing = { CLAY_SIZING_FIXED(155), CLAY_SIZING_FIXED(20) } }
+                }) {}
+                CLAY(CLAY_ID("PrefSafeBtnResetAll"), {
+                    .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } }
+                }) {}
+            }
+        }
+
+        /* Bottom Action Buttons (Matches ZuPather SettingsBottomButtons verbatim) */
+        CLAY(CLAY_ID("PrefBottomButtons"), {
+            .layout = {
+                .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(28) },
+                .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }
+            }
+        }) {
+            CLAY(CLAY_ID("PrefBtnResetDefaults"), {
+                .layout = { .sizing = { CLAY_SIZING_FIXED(114), CLAY_SIZING_FIXED(28) } }
+            }) {}
+            CLAY(CLAY_ID("PrefGapBottomSpacer"), {
+                .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(28) } }
+            }) {}
+            CLAY(CLAY_ID("PrefBtnCancel"), {
+                .layout = { .sizing = { CLAY_SIZING_FIXED(90), CLAY_SIZING_FIXED(28) } }
+            }) {}
+            CLAY(CLAY_ID("PrefGapBottomButtons"), {
+                .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(28) } }
+            }) {}
+            CLAY(CLAY_ID("PrefBtnSave"), {
+                .layout = { .sizing = { CLAY_SIZING_FIXED(110), CLAY_SIZING_FIXED(28) } }
+            }) {}
+        }
+    }
+
+    Clay_EndLayout(0);
+
+    out_layout->rc_header_title = zc_get_clay_rect(CLAY_ID("PrefHeaderTitle"));
+    out_layout->rc_header_sub = zc_get_clay_rect(CLAY_ID("PrefHeaderSub"));
+
+    out_layout->rc_card_behavior = zc_get_clay_rect(CLAY_ID("PrefCardBehavior"));
+    out_layout->rc_chk_remember = zc_get_clay_rect(CLAY_ID("PrefChkRemember"));
+    out_layout->rc_desc_remember = zc_get_clay_rect(CLAY_ID("PrefDescRemember"));
+    out_layout->rc_chk_autoscroll = zc_get_clay_rect(CLAY_ID("PrefChkAutoScroll"));
+    out_layout->rc_desc_autoscroll = zc_get_clay_rect(CLAY_ID("PrefDescAutoScroll"));
+    out_layout->rc_chk_min_launch = zc_get_clay_rect(CLAY_ID("PrefChkMinLaunch"));
+    out_layout->rc_desc_min_launch = zc_get_clay_rect(CLAY_ID("PrefDescMinLaunch"));
+
+    out_layout->rc_card_workspace = zc_get_clay_rect(CLAY_ID("PrefCardWork"));
+    out_layout->rc_lbl_theme = zc_get_clay_rect(CLAY_ID("PrefLblTheme"));
+    out_layout->rc_combo_theme = zc_get_clay_rect(CLAY_ID("PrefComboTheme"));
+    out_layout->rc_lbl_auto_update = zc_get_clay_rect(CLAY_ID("PrefLblAutoUpdate"));
+    out_layout->rc_combo_auto_update = zc_get_clay_rect(CLAY_ID("PrefComboAutoUpdate"));
+    out_layout->rc_chk_auto_apply_preset = zc_get_clay_rect(CLAY_ID("PrefChkAutoApplyPreset"));
+    out_layout->rc_lbl_zuma_dir = zc_get_clay_rect(CLAY_ID("PrefLblZumaDir"));
+    out_layout->rc_txt_zuma_dir = zc_get_clay_rect(CLAY_ID("PrefTxtZumaDir"));
+    out_layout->rc_btn_change_zuma = zc_get_clay_rect(CLAY_ID("PrefBtnChangeZuma"));
+
+    out_layout->rc_card_safeguards = zc_get_clay_rect(CLAY_ID("PrefCardSafe"));
+    out_layout->rc_safeguard_label = zc_get_clay_rect(CLAY_ID("PrefSafeLabel"));
+    out_layout->rc_safeguard_combo = zc_get_clay_rect(CLAY_ID("PrefSafeCombo"));
+    out_layout->rc_safeguard_chk_session = zc_get_clay_rect(CLAY_ID("PrefSafeChkSess"));
+    out_layout->rc_safeguard_chk_perm = zc_get_clay_rect(CLAY_ID("PrefSafeChkPerm"));
+    out_layout->rc_safeguard_btn_reset_all = zc_get_clay_rect(CLAY_ID("PrefSafeBtnResetAll"));
+
+    out_layout->rc_btn_reset_defaults = zc_get_clay_rect(CLAY_ID("PrefBtnResetDefaults"));
+    out_layout->rc_btn_cancel = zc_get_clay_rect(CLAY_ID("PrefBtnCancel"));
+    out_layout->rc_btn_save = zc_get_clay_rect(CLAY_ID("PrefBtnSave"));
+
+    out_layout->dialog_width = width;
+    out_layout->dialog_height = out_layout->rc_btn_save.bottom + pad_bottom;
+    return true;
+}
+
+/* ========================================================================= */
+/* Declarative Patch Presets Manager Layout via Clay (Separated from Prefs)  */
+/* ========================================================================= */
+bool zc_clay_layout_presets(
+    int width,
+    int top_offset,
+    bool is_lite,
+    ZCClayPresetsLayout *out_layout
+) {
+    if (!out_layout) return false;
+    memset(out_layout, 0, sizeof(*out_layout));
+    if (width <= 0) width = 628;
+
+    ensure_clay_ready(width, 520);
+    Clay_BeginLayout();
+
+    int pad_top = 14 + top_offset;
+    int pad_bottom = 14;
+
+    CLAY(CLAY_ID("PresetsRoot"), {
+        .layout = {
+            .layoutDirection = CLAY_TOP_TO_BOTTOM,
+            .sizing = { CLAY_SIZING_FIXED((float)width), CLAY_SIZING_FIT() },
+            .padding = { 18, 18, (uint16_t)pad_top, (uint16_t)pad_bottom },
+            .childGap = 12
+        }
+    }) {
+        /* Header */
+        CLAY(CLAY_ID("PresetsHeader"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(36) },
+                .childGap = 2
+            }
+        }) {
+            CLAY(CLAY_ID("PresetsTitle"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(18) } } }) {}
+            CLAY(CLAY_ID("PresetsSubtitle"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(16) } } }) {}
+        }
+
+        /* Card: SAVED PATCH PRESETS */
+        CLAY(CLAY_ID("PresetsCard"), {
+            .layout = {
+                .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                .padding = { 12, 12, 34, 12 },
+                .childGap = 14
+            }
+        }) {
+            /* Left Column: Saved List + Create Button */
+            CLAY(CLAY_ID("PresetsLeft"), {
+                .layout = {
+                    .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                    .sizing = { CLAY_SIZING_FIXED(216), CLAY_SIZING_FIT() },
+                    .childGap = 8
+                }
+            }) {
+                CLAY(CLAY_ID("PresetsListHdrRow"), {
+                    .layout = {
+                        .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                        .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(18) }
+                    }
+                }) {
+                    CLAY(CLAY_ID("PresetsLblList"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(18) } } }) {}
+                    CLAY(CLAY_ID("PresetsLblCount"), { .layout = { .sizing = { CLAY_SIZING_FIXED(64), CLAY_SIZING_FIXED(18) } } }) {}
+                }
+                CLAY(CLAY_ID("PresetsListBox"), {
+                    .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(212) } }
+                }) {}
+                CLAY(CLAY_ID("PresetsBtnCreate"), {
+                    .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(28) } }
+                }) {}
+            }
+
+            /* Right Column: Editable Form + Actions */
+            CLAY(CLAY_ID("PresetsRight"), {
+                .layout = {
+                    .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                    .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                    .childGap = 8
+                }
+            }) {
+                CLAY(CLAY_ID("PresetsEdHdrRow"), {
+                    .layout = {
+                        .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                        .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(18) }
+                    }
+                }) {
+                    CLAY(CLAY_ID("PresetsLblEditor"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(18) } } }) {}
+                    CLAY(CLAY_ID("PresetsDirtyBadge"), { .layout = { .sizing = { CLAY_SIZING_FIXED(132), CLAY_SIZING_FIXED(18) } } }) {}
+                }
+
+                CLAY(CLAY_ID("PresetsEditorBox"), {
+                    .layout = {
+                        .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                        .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(212) },
+                        .padding = { 12, 12, 14, 14 },
+                        .childGap = 8
+                    }
+                }) {
+                    /* Row 1: Name */
+                    CLAY(CLAY_ID("PresetsRowName"), {
+                        .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 8 }
+                    }) {
+                        CLAY(CLAY_ID("PresetsLblName"), { .layout = { .sizing = { CLAY_SIZING_FIXED(88), CLAY_SIZING_FIXED(24) } } }) {}
+                        CLAY(CLAY_ID("PresetsEditName"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                    }
+                    /* Row 2: Mode */
+                    CLAY(CLAY_ID("PresetsRowMode"), {
+                        .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 8 }
+                    }) {
+                        CLAY(CLAY_ID("PresetsLblMode"), { .layout = { .sizing = { CLAY_SIZING_FIXED(88), CLAY_SIZING_FIXED(24) } } }) {}
+                        CLAY(CLAY_ID("PresetsModeGroup"), {
+                            .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 6 }
+                        }) {
+                            CLAY(CLAY_ID("PresetsMode0"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                            CLAY(CLAY_ID("PresetsMode1"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                        }
+                    }
+                    /* Row 3: Resolution */
+                    CLAY(CLAY_ID("PresetsRowRes"), {
+                        .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 8 }
+                    }) {
+                        CLAY(CLAY_ID("PresetsLblRes"), { .layout = { .sizing = { CLAY_SIZING_FIXED(88), CLAY_SIZING_FIXED(24) } } }) {}
+                        CLAY(CLAY_ID("PresetsResGroup"), {
+                            .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 6 }
+                        }) {
+                            CLAY(CLAY_ID("PresetsRes0"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                            CLAY(CLAY_ID("PresetsRes1"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                            CLAY(CLAY_ID("PresetsRes2"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                        }
+                    }
+                    /* Row 4: Size (W x H) */
+                    CLAY(CLAY_ID("PresetsRowSize"), {
+                        .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 8 }
+                    }) {
+                        CLAY(CLAY_ID("PresetsLblSize"), { .layout = { .sizing = { CLAY_SIZING_FIXED(88), CLAY_SIZING_FIXED(24) } } }) {}
+                        CLAY(CLAY_ID("PresetsSizeGroup"), {
+                            .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 4 }
+                        }) {
+                            CLAY(CLAY_ID("PresetsEditW"), { .layout = { .sizing = { CLAY_SIZING_FIXED(68), CLAY_SIZING_FIXED(24) } } }) {}
+                            CLAY(CLAY_ID("PresetsLblX"), { .layout = { .sizing = { CLAY_SIZING_FIXED(16), CLAY_SIZING_FIXED(24) } } }) {}
+                            CLAY(CLAY_ID("PresetsEditH"), { .layout = { .sizing = { CLAY_SIZING_FIXED(68), CLAY_SIZING_FIXED(24) } } }) {}
+                            CLAY(CLAY_ID("PresetsLblUnit"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .padding = { 4, 0, 0, 0 } } }) {}
+                        }
+                    }
+                    /* Row 5: Ball Spheres */
+                    CLAY(CLAY_ID("PresetsRowSph"), {
+                        .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 8 }
+                    }) {
+                        CLAY(CLAY_ID("PresetsLblSph"), { .layout = { .sizing = { CLAY_SIZING_FIXED(88), CLAY_SIZING_FIXED(24) } } }) {}
+                        if (is_lite) {
+                            CLAY(CLAY_ID("PresetsSphLite"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                        } else {
+                            CLAY(CLAY_ID("PresetsSphGroup"), {
+                                .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 6 }
+                            }) {
+                                CLAY(CLAY_ID("PresetsSph0"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                                CLAY(CLAY_ID("PresetsSph1"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                            }
+                        }
+                    }
+                    /* Row 6: Components */
+                    CLAY(CLAY_ID("PresetsRowComp"), {
+                        .layout = { .layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) }, .childGap = 8 }
+                    }) {
+                        CLAY(CLAY_ID("PresetsLblComp"), { .layout = { .sizing = { CLAY_SIZING_FIXED(88), CLAY_SIZING_FIXED(24) } } }) {}
+                        CLAY(CLAY_ID("PresetsValComp"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+                        CLAY(CLAY_ID("PresetsBtnSync"), { .layout = { .sizing = { CLAY_SIZING_FIXED(92), CLAY_SIZING_FIXED(24) } } }) {}
+                    }
+                }
+
+                CLAY(CLAY_ID("PresetsEdActRow"), {
+                    .layout = {
+                        .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                        .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(28) },
+                        .childGap = 8
+                    }
+                }) {
+                    CLAY(CLAY_ID("PresetsBtnSave"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(28) } } }) {}
+                    CLAY(CLAY_ID("PresetsBtnApply"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(28) } } }) {}
+                    CLAY(CLAY_ID("PresetsBtnDelete"), { .layout = { .sizing = { CLAY_SIZING_FIXED(82), CLAY_SIZING_FIXED(28) } } }) {}
+                }
+            }
+        }
+
+        /* Bottom Footer */
+        CLAY(CLAY_ID("PresetsFooterRow"), {
+            .layout = {
+                .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(28) },
+                .childGap = 12,
+                .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }
+            }
+        }) {
+            CLAY(CLAY_ID("PresetsFooterTxt"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(28) } } }) {}
+            CLAY(CLAY_ID("PresetsBtnClose"), { .layout = { .sizing = { CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(28) } } }) {}
+        }
+    }
+
+    Clay_EndLayout(0);
+
+    out_layout->rc_title = zc_get_clay_rect(CLAY_ID("PresetsTitle"));
+    out_layout->rc_subtitle = zc_get_clay_rect(CLAY_ID("PresetsSubtitle"));
+
+    out_layout->rc_card_presets = zc_get_clay_rect(CLAY_ID("PresetsCard"));
+    out_layout->rc_card_presets_hdr = (RECT){
+        out_layout->rc_card_presets.left + 12, out_layout->rc_card_presets.top + 8,
+        out_layout->rc_card_presets.right - 12, out_layout->rc_card_presets.top + 26
+    };
+    out_layout->rc_dirty_badge = zc_get_clay_rect(CLAY_ID("PresetsDirtyBadge"));
+    out_layout->rc_lbl_list = zc_get_clay_rect(CLAY_ID("PresetsLblList"));
+    out_layout->rc_lbl_count = zc_get_clay_rect(CLAY_ID("PresetsLblCount"));
+    out_layout->rc_list_box = zc_get_clay_rect(CLAY_ID("PresetsListBox"));
+    out_layout->rc_btn_create = zc_get_clay_rect(CLAY_ID("PresetsBtnCreate"));
+
+    out_layout->rc_lbl_editor = zc_get_clay_rect(CLAY_ID("PresetsLblEditor"));
+    out_layout->rc_editor_box = zc_get_clay_rect(CLAY_ID("PresetsEditorBox"));
+    out_layout->rc_lbl_name = zc_get_clay_rect(CLAY_ID("PresetsLblName"));
+    out_layout->rc_edit_name = zc_get_clay_rect(CLAY_ID("PresetsEditName"));
+    out_layout->rc_lbl_mode = zc_get_clay_rect(CLAY_ID("PresetsLblMode"));
+    out_layout->rc_mode[0] = zc_get_clay_rect(CLAY_ID("PresetsMode0"));
+    out_layout->rc_mode[1] = zc_get_clay_rect(CLAY_ID("PresetsMode1"));
+    out_layout->rc_lbl_res = zc_get_clay_rect(CLAY_ID("PresetsLblRes"));
+    out_layout->rc_res[0] = zc_get_clay_rect(CLAY_ID("PresetsRes0"));
+    out_layout->rc_res[1] = zc_get_clay_rect(CLAY_ID("PresetsRes1"));
+    out_layout->rc_res[2] = zc_get_clay_rect(CLAY_ID("PresetsRes2"));
+    out_layout->rc_lbl_size = zc_get_clay_rect(CLAY_ID("PresetsLblSize"));
+    out_layout->rc_edit_w = zc_get_clay_rect(CLAY_ID("PresetsEditW"));
+    out_layout->rc_lbl_x = zc_get_clay_rect(CLAY_ID("PresetsLblX"));
+    out_layout->rc_edit_h = zc_get_clay_rect(CLAY_ID("PresetsEditH"));
+    out_layout->rc_lbl_unit = zc_get_clay_rect(CLAY_ID("PresetsLblUnit"));
+    out_layout->rc_lbl_sph = zc_get_clay_rect(CLAY_ID("PresetsLblSph"));
+    if (is_lite) {
+        out_layout->rc_sph_lite = zc_get_clay_rect(CLAY_ID("PresetsSphLite"));
+    } else {
+        out_layout->rc_sph[0] = zc_get_clay_rect(CLAY_ID("PresetsSph0"));
+        out_layout->rc_sph[1] = zc_get_clay_rect(CLAY_ID("PresetsSph1"));
+    }
+    out_layout->rc_lbl_comp = zc_get_clay_rect(CLAY_ID("PresetsLblComp"));
+    out_layout->rc_val_comp = zc_get_clay_rect(CLAY_ID("PresetsValComp"));
+    out_layout->rc_btn_sync_main = zc_get_clay_rect(CLAY_ID("PresetsBtnSync"));
+    out_layout->rc_btn_save = zc_get_clay_rect(CLAY_ID("PresetsBtnSave"));
+    out_layout->rc_btn_apply = zc_get_clay_rect(CLAY_ID("PresetsBtnApply"));
+    out_layout->rc_btn_delete = zc_get_clay_rect(CLAY_ID("PresetsBtnDelete"));
+
+    out_layout->rc_footer_txt = zc_get_clay_rect(CLAY_ID("PresetsFooterTxt"));
+    out_layout->rc_btn_close = zc_get_clay_rect(CLAY_ID("PresetsBtnClose"));
+
+    out_layout->dialog_width = width;
+    out_layout->dialog_height = out_layout->rc_btn_close.bottom + pad_bottom;
+    return true;
+}
+
+/* ========================================================================= */
+/* Declarative Update Status Layout via Clay                                 */
+/* ========================================================================= */
+bool zc_clay_layout_update_status(
+    int width,
+    bool has_progress,
+    ZCClayUpdateStatusLayout *out_layout
+) {
+    if (!out_layout) return false;
+    memset(out_layout, 0, sizeof(*out_layout));
+    if (width <= 0) width = 420;
+
+    ensure_clay_ready(width, 200);
+    Clay_BeginLayout();
+
+    CLAY(CLAY_ID("StatusRoot"), {
+        .layout = {
+            .layoutDirection = CLAY_LEFT_TO_RIGHT,
+            .sizing = { CLAY_SIZING_FIXED((float)width), CLAY_SIZING_FIT() },
+            .padding = { 16, 18, 14, 14 },
+            .childGap = 14
+        }
+    }) {
+        CLAY(CLAY_ID("StatusBadge"), {
+            .layout = { .sizing = { CLAY_SIZING_FIXED(28), CLAY_SIZING_FIXED(28) } }
+        }) {}
+        CLAY(CLAY_ID("StatusCol"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                .childGap = 4
+            }
+        }) {
+            CLAY(CLAY_ID("StatusTitle"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) } } }) {}
+            CLAY(CLAY_ID("StatusMsg"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(22) } } }) {}
+            if (has_progress) {
+                CLAY(CLAY_ID("StatusPBar"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(18) } } }) {}
+            }
+        }
+    }
+
+    Clay_EndLayout(0);
+
+    out_layout->rc_badge = zc_get_clay_rect(CLAY_ID("StatusBadge"));
+    out_layout->rc_title = zc_get_clay_rect(CLAY_ID("StatusTitle"));
+    out_layout->rc_msg = zc_get_clay_rect(CLAY_ID("StatusMsg"));
+    if (has_progress) {
+        out_layout->rc_pbar = zc_get_clay_rect(CLAY_ID("StatusPBar"));
+    }
+    RECT rc_root = zc_get_clay_rect(CLAY_ID("StatusRoot"));
+    out_layout->dialog_width = width;
+    out_layout->dialog_height = (rc_root.bottom > 0) ? rc_root.bottom : (has_progress ? 104 : 80);
+    return true;
+}
+
+/* ========================================================================= */
+/* Declarative Update Available Prompt Layout via Clay                       */
+/* ========================================================================= */
+bool zc_clay_layout_update_prompt(
+    int width,
+    int notes_h,
+    ZCClayUpdatePromptLayout *out_layout
+) {
+    if (!out_layout) return false;
+    memset(out_layout, 0, sizeof(*out_layout));
+    if (width <= 0) width = 480;
+    if (notes_h < 120) notes_h = 160;
+
+    ensure_clay_ready(width, 500);
+    Clay_BeginLayout();
+
+    CLAY(CLAY_ID("UpdRoot"), {
+        .layout = {
+            .layoutDirection = CLAY_TOP_TO_BOTTOM,
+            .sizing = { CLAY_SIZING_FIXED((float)width), CLAY_SIZING_FIT() },
+            .padding = { 22, 22, 18, 18 },
+            .childGap = 10
+        }
+    }) {
+        CLAY(CLAY_ID("UpdHdr"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                .childGap = 4
+            }
+        }) {
+            CLAY(CLAY_ID("UpdTitle"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+            CLAY(CLAY_ID("UpdVer"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(20) } } }) {}
+        }
+        CLAY(CLAY_ID("UpdNotesCard"), {
+            .layout = {
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED((float)notes_h) },
+                .padding = { 12, 12, 10, 10 }
+            }
+        }) {
+            CLAY(CLAY_ID("UpdNotesText"), {
+                .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_GROW() } }
+            }) {}
+        }
+        CLAY(CLAY_ID("UpdBtnRow"), {
+            .layout = {
+                .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(30) },
+                .childGap = 10
+            }
+        }) {
+            CLAY(CLAY_ID("UpdBtnNow"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(30) } } }) {}
+            CLAY(CLAY_ID("UpdBtnGithub"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(30) } } }) {}
+            CLAY(CLAY_ID("UpdBtnLater"), { .layout = { .sizing = { CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(30) } } }) {}
+        }
+    }
+
+    Clay_EndLayout(0);
+
+    out_layout->rc_title = zc_get_clay_rect(CLAY_ID("UpdTitle"));
+    out_layout->rc_ver = zc_get_clay_rect(CLAY_ID("UpdVer"));
+    out_layout->rc_notes_card = zc_get_clay_rect(CLAY_ID("UpdNotesCard"));
+    out_layout->rc_notes_text = zc_get_clay_rect(CLAY_ID("UpdNotesText"));
+    out_layout->rc_btn_now = zc_get_clay_rect(CLAY_ID("UpdBtnNow"));
+    out_layout->rc_btn_github = zc_get_clay_rect(CLAY_ID("UpdBtnGithub"));
+    out_layout->rc_btn_later = zc_get_clay_rect(CLAY_ID("UpdBtnLater"));
+
+    RECT rc_root = zc_get_clay_rect(CLAY_ID("UpdRoot"));
+    out_layout->dialog_width = width;
+    out_layout->dialog_height = (rc_root.bottom > 0) ? rc_root.bottom : 330;
+    return true;
+}
+
+/* ========================================================================= */
+/* Declarative Connect to GitHub Modal Layout via Clay                       */
+/* ========================================================================= */
+bool zc_clay_layout_github_connect(
+    int width,
+    bool show_code_box,
+    int detail_h,
+    ZCClayGitHubConnectLayout *out_layout
+) {
+    if (!out_layout) return false;
+    memset(out_layout, 0, sizeof(*out_layout));
+    if (width <= 0) width = 540;
+    if (detail_h < 68) detail_h = 68;
+
+    ensure_clay_ready(width, 420);
+    Clay_BeginLayout();
+
+    CLAY(CLAY_ID("GhRoot"), {
+        .layout = {
+            .layoutDirection = CLAY_TOP_TO_BOTTOM,
+            .sizing = { CLAY_SIZING_FIXED((float)width), CLAY_SIZING_FIT() },
+            .padding = { 22, 22, 18, 18 },
+            .childGap = 12
+        }
+    }) {
+        CLAY(CLAY_ID("GhHdr"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                .childGap = 4
+            }
+        }) {
+            CLAY(CLAY_ID("GhTitle"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(24) } } }) {}
+            CLAY(CLAY_ID("GhSubtitle"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(18) } } }) {}
+        }
+
+        CLAY(CLAY_ID("GhCard"), {
+            .layout = {
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIT() },
+                .padding = { 16, 16, 14, 14 },
+                .childGap = 8
+            }
+        }) {
+            CLAY(CLAY_ID("GhStatus"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(22) } } }) {}
+            if (show_code_box) {
+                CLAY(CLAY_ID("GhCodeBox"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(40) } } }) {}
+            }
+            CLAY(CLAY_ID("GhDetail"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED((float)detail_h) } } }) {}
+        }
+
+        CLAY(CLAY_ID("GhBtnRow"), {
+            .layout = {
+                .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(30) },
+                .childGap = 10
+            }
+        }) {
+            CLAY(CLAY_ID("GhBtnPrimary"), { .layout = { .sizing = { CLAY_SIZING_FIXED(178), CLAY_SIZING_FIXED(30) } } }) {}
+            CLAY(CLAY_ID("GhBtnSecondary"), { .layout = { .sizing = { CLAY_SIZING_GROW(), CLAY_SIZING_FIXED(30) } } }) {}
+            CLAY(CLAY_ID("GhBtnClose"), { .layout = { .sizing = { CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(30) } } }) {}
+        }
+    }
+
+    Clay_EndLayout(0);
+
+    out_layout->rc_title = zc_get_clay_rect(CLAY_ID("GhTitle"));
+    out_layout->rc_subtitle = zc_get_clay_rect(CLAY_ID("GhSubtitle"));
+    out_layout->rc_card = zc_get_clay_rect(CLAY_ID("GhCard"));
+    out_layout->rc_status = zc_get_clay_rect(CLAY_ID("GhStatus"));
+    if (show_code_box) {
+        out_layout->rc_code_box = zc_get_clay_rect(CLAY_ID("GhCodeBox"));
+    }
+    out_layout->rc_detail = zc_get_clay_rect(CLAY_ID("GhDetail"));
+    out_layout->rc_btn_primary = zc_get_clay_rect(CLAY_ID("GhBtnPrimary"));
+    out_layout->rc_btn_secondary = zc_get_clay_rect(CLAY_ID("GhBtnSecondary"));
+    out_layout->rc_btn_close = zc_get_clay_rect(CLAY_ID("GhBtnClose"));
+
+    RECT rc_root = zc_get_clay_rect(CLAY_ID("GhRoot"));
+    out_layout->dialog_width = width;
+    out_layout->dialog_height = (rc_root.bottom > 0) ? rc_root.bottom : 310;
     return true;
 }

@@ -36,6 +36,29 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo [0/3] Rebuilding core sidecar modules (bin\modules\...)...
+if not exist "bin\modules" mkdir "bin\modules" >nul 2>&1
+gcc.exe -m32 -O2 -s -shared -Wall -Werror=int-conversion -o "bin\modules\zumacplxcredit.dll" "src\zumacplxcredit.dll.c" -static -Wl,--kill-at -Wl,--no-insert-timestamp -Wl,--enable-stdcall-fixup
+if errorlevel 1 (
+    echo [ERROR] Sidecar build failed: zumacplxcredit.dll
+    if "%~1"=="" pause
+    exit /b 1
+)
+gcc.exe -m32 -O2 -s -shared -Wall -Werror=int-conversion -o "bin\modules\zumatestingkit.dll" "src\zumatestingkit.dll.c" -static -Wl,--kill-at -Wl,--no-insert-timestamp -Wl,--enable-stdcall-fixup
+if errorlevel 1 (
+    echo [ERROR] Sidecar build failed: zumatestingkit.dll
+    if "%~1"=="" pause
+    exit /b 1
+)
+gcc.exe -m32 -O2 -s -shared -Wall -Werror=int-conversion -DTARGET_W=1200 -DTARGET_H=675 -o "bin\modules\zumareshandler.dll" "src\zumareshandler.dll.c" -static -luser32 -lgdi32 -Wl,--kill-at -Wl,--no-insert-timestamp -Wl,--enable-stdcall-fixup
+if errorlevel 1 (
+    echo [ERROR] Sidecar build failed: zumareshandler.dll
+    if "%~1"=="" pause
+    exit /b 1
+)
+echo [OK] Sidecar modules updated in bin\modules\.
+echo.
+
 echo [1/3] Compiling embedded Lite Win32 resources (res\zucompleluxe_lite.rc)...
 windres.exe -i res\zucompleluxe_lite.rc -o .build\zucompleluxe_lite_res.o
 if errorlevel 1 (
@@ -61,7 +84,7 @@ gcc.exe -O2 -s -mwindows -DZC_BUILD_LITE -D_WIN32_WINNT=0x0600 ^
     src\app\zc_image_scaler.c ^
     .build\zucompleluxe_lite_res.o ^
     -o "ZuCompleluxe-lite.exe" ^
-    -luser32 -lgdi32 -lcomctl32 -lshell32 -lole32 -luuid -ldwmapi -luxtheme -lwininet -lz -lgdiplus -lshlwapi
+    -luser32 -lgdi32 -lcomctl32 -lshell32 -lole32 -luuid -ldwmapi -luxtheme -lwininet -lz -lgdiplus -lshlwapi -lcrypt32 -ladvapi32
 
 if errorlevel 1 (
     echo [ERROR] Native Lite application compilation failed.

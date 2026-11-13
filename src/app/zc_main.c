@@ -42,7 +42,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_CREATE:
             zc_ui_init(hwnd, g_is_lite_edition);
-            load_zc_config(g_is_lite_edition);
             zc_create_main_menu(hwnd, g_is_lite_edition);
             apply_zc_theme_preference(hwnd, g_zc_theme_pref);
             zc_update_menu_checks(hwnd);
@@ -87,6 +86,28 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     toggle_zc_theme(hwnd);
                     save_zc_config(g_is_lite_edition);
                     zc_update_menu_checks(hwnd);
+                    return 0;
+
+                case ID_MENU_SETTINGS_PREFERENCES:
+                    zc_show_preferences_dialog(hwnd);
+                    apply_zc_theme_preference(hwnd, g_zc_theme_pref);
+                    save_zc_config(g_is_lite_edition);
+                    zc_update_menu_checks(hwnd);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+
+                case ID_MENU_SETTINGS_PRESETS:
+                    zc_show_presets_dialog(hwnd);
+                    save_zc_config(g_is_lite_edition);
+                    zc_update_menu_checks(hwnd);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    return 0;
+
+                case ID_MENU_HELP_GITHUB_CONNECT:
+                    if (!g_is_lite_edition) {
+                        zc_show_github_connect_dialog(hwnd);
+                        zc_update_menu_checks(hwnd);
+                    }
                     return 0;
 
                 case ID_MENU_HELP_SHORTCUTS:
@@ -247,6 +268,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
 
         case WM_TIMER:
+            zc_ui_poll_game_status();
             if (g_ui_state.editing_custom_w || g_ui_state.editing_custom_h) {
                 InvalidateRect(hwnd, NULL, FALSE);
             }
@@ -280,8 +302,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             int x = GET_X_LPARAM(lParam);
             int y = GET_Y_LPARAM(lParam);
             zc_ui_set_mouse(x, y, false);
-            if (g_ui_state.is_dragging_scroll) {
+            if (g_ui_state.is_dragging_scroll || g_ui_state.is_dragging_hscroll) {
                 g_ui_state.is_dragging_scroll = false;
+                g_ui_state.is_dragging_hscroll = false;
                 ReleaseCapture();
             }
             InvalidateRect(hwnd, NULL, FALSE);
@@ -296,6 +319,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 0;
         }
 
+        case 0x020E: { /* WM_MOUSEHWHEEL */
+            int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            zc_ui_handle_mouse_hwheel(delta);
+            return 0;
+        }
+
         case WM_CHAR: {
             zc_ui_handle_char((char)wParam);
             return 0;
@@ -303,9 +332,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_KEYDOWN: {
             bool is_ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            bool is_shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
             if (is_ctrl) {
                 if (wParam == 'O' || wParam == 'o') {
                     zc_ui_browse_folder();
+                    return 0;
+                } else if (is_shift && (wParam == 'P' || wParam == 'p')) {
+                    zc_show_presets_dialog(hwnd);
                     return 0;
                 } else if (wParam == 'P' || wParam == 'p') {
                     zc_ui_trigger_patch();
@@ -315,6 +348,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     return 0;
                 } else if (wParam == 'L' || wParam == 'l') {
                     zc_ui_trigger_launch();
+                    return 0;
+                } else if (wParam == VK_OEM_COMMA || wParam == ',') {
+                    zc_show_preferences_dialog(hwnd);
+                    apply_zc_theme_preference(hwnd, g_zc_theme_pref);
+                    save_zc_config(g_is_lite_edition);
+                    zc_update_menu_checks(hwnd);
+                    InvalidateRect(hwnd, NULL, FALSE);
                     return 0;
                 } else if (wParam == 'T' || wParam == 't') {
                     toggle_zc_theme(hwnd);
@@ -461,13 +501,31 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     (void)hPrevInstance;
     (void)lpCmdLine;
 
-    // Rule 9.A.4: Clean up any lingering files from previous updates
-    DeleteFileA("ZuCompleluxe.exe.old");
-    DeleteFileA("ZuCompleluxe-lite.exe.old");
-    DeleteFileA("ZuCompleluxe_new.exe");
-    DeleteFileA("ZuCompleluxe-lite_new.exe");
-    DeleteFileA("ZuCompleluxe_update.zip");
-    DeleteFileA("ZuCompleluxe-lite_update.zip");
+    // Rule 9.A.4: Clean up any lingering files from previous updates relative to exe directory
+    {
+        char exe_dir[MAX_PATH] = {0};
+        DWORD len = GetModuleFileNameA(NULL, exe_dir, MAX_PATH);
+        if (len > 0 && len < MAX_PATH) {
+            char *slash = strrchr(exe_dir, '\\');
+            if (!slash) slash = strrchr(exe_dir, '/');
+            if (slash) {
+                *slash = '\0';
+                static const char *const residual_files[] = {
+                    "ZuCompleluxe.exe.old",
+                    "ZuCompleluxe-lite.exe.old",
+                    "ZuCompleluxe_new.exe",
+                    "ZuCompleluxe-lite_new.exe",
+                    "ZuCompleluxe_update.zip",
+                    "ZuCompleluxe-lite_update.zip"
+                };
+                for (size_t i = 0; i < sizeof(residual_files) / sizeof(residual_files[0]); i++) {
+                    char target[MAX_PATH];
+                    snprintf(target, sizeof(target), "%s\\%s", exe_dir, residual_files[i]);
+                    DeleteFileA(target);
+                }
+            }
+        }
+    }
 
     int argc = 0;
     LPWSTR *argv_w = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -506,11 +564,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                 g_ui_state.custom_h = g_is_lite_edition ? 480 : 675;
                 g_ui_state.official_spheres = true;
                 for (int i = 0; i < ZC_COMP_COUNT; ++i) {
-                    if (g_is_lite_edition && g_comp_metas[i].omitted_in_lite) {
-                        g_ui_state.comp_checked[i] = false;
-                    } else {
-                        g_ui_state.comp_checked[i] = true;
-                    }
+                    g_ui_state.comp_checked[i] = true;
                 }
             } else {
                 g_ui_state.res_preset = ZC_RES_PRESET_640x480;
@@ -640,7 +694,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         return 1;
     }
 
-    RECT rc_win = { 0, 0, 780, 730 };
+    RECT rc_win = { 0, 0, 780, 732 };
     AdjustWindowRect(&rc_win, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, TRUE);
     int win_w = rc_win.right - rc_win.left;
     int win_h = rc_win.bottom - rc_win.top;
@@ -681,9 +735,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     ACCEL accels[] = {
         { FCONTROL | FVIRTKEY, 'O', ID_MENU_FILE_SELECT_DIR },
+        { FCONTROL | FSHIFT | FVIRTKEY, 'P', ID_MENU_SETTINGS_PRESETS },
         { FCONTROL | FVIRTKEY, 'P', ID_MENU_FILE_PATCH },
         { FCONTROL | FVIRTKEY, 'R', ID_MENU_FILE_RESTORE },
         { FCONTROL | FVIRTKEY, 'L', ID_MENU_FILE_LAUNCH },
+        { FCONTROL | FVIRTKEY, VK_OEM_COMMA, ID_MENU_SETTINGS_PREFERENCES },
         { FCONTROL | FVIRTKEY, 'T', ID_MENU_THEME_TOGGLE },
         { FCONTROL | FVIRTKEY, 'H', ID_MENU_HELP_SHORTCUTS }
     };

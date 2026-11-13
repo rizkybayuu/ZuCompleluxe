@@ -2,6 +2,9 @@
 *.log
 build_*.log
 
+# User runtime configuration & encrypted local auth cache
+properties/zucomplexconf.inf
+
 # Temporary and backup directories
 .backup/
 .testing/
@@ -70,6 +73,7 @@ builder/test_new_ball_ops.py
 err.txt
 
 # Build intermediate objects and debug symbols
+*.zip
 *.exe
 *.obj
 *.lib

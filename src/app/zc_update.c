@@ -1,6 +1,7 @@
 #include "zc_update.h"
 #include "zc_clay_ui.h"
 #include "zc_config.h"
+#include "zc_menu.h"
 #include <wininet.h>
 #include <zlib.h>
 #include <dwmapi.h>
@@ -19,6 +20,8 @@
 #define ID_ABOUT_BTN_BUY_COFFEE    4011
 #define ID_ABOUT_BTN_GITHUB        4012
 #define ID_ABOUT_BTN_CLOSE         4013
+
+#define WM_APP_GH_AUTH_EVENT       (WM_APP + 105)
 
 static volatile LONG s_update_check_busy = 0;
 static HWND s_about_btn_check_hwnd = NULL;
@@ -229,9 +232,26 @@ static bool extract_json_value(const char *json, const char *key, char *out_val,
     return false;
 }
 
-static bool select_best_release_asset(const char *json, char *out_url, size_t url_sz, char *out_name, size_t name_sz, bool is_lite) {
+static int extract_json_int(const char *json, const char *key, int default_val) {
+    if (!json || !key) return default_val;
+    char pattern[128];
+    snprintf(pattern, sizeof(pattern), "\"%s\":", key);
+    const char *pos = strstr(json, pattern);
+    if (!pos) return default_val;
+    pos += strlen(pattern);
+    while (*pos == ' ' || *pos == '\t' || *pos == '\r' || *pos == '\n') pos++;
+    if (*pos == '-' || isdigit((unsigned char)*pos)) {
+        return atoi(pos);
+    }
+    return default_val;
+}
+
+static bool select_best_release_asset(const char *json, char *out_url, size_t url_sz,
+                                      char *out_api_url, size_t api_url_sz,
+                                      char *out_name, size_t name_sz, bool is_lite) {
     if (!json || !out_url || url_sz == 0) return false;
     out_url[0] = '\0';
+    if (out_api_url && api_url_sz > 0) out_api_url[0] = '\0';
     if (out_name && name_sz > 0) out_name[0] = '\0';
 
     const char *assets_start = strstr(json, "\"assets\":");
@@ -239,16 +259,19 @@ static bool select_best_release_asset(const char *json, char *out_url, size_t ur
 
     const char *best_url = NULL;
     size_t best_url_len = 0;
+    char best_api_url[256] = {0};
     char best_filename[128] = {0};
     int best_score = -1;
 
     const char *cur = assets_start;
+    const char *prev_bound = assets_start;
     const char *key = "\"browser_download_url\":";
     size_t key_len = strlen(key);
 
     const char *target_prefix = is_lite ? "zucompleluxe-lite" : "zucompleluxe";
 
     while ((cur = strstr(cur, key)) != NULL) {
+        const char *entry_search_start = prev_bound;
         cur += key_len;
         while (*cur == ' ' || *cur == '\t' || *cur == '\r' || *cur == '\n') cur++;
         if (*cur == '\"') {
@@ -286,18 +309,50 @@ static bool select_best_release_asset(const char *json, char *out_url, size_t ur
                         best_url = url_start;
                         best_url_len = ulen;
                         strncpy(best_filename, fname, sizeof(best_filename) - 1);
+                        best_filename[sizeof(best_filename) - 1] = '\0';
+
+                        /* Extract GitHub REST asset API URL ("url": ".../releases/assets/<id>")
+                           within [entry_search_start, url_start) so nested "uploader" URLs are ignored. */
+                        best_api_url[0] = '\0';
+                        const char *u_scan = entry_search_start;
+                        while ((u_scan = strstr(u_scan, "\"url\":")) != NULL && u_scan < url_start) {
+                            u_scan += 6;
+                            while (*u_scan == ' ' || *u_scan == '\t' || *u_scan == '\r' || *u_scan == '\n') u_scan++;
+                            if (*u_scan == '\"') {
+                                u_scan++;
+                                const char *v_start = u_scan;
+                                while (*u_scan && *u_scan != '\"' && u_scan < url_start) u_scan++;
+                                if (*u_scan == '\"') {
+                                    size_t vlen = (size_t)(u_scan - v_start);
+                                    if (vlen > 0 && vlen < sizeof(best_api_url)) {
+                                        char cand[256];
+                                        memcpy(cand, v_start, vlen);
+                                        cand[vlen] = '\0';
+                                        if (strstr(cand, "/releases/assets/")) {
+                                            snprintf(best_api_url, sizeof(best_api_url), "%s", cand);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+        prev_bound = cur;
     }
 
     if (best_url && best_url_len > 0 && best_score > 0) {
         size_t cpy = (best_url_len < url_sz - 1) ? best_url_len : url_sz - 1;
         memcpy(out_url, best_url, cpy);
         out_url[cpy] = '\0';
+        if (out_api_url && api_url_sz > 0) {
+            snprintf(out_api_url, api_url_sz, "%s", best_api_url);
+        }
         if (out_name && name_sz > 0) {
             strncpy(out_name, best_filename, name_sz - 1);
+            out_name[name_sz - 1] = '\0';
         }
         return true;
     }
@@ -305,19 +360,172 @@ static bool select_best_release_asset(const char *json, char *out_url, size_t ur
     return false;
 }
 
+static bool zc_http_exchange(
+    const char *method,
+    const char *url,
+    const char *headers,
+    const char *post_body,
+    DWORD extra_flags,
+    DWORD *out_status,
+    char *out_location,
+    size_t loc_sz,
+    char **out_resp,
+    size_t *out_resp_len
+) {
+    if (out_status) *out_status = 0;
+    if (out_location && loc_sz > 0) out_location[0] = '\0';
+    if (out_resp) *out_resp = NULL;
+    if (out_resp_len) *out_resp_len = 0;
+    if (!url || !url[0]) return false;
+
+    bool is_https = true;
+    const char *p = url;
+    if (_strnicmp(p, "https://", 8) == 0) {
+        is_https = true;
+        p += 8;
+    } else if (_strnicmp(p, "http://", 7) == 0) {
+        is_https = false;
+        p += 7;
+    } else {
+        return false;
+    }
+
+    const char *slash = strchr(p, '/');
+    size_t host_len = slash ? (size_t)(slash - p) : strlen(p);
+    if (host_len == 0 || host_len >= 255) return false;
+
+    char host[256] = {0};
+    memcpy(host, p, host_len);
+    host[host_len] = '\0';
+
+    INTERNET_PORT port = is_https ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT;
+    char *colon = strchr(host, ':');
+    if (colon) {
+        *colon = '\0';
+        int custom_port = atoi(colon + 1);
+        if (custom_port > 0 && custom_port <= 65535) port = (INTERNET_PORT)custom_port;
+    }
+
+    const char *path = slash ? slash : "/";
+
+    HINTERNET hNet = InternetOpenA("ZuCompleluxe-Updater/" ZC_APP_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+    if (!hNet) {
+        hNet = InternetOpenA("ZuCompleluxe-Updater/" ZC_APP_VERSION_STR, INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+        if (!hNet) return false;
+    }
+
+    DWORD timeout_conn = 10000;
+    DWORD timeout_recv = 15000;
+    InternetSetOptionA(hNet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout_conn, sizeof(timeout_conn));
+    InternetSetOptionA(hNet, INTERNET_OPTION_SEND_TIMEOUT, &timeout_conn, sizeof(timeout_conn));
+    InternetSetOptionA(hNet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout_recv, sizeof(timeout_recv));
+
+    HINTERNET hConn = InternetConnectA(hNet, host, port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    if (!hConn) {
+        InternetCloseHandle(hNet);
+        return false;
+    }
+
+    DWORD flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_KEEP_CONNECTION | extra_flags;
+    if (is_https) flags |= INTERNET_FLAG_SECURE;
+
+    HINTERNET hReq = HttpOpenRequestA(hConn, method ? method : "GET", path, NULL, NULL, NULL, flags, 0);
+    if (!hReq) {
+        InternetCloseHandle(hConn);
+        InternetCloseHandle(hNet);
+        return false;
+    }
+
+    DWORD hdr_len = headers ? (DWORD)strlen(headers) : 0;
+    DWORD body_len = post_body ? (DWORD)strlen(post_body) : 0;
+    BOOL sent = HttpSendRequestA(hReq, headers, hdr_len, (LPVOID)post_body, body_len);
+    if (!sent) {
+        InternetCloseHandle(hReq);
+        InternetCloseHandle(hConn);
+        InternetCloseHandle(hNet);
+        return false;
+    }
+
+    DWORD status_code = 0;
+    DWORD status_sz = sizeof(status_code);
+    if (HttpQueryInfoA(hReq, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status_code, &status_sz, NULL)) {
+        if (out_status) *out_status = status_code;
+    }
+
+    if (out_location && loc_sz > 0) {
+        DWORD q_len = (DWORD)(loc_sz - 1);
+        if (HttpQueryInfoA(hReq, HTTP_QUERY_LOCATION, out_location, &q_len, NULL)) {
+            out_location[q_len] = '\0';
+        }
+    }
+
+    if (out_resp) {
+        size_t cap = 4096;
+        size_t len = 0;
+        char *buf = (char*)malloc(cap);
+        if (buf) {
+            char chunk[2048];
+            DWORD br = 0;
+            while (InternetReadFile(hReq, chunk, sizeof(chunk), &br) && br > 0) {
+                if (len + br + 1 > cap) {
+                    size_t next_cap = cap * 2;
+                    while (next_cap < len + br + 1) next_cap *= 2;
+                    if (next_cap > 4 * 1024 * 1024) break;
+                    char *nb = (char*)realloc(buf, next_cap);
+                    if (!nb) break;
+                    buf = nb;
+                    cap = next_cap;
+                }
+                memcpy(buf + len, chunk, br);
+                len += br;
+            }
+            buf[len] = '\0';
+            *out_resp = buf;
+            if (out_resp_len) *out_resp_len = len;
+        }
+    }
+
+    InternetCloseHandle(hReq);
+    InternetCloseHandle(hConn);
+    InternetCloseHandle(hNet);
+    return true;
+}
+
+static void parse_version_numbers(const char *ver_str, int *major, int *minor, int *patch, int *build) {
+    *major = 0; *minor = 0; *patch = 0; *build = 0;
+    if (!ver_str) return;
+    while (*ver_str && (*ver_str == 'v' || *ver_str == 'V' || *ver_str == ' ' || *ver_str == '\t')) {
+        ver_str++;
+    }
+    int nums[4] = {0, 0, 0, 0};
+    int idx = 0;
+    while (*ver_str && idx < 4) {
+        if (*ver_str >= '0' && *ver_str <= '9') {
+            nums[idx] = nums[idx] * 10 + (*ver_str - '0');
+        } else if (*ver_str == '.' || *ver_str == '-') {
+            idx++;
+        } else {
+            break;
+        }
+        ver_str++;
+    }
+    *major = nums[0];
+    *minor = nums[1];
+    *patch = nums[2];
+    *build = nums[3];
+}
+
 static int compare_semver_tags(const char *current_tag, const char *remote_tag) {
     if (!current_tag || !remote_tag) return 0;
-    while (*current_tag == 'v' || *current_tag == 'V') current_tag++;
-    while (*remote_tag == 'v' || *remote_tag == 'V') remote_tag++;
-
-    int c_maj = 0, c_min = 0, c_pat = 0;
-    int r_maj = 0, r_min = 0, r_pat = 0;
-    sscanf(current_tag, "%d.%d.%d", &c_maj, &c_min, &c_pat);
-    sscanf(remote_tag, "%d.%d.%d", &r_maj, &r_min, &r_pat);
+    int c_maj, c_min, c_pat, c_bld;
+    int r_maj, r_min, r_pat, r_bld;
+    parse_version_numbers(current_tag, &c_maj, &c_min, &c_pat, &c_bld);
+    parse_version_numbers(remote_tag, &r_maj, &r_min, &r_pat, &r_bld);
 
     if (r_maj != c_maj) return (r_maj > c_maj) ? 1 : -1;
     if (r_min != c_min) return (r_min > c_min) ? 1 : -1;
     if (r_pat != c_pat) return (r_pat > c_pat) ? 1 : -1;
+    if (r_bld != c_bld) return (r_bld > c_bld) ? 1 : -1;
     return 0;
 }
 
@@ -366,16 +574,17 @@ static LRESULT CALLBACK StatusModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
             SelectObject(mem_dc, old_pen);
             DeleteObject(border_pen);
 
+            /* Compute Clay layout */
+            ZCClayUpdateStatusLayout clay;
+            zc_clay_layout_update_status(rc.right > 0 ? rc.right : 420, (s_status_progress_pct >= 0), &clay);
+
             /* Circular icon badge (accent blue) */
-            int icon_cx = 32;
-            int icon_cy = (s_status_progress_pct >= 0) ? 34 : 38;
-            int icon_r = 16;
             COLORREF icon_bg = th->text_accent_blue;
             HBRUSH icon_brush = CreateSolidBrush(icon_bg);
             HPEN icon_pen = CreatePen(PS_SOLID, 1, icon_bg);
             SelectObject(mem_dc, icon_brush);
             SelectObject(mem_dc, icon_pen);
-            Ellipse(mem_dc, icon_cx - icon_r, icon_cy - icon_r, icon_cx + icon_r, icon_cy + icon_r);
+            Ellipse(mem_dc, clay.rc_badge.left, clay.rc_badge.top, clay.rc_badge.right, clay.rc_badge.bottom);
             DeleteObject(icon_brush);
             DeleteObject(icon_pen);
 
@@ -384,30 +593,24 @@ static LRESULT CALLBACK StatusModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
             SetTextColor(mem_dc, RGB(255, 255, 255));
             HFONT icon_font = g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
             HFONT old_f = (HFONT)SelectObject(mem_dc, icon_font);
-            RECT rc_icon = { icon_cx - icon_r, icon_cy - icon_r, icon_cx + icon_r, icon_cy + icon_r };
-            DrawTextA(mem_dc, "i", 1, &rc_icon, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            DrawTextA(mem_dc, "i", 1, &clay.rc_badge, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
             /* Title */
             SetTextColor(mem_dc, th->text_primary);
             SelectObject(mem_dc, g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
-            RECT rc_title = { 58, (s_status_progress_pct >= 0) ? 12 : 16, rc.right - 18, (s_status_progress_pct >= 0) ? 32 : 36 };
             char win_title[128] = {0};
             GetWindowTextA(hwnd, win_title, sizeof(win_title));
-            DrawTextA(mem_dc, win_title, -1, &rc_title, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+            DrawTextA(mem_dc, win_title, -1, &clay.rc_title, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
             /* Status message */
             SetTextColor(mem_dc, th->text_secondary);
             SelectObject(mem_dc, g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
-            RECT rc_msg = { 58, (s_status_progress_pct >= 0) ? 34 : 38, rc.right - 18, (s_status_progress_pct >= 0) ? 56 : 62 };
-            DrawTextA(mem_dc, s_status_msg, -1, &rc_msg, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+            DrawTextA(mem_dc, s_status_msg, -1, &clay.rc_msg, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
 
             /* Progress bar if s_status_progress_pct >= 0 */
             if (s_status_progress_pct >= 0) {
-                int bar_x = 58;
-                int bar_y = 60;
-                int bar_w = rc.right - 20 - bar_x;
-                int bar_h = 18;
-                RECT rc_bar_bg = { bar_x, bar_y, bar_x + bar_w, bar_y + bar_h };
+                RECT rc_bar_bg = clay.rc_pbar;
+                int bar_w = rc_bar_bg.right - rc_bar_bg.left;
                 HBRUSH bar_bg_br = CreateSolidBrush(is_dark ? RGB(35, 42, 54) : RGB(226, 232, 240));
                 FillRect(mem_dc, &rc_bar_bg, bar_bg_br);
                 DeleteObject(bar_bg_br);
@@ -422,7 +625,7 @@ static LRESULT CALLBACK StatusModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
                 int fill_w = (int)((double)(bar_w - 4) * ((double)s_status_progress_pct / 100.0));
                 if (fill_w > bar_w - 4) fill_w = bar_w - 4;
                 if (fill_w > 0) {
-                    RECT rc_bar_fill = { bar_x + 2, bar_y + 2, bar_x + 2 + fill_w, bar_y + bar_h - 2 };
+                    RECT rc_bar_fill = { rc_bar_bg.left + 2, rc_bar_bg.top + 2, rc_bar_bg.left + 2 + fill_w, rc_bar_bg.bottom - 2 };
                     HBRUSH bar_fill_br = CreateSolidBrush(th->text_accent_blue);
                     FillRect(mem_dc, &rc_bar_fill, bar_fill_br);
                     DeleteObject(bar_fill_br);
@@ -476,8 +679,10 @@ static void update_status_modal_show(HWND parent_hwnd, const char *title, const 
         s_status_class_registered = true;
     }
 
-    int dlg_w = 420;
-    int dlg_h = 76;
+    ZCClayUpdateStatusLayout clay;
+    zc_clay_layout_update_status(420, false, &clay);
+    int dlg_w = clay.dialog_width > 0 ? clay.dialog_width : 420;
+    int dlg_h = clay.dialog_height > 0 ? clay.dialog_height : 76;
 
     RECT rc_parent = {0};
     if (parent_hwnd && IsWindow(parent_hwnd)) {
@@ -517,8 +722,11 @@ static void update_status_modal_set_text(const char *msg) {
 static void update_status_modal_set_progress(int progress) {
     s_status_progress_pct = progress;
     if (s_hwnd_status_modal && IsWindow(s_hwnd_status_modal)) {
-        int target_h = (progress >= 0) ? 98 : 76;
-        SetWindowPos(s_hwnd_status_modal, NULL, 0, 0, 420, target_h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ZCClayUpdateStatusLayout clay;
+        zc_clay_layout_update_status(420, (progress >= 0), &clay);
+        int target_w = clay.dialog_width > 0 ? clay.dialog_width : 420;
+        int target_h = clay.dialog_height > 0 ? clay.dialog_height : ((progress >= 0) ? 98 : 76);
+        SetWindowPos(s_hwnd_status_modal, NULL, 0, 0, target_w, target_h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         PostMessageA(s_hwnd_status_modal, WM_APP_UPDATE_STATUS_TEXT, 0, 0);
     }
 }
@@ -545,12 +753,20 @@ typedef struct {
     const char *title;
     const char *header;
     const char *body;
+    const char *ok_label;
+    const char *cancel_label;
+    int ok_w;
+    int cancel_w;
     int dlg_w;
     int dlg_h;
     int client_w;
     int client_h;
     int hdr_h;
     int body_h;
+    int safeguard_id;
+    bool has_checkboxes;
+    bool chk_session;
+    bool chk_perm;
     ZCClayModalLayout clay_layout;
     HWND hwnd_btn_ok;
     HWND hwnd_btn_cancel;
@@ -558,6 +774,49 @@ typedef struct {
     bool result;
     bool is_done;
 } ThemedNoticeData;
+
+static void notice_draw_checkbox(
+    HDC hdc, RECT rc, const char *label,
+    bool checked, bool disabled, bool is_dark, const zc_theme_colors_t *th, HFONT hf
+) {
+    int box_sz = 14;
+    int box_x = rc.left;
+    int box_y = rc.top + ((rc.bottom - rc.top) - box_sz) / 2;
+
+    COLORREF box_bg = is_dark ? RGB(36, 40, 48) : RGB(255, 255, 255);
+    COLORREF box_bd = disabled
+        ? th->card_border
+        : (checked ? th->text_accent_blue : (is_dark ? RGB(70, 78, 92) : RGB(175, 182, 194)));
+    COLORREF chk_col = disabled
+        ? (is_dark ? RGB(55, 95, 130) : RGB(140, 170, 205))
+        : (is_dark ? RGB(97, 175, 239) : RGB(24, 90, 175));
+    COLORREF txt_col = disabled ? th->text_dim : th->text_secondary;
+
+    HBRUSH br = CreateSolidBrush(box_bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, box_bd);
+    HBRUSH ob = (HBRUSH)SelectObject(hdc, br);
+    HPEN op = (HPEN)SelectObject(hdc, pen);
+    RoundRect(hdc, box_x, box_y, box_x + box_sz, box_y + box_sz, 3, 3);
+    SelectObject(hdc, ob);
+    SelectObject(hdc, op);
+    DeleteObject(br);
+    DeleteObject(pen);
+
+    if (checked) {
+        HPEN cp = CreatePen(PS_SOLID, 2, chk_col);
+        op = (HPEN)SelectObject(hdc, cp);
+        MoveToEx(hdc, box_x + 3, box_y + 7, NULL);
+        LineTo(hdc, box_x + 6, box_y + 10);
+        LineTo(hdc, box_x + 11, box_y + 3);
+        SelectObject(hdc, op);
+        DeleteObject(cp);
+    }
+
+    RECT rc_txt = { box_x + box_sz + 8, rc.top, rc.right, rc.bottom };
+    SelectObject(hdc, hf);
+    SetTextColor(hdc, txt_col);
+    DrawTextA(hdc, label, -1, &rc_txt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+}
 
 static LRESULT CALLBACK ThemedNoticeModalProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     const zc_theme_colors_t *th = zc_get_theme();
@@ -572,30 +831,51 @@ static LRESULT CALLBACK ThemedNoticeModalProc(HWND hwnd, UINT msg, WPARAM wParam
             if (!data) return 0;
 
             HINSTANCE hinst = cs->hInstance;
+            const char *ok_txt = (data->ok_label && data->ok_label[0]) ? data->ok_label : "OK";
+            const char *cancel_txt = (data->cancel_label && data->cancel_label[0]) ? data->cancel_label : "Cancel";
+            int ok_w = (data->ok_w > 0) ? data->ok_w : 92;
+            int cancel_w = (data->cancel_w > 0) ? data->cancel_w : 92;
+
             HWND btn_ok = CreateWindowA(
-                "BUTTON", "OK",
+                "BUTTON", ok_txt,
                 WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
-                0, 0, 92, 28, hwnd, (HMENU)ID_NOTICE_BTN_OK, hinst, NULL
+                0, 0, ok_w, 28, hwnd, (HMENU)ID_NOTICE_BTN_OK, hinst, NULL
             );
             data->hwnd_btn_ok = btn_ok;
 
             if (data->has_cancel) {
                 HWND btn_cancel = CreateWindowA(
-                    "BUTTON", "Cancel",
+                    "BUTTON", cancel_txt,
                     WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
-                    0, 0, 92, 28, hwnd, (HMENU)ID_NOTICE_BTN_CANCEL, hinst, NULL
+                    0, 0, cancel_w, 28, hwnd, (HMENU)ID_NOTICE_BTN_CANCEL, hinst, NULL
                 );
                 data->hwnd_btn_cancel = btn_cancel;
             }
 
             if (data->clay_layout.dialog_height > 0) {
-                SetWindowPos(btn_ok, NULL, data->clay_layout.rc_btn_primary.left, data->clay_layout.rc_btn_primary.top,
-                             data->clay_layout.rc_btn_primary.right - data->clay_layout.rc_btn_primary.left,
-                             data->clay_layout.rc_btn_primary.bottom - data->clay_layout.rc_btn_primary.top, SWP_NOZORDER);
+                int top = data->clay_layout.rc_btn_primary.top;
+                int bh = data->clay_layout.rc_btn_primary.bottom - top;
+                if (bh <= 0) bh = 28;
                 if (data->has_cancel && data->hwnd_btn_cancel) {
-                    SetWindowPos(data->hwnd_btn_cancel, NULL, data->clay_layout.rc_btn_cancel.left, data->clay_layout.rc_btn_cancel.top,
-                                 data->clay_layout.rc_btn_cancel.right - data->clay_layout.rc_btn_cancel.left,
-                                 data->clay_layout.rc_btn_cancel.bottom - data->clay_layout.rc_btn_cancel.top, SWP_NOZORDER);
+                    int right_edge = (data->clay_layout.rc_btn_primary.right > data->clay_layout.rc_btn_cancel.right)
+                                   ? data->clay_layout.rc_btn_primary.right
+                                   : data->clay_layout.rc_btn_cancel.right;
+                    int gap = 10;
+                    if (data->clay_layout.rc_btn_primary.left <= data->clay_layout.rc_btn_cancel.left) {
+                        SetWindowPos(data->hwnd_btn_cancel, NULL, right_edge - cancel_w, top, cancel_w, bh, SWP_NOZORDER);
+                        SetWindowPos(btn_ok, NULL, right_edge - cancel_w - gap - ok_w, top, ok_w, bh, SWP_NOZORDER);
+                    } else {
+                        SetWindowPos(btn_ok, NULL, right_edge - ok_w, top, ok_w, bh, SWP_NOZORDER);
+                        SetWindowPos(data->hwnd_btn_cancel, NULL, right_edge - ok_w - gap - cancel_w, top, cancel_w, bh, SWP_NOZORDER);
+                    }
+                } else {
+                    int bw = data->clay_layout.rc_btn_primary.right - data->clay_layout.rc_btn_primary.left;
+                    if (ok_w > bw) {
+                        int right_edge = data->clay_layout.rc_btn_primary.right;
+                        SetWindowPos(btn_ok, NULL, right_edge - ok_w, top, ok_w, bh, SWP_NOZORDER);
+                    } else {
+                        SetWindowPos(btn_ok, NULL, data->clay_layout.rc_btn_primary.left, top, bw, bh, SWP_NOZORDER);
+                    }
                 }
             }
             return 0;
@@ -603,6 +883,25 @@ static LRESULT CALLBACK ThemedNoticeModalProc(HWND hwnd, UINT msg, WPARAM wParam
 
         case WM_ERASEBKGND:
             return 1;
+
+        case WM_LBUTTONDOWN: {
+            if (!data || !data->has_checkboxes) break;
+            POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
+            if (PtInRect(&data->clay_layout.rc_chk_session, pt)) {
+                if (!data->chk_perm) {
+                    data->chk_session = !data->chk_session;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+                return 0;
+            }
+            if (PtInRect(&data->clay_layout.rc_chk_perm, pt)) {
+                data->chk_perm = !data->chk_perm;
+                if (data->chk_perm) data->chk_session = true;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            break;
+        }
 
         case WM_PAINT: {
             PAINTSTRUCT ps;
@@ -660,6 +959,17 @@ static LRESULT CALLBACK ThemedNoticeModalProc(HWND hwnd, UINT msg, WPARAM wParam
                     DrawTextA(mem_dc, data->body, -1, &data->clay_layout.rc_body, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
                 }
 
+                /* Safeguard Mute Checkboxes */
+                if (data->has_checkboxes) {
+                    bool sess_chk = data->chk_perm || data->chk_session;
+                    notice_draw_checkbox(mem_dc, data->clay_layout.rc_chk_session,
+                                         "Don't show again this session",
+                                         sess_chk, data->chk_perm, is_dark, th, hfont_body);
+                    notice_draw_checkbox(mem_dc, data->clay_layout.rc_chk_perm,
+                                         "Never show this warning again",
+                                         data->chk_perm, false, is_dark, th, hfont_body);
+                }
+
                 SelectObject(mem_dc, old_font);
             }
 
@@ -702,7 +1012,7 @@ static LRESULT CALLBACK ThemedNoticeModalProc(HWND hwnd, UINT msg, WPARAM wParam
                 SelectObject(dis->hDC, old_pen);
                 DeleteObject(pen);
 
-                char text[32] = {0};
+                char text[64] = {0};
                 GetWindowTextA(dis->hwndItem, text, sizeof(text));
 
                 SetBkMode(dis->hDC, TRANSPARENT);
@@ -759,13 +1069,20 @@ static LRESULT CALLBACK ThemedNoticeModalProc(HWND hwnd, UINT msg, WPARAM wParam
     return DefWindowProcA(hwnd, msg, wParam, lParam);
 }
 
-bool zc_show_themed_notice_dialog_ex(
+static bool zc_show_themed_notice_dialog_internal(
     HWND parent_hwnd,
     const char *title,
     const char *header,
     const char *body,
     int dlg_w,
-    bool has_cancel
+    bool has_cancel,
+    const char *ok_label,
+    const char *cancel_label,
+    int ok_w,
+    int cancel_w,
+    int safeguard_id,
+    bool *out_chk_session,
+    bool *out_chk_perm
 ) {
     HINSTANCE hinst = GetModuleHandle(NULL);
     static bool s_notice_class_registered = false;
@@ -806,8 +1123,9 @@ bool zc_show_themed_notice_dialog_ex(
     SelectObject(screen_dc, old_f);
     ReleaseDC(NULL, screen_dc);
 
+    bool has_checkboxes = (safeguard_id >= 0);
     ZCClayModalLayout clay_layout;
-    zc_clay_layout_modal(client_w, hdr_h, body_h, has_cancel, 92, 28, &clay_layout);
+    zc_clay_layout_modal(client_w, hdr_h, body_h, has_checkboxes, has_cancel, 92, 28, &clay_layout);
     int client_h = clay_layout.dialog_height;
 
     RECT rc_dlg = { 0, 0, client_w, client_h };
@@ -831,12 +1149,18 @@ bool zc_show_themed_notice_dialog_ex(
     data.title = title;
     data.header = header;
     data.body = body;
+    data.ok_label = ok_label;
+    data.cancel_label = cancel_label;
+    data.ok_w = ok_w;
+    data.cancel_w = cancel_w;
     data.dlg_w = final_dlg_w;
     data.dlg_h = final_dlg_h;
     data.client_w = client_w;
     data.client_h = client_h;
     data.hdr_h = hdr_h;
     data.body_h = body_h;
+    data.safeguard_id = safeguard_id;
+    data.has_checkboxes = has_checkboxes;
     data.clay_layout = clay_layout;
     data.has_cancel = has_cancel;
     data.result = false;
@@ -886,7 +1210,34 @@ bool zc_show_themed_notice_dialog_ex(
         SetFocus(hwnd_owner);
     }
 
+    if (out_chk_session) *out_chk_session = data.chk_session;
+    if (out_chk_perm) *out_chk_perm = data.chk_perm;
     return data.result;
+}
+
+bool zc_show_themed_notice_dialog_ex(
+    HWND parent_hwnd,
+    const char *title,
+    const char *header,
+    const char *body,
+    int dlg_w,
+    bool has_cancel
+) {
+    return zc_show_themed_notice_dialog_internal(parent_hwnd, title, header, body, dlg_w, has_cancel, NULL, NULL, 92, 92, -1, NULL, NULL);
+}
+
+bool zc_show_themed_notice_action_dialog(
+    HWND parent_hwnd,
+    const char *title,
+    const char *header,
+    const char *body,
+    int dlg_w,
+    const char *ok_label,
+    const char *cancel_label,
+    int ok_w,
+    int cancel_w
+) {
+    return zc_show_themed_notice_dialog_internal(parent_hwnd, title, header, body, dlg_w, true, ok_label, cancel_label, ok_w, cancel_w, -1, NULL, NULL);
 }
 
 void zc_show_themed_notice_dialog(HWND parent_hwnd, const char *title, const char *header, const char *body) {
@@ -897,6 +1248,23 @@ bool zc_show_themed_confirm_dialog(HWND parent_hwnd, const char *title, const ch
     return zc_show_themed_notice_dialog_ex(parent_hwnd, title, header, body, 520, true);
 }
 
+bool zc_show_safeguard_confirm_dialog(HWND parent_hwnd, int safeguard_id, const char *title, const char *header, const char *body) {
+    if (zc_safeguard_is_muted(safeguard_id)) {
+        return true;
+    }
+    zc_safeguard_beep(MB_ICONWARNING);
+    bool chk_sess = false;
+    bool chk_perm = false;
+    bool ok = zc_show_themed_notice_dialog_internal(
+        parent_hwnd, title, header, body, 540, true,
+        NULL, NULL, 92, 92, safeguard_id, &chk_sess, &chk_perm
+    );
+    if (ok) {
+        zc_safeguard_mute(safeguard_id, chk_sess, chk_perm, g_ui_state.is_lite);
+    }
+    return ok;
+}
+
 static void show_themed_notice_dialog(HWND parent_hwnd, const char *title, const char *heading, const char *msg) {
     zc_show_themed_notice_dialog(parent_hwnd, title, heading, msg);
 }
@@ -904,8 +1272,8 @@ static void show_themed_notice_dialog(HWND parent_hwnd, const char *title, const
 /* ========================================================================= */
 /* Update Download & Atomic Self-Swap Engine                                  */
 /* ========================================================================= */
-static void download_and_apply_update(HWND parent_hwnd, const char *download_url, const char *asset_name, const char *html_url, bool is_lite) {
-    if (!download_url || !download_url[0]) return;
+static void download_and_apply_update(HWND parent_hwnd, const char *download_url, const char *api_asset_url, const char *asset_name, const char *html_url, bool is_lite) {
+    if ((!download_url || !download_url[0]) && (!api_asset_url || !api_asset_url[0])) return;
 
     char exe_path[MAX_PATH] = {0};
     GetModuleFileNameA(NULL, exe_path, sizeof(exe_path));
@@ -926,7 +1294,7 @@ static void download_and_apply_update(HWND parent_hwnd, const char *download_url
     char zip_path[MAX_PATH] = {0};
     snprintf(zip_path, sizeof(zip_path), "%s\\%s_update.zip", exe_dir, is_lite ? "ZuCompleluxe-lite" : "ZuCompleluxe");
 
-    bool is_zip = (strstr(asset_name, ".zip") != NULL) || (strstr(download_url, ".zip") != NULL);
+    bool is_zip = (asset_name && strstr(asset_name, ".zip") != NULL) || (download_url && strstr(download_url, ".zip") != NULL);
     const char *target_dl_path = is_zip ? zip_path : new_path;
 
     update_status_modal_show(parent_hwnd, "Downloading Update", "Connecting to GitHub...");
@@ -943,6 +1311,40 @@ static void download_and_apply_update(HWND parent_hwnd, const char *download_url
             Sleep(800 * attempt);
         }
 
+        char resolved_url[1024] = {0};
+        if (download_url && download_url[0]) {
+            snprintf(resolved_url, sizeof(resolved_url), "%s", download_url);
+        }
+
+        if (!is_lite && api_asset_url && api_asset_url[0]) {
+            char gh_user[64] = {0}, gh_token[256] = {0};
+            if (zc_config_get_github_session(gh_user, sizeof(gh_user), gh_token, sizeof(gh_token))) {
+                char auth_hdrs[512];
+                snprintf(auth_hdrs, sizeof(auth_hdrs),
+                         "User-Agent: ZuCompleluxe-Updater/" ZC_APP_VERSION_STR "\r\n"
+                         "Accept: application/octet-stream\r\n"
+                         "Authorization: Bearer %s\r\n",
+                         gh_token);
+                SecureZeroMemory(gh_token, sizeof(gh_token));
+
+                DWORD redir_status = 0;
+                char loc_url[1024] = {0};
+                bool ok_ex = zc_http_exchange("GET", api_asset_url, auth_hdrs, NULL, INTERNET_FLAG_NO_AUTO_REDIRECT,
+                                              &redir_status, loc_url, sizeof(loc_url), NULL, NULL);
+                SecureZeroMemory(auth_hdrs, sizeof(auth_hdrs));
+
+                if (!ok_ex || redir_status == 401 || redir_status == 403 || redir_status == 404) {
+                    if (redir_status == 401 || redir_status == 403 || redir_status == 404) break;
+                    continue;
+                }
+                if (loc_url[0]) {
+                    snprintf(resolved_url, sizeof(resolved_url), "%s", loc_url);
+                }
+            }
+        }
+
+        if (!resolved_url[0]) continue;
+
         DWORD access_type = (attempt == 2) ? INTERNET_OPEN_TYPE_PRECONFIG : INTERNET_OPEN_TYPE_DIRECT;
         HINTERNET hInternet = InternetOpenA("ZuCompleluxe-Updater/" ZC_APP_VERSION_STR, access_type, NULL, NULL, 0);
         if (!hInternet) continue;
@@ -953,7 +1355,7 @@ static void download_and_apply_update(HWND parent_hwnd, const char *download_url
         InternetSetOptionA(hInternet, INTERNET_OPTION_SEND_TIMEOUT, &timeout_connect, sizeof(timeout_connect));
         InternetSetOptionA(hInternet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout_receive, sizeof(timeout_receive));
 
-        HINTERNET hUrl = InternetOpenUrlA(hInternet, download_url, NULL, 0,
+        HINTERNET hUrl = InternetOpenUrlA(hInternet, resolved_url, NULL, 0,
                                           INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_KEEP_CONNECTION, 0);
         if (!hUrl) {
             InternetCloseHandle(hInternet);
@@ -1129,6 +1531,7 @@ static void download_and_apply_update(HWND parent_hwnd, const char *download_url
 /* ========================================================================= */
 typedef struct {
     ZCUpdateCheckResult res;
+    ZCClayUpdatePromptLayout clay;
     HWND hwnd_btn_now;
     HWND hwnd_btn_github;
     HWND hwnd_btn_later;
@@ -1142,24 +1545,49 @@ static LRESULT CALLBACK UpdateModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
             CREATESTRUCTA *cs = (CREATESTRUCTA*)lParam;
             data = (UpdateModalData*)cs->lpCreateParams;
             SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)data);
+            if (!data) return 0;
 
             update_window_theme_attributes(hwnd, g_ui_state.theme == ZC_THEME_DARK);
 
+            if (data->clay.dialog_width <= 0 || data->clay.dialog_height <= 0) {
+                zc_clay_layout_update_prompt(480, 160, &data->clay);
+            }
+
             HINSTANCE hinst = GetModuleHandle(NULL);
+            RECT r_now = data->clay.rc_btn_now;
+            RECT r_gh  = data->clay.rc_btn_github;
+            RECT r_lat = data->clay.rc_btn_later;
             data->hwnd_btn_now = CreateWindowA("BUTTON", "Update Now", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                               24, 280, 140, 32, hwnd, (HMENU)ID_UPDATE_BTN_NOW, hinst, NULL);
+                                               r_now.left, r_now.top, r_now.right - r_now.left, r_now.bottom - r_now.top,
+                                               hwnd, (HMENU)ID_UPDATE_BTN_NOW, hinst, NULL);
             data->hwnd_btn_github = CreateWindowA("BUTTON", "View on GitHub", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                                  174, 280, 140, 32, hwnd, (HMENU)ID_UPDATE_BTN_GITHUB, hinst, NULL);
+                                                  r_gh.left, r_gh.top, r_gh.right - r_gh.left, r_gh.bottom - r_gh.top,
+                                                  hwnd, (HMENU)ID_UPDATE_BTN_GITHUB, hinst, NULL);
             data->hwnd_btn_later = CreateWindowA("BUTTON", "Later", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                                 324, 280, 100, 32, hwnd, (HMENU)ID_UPDATE_BTN_LATER, hinst, NULL);
+                                                 r_lat.left, r_lat.top, r_lat.right - r_lat.left, r_lat.bottom - r_lat.top,
+                                                 hwnd, (HMENU)ID_UPDATE_BTN_LATER, hinst, NULL);
             return 0;
         }
+
+        case WM_ERASEBKGND:
+            return 1;
 
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
             RECT rc;
             GetClientRect(hwnd, &rc);
+
+            HDC mem_dc = CreateCompatibleDC(hdc);
+            HBITMAP mem_bm = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            HBITMAP old_bm = (HBITMAP)SelectObject(mem_dc, mem_bm);
+
+            ZCClayUpdatePromptLayout clay;
+            if (data && data->clay.dialog_width > 0) {
+                clay = data->clay;
+            } else {
+                zc_clay_layout_update_prompt(rc.right > 0 ? rc.right : 480, 160, &clay);
+            }
 
             bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
             COLORREF bg_col = is_dark ? RGB(26, 30, 38) : RGB(242, 245, 250);
@@ -1169,51 +1597,56 @@ static LRESULT CALLBACK UpdateModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
             COLORREF text_accent = is_dark ? RGB(90, 205, 255) : RGB(0, 102, 204);
 
             HBRUSH br = CreateSolidBrush(bg_col);
-            FillRect(hdc, &rc, br);
+            FillRect(mem_dc, &rc, br);
             DeleteObject(br);
 
             HPEN pen = CreatePen(PS_SOLID, 1, border_col);
-            HPEN old_pen = (HPEN)SelectObject(hdc, pen);
-            SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            Rectangle(hdc, rc.left, rc.top, rc.right, rc.bottom);
-            SelectObject(hdc, old_pen);
+            HPEN old_pen = (HPEN)SelectObject(mem_dc, pen);
+            SelectObject(mem_dc, GetStockObject(NULL_BRUSH));
+            Rectangle(mem_dc, rc.left, rc.top, rc.right, rc.bottom);
+            SelectObject(mem_dc, old_pen);
             DeleteObject(pen);
 
-            SetBkMode(hdc, TRANSPARENT);
+            SetBkMode(mem_dc, TRANSPARENT);
 
-            // Title
-            SetTextColor(hdc, text_accent);
-            SelectObject(hdc, g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
-            RECT rc_title = { 24, 18, rc.right - 24, 46 };
-            DrawTextA(hdc, "New Version Available!", -1, &rc_title, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+            /* Title */
+            SetTextColor(mem_dc, text_accent);
+            SelectObject(mem_dc, g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            DrawTextA(mem_dc, "New Version Available!", -1, &clay.rc_title, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
 
-            // Version info
+            /* Version info */
             char ver_line[256];
             snprintf(ver_line, sizeof(ver_line), "Latest Release: %s (Current: %s)",
                      data ? data->res.latest_tag : "Unknown", ZC_APP_VERSION_STR);
-            SetTextColor(hdc, text_primary);
-            SelectObject(hdc, g_ui_state.font_primary_bold ? g_ui_state.font_primary_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
-            RECT rc_ver = { 24, 48, rc.right - 24, 72 };
-            DrawTextA(hdc, ver_line, -1, &rc_ver, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+            SetTextColor(mem_dc, text_primary);
+            SelectObject(mem_dc, g_ui_state.font_primary_bold ? g_ui_state.font_primary_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            DrawTextA(mem_dc, ver_line, -1, &clay.rc_ver, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-            // Notes Preview Card
-            RECT rc_notes_card = { 24, 80, rc.right - 24, 260 };
+            /* Notes Preview Card */
             HBRUSH card_br = CreateSolidBrush(is_dark ? RGB(32, 38, 48) : RGB(255, 255, 255));
             HPEN card_pen = CreatePen(PS_SOLID, 1, border_col);
-            old_pen = (HPEN)SelectObject(hdc, card_pen);
-            HBRUSH old_br = (HBRUSH)SelectObject(hdc, card_br);
-            RoundRect(hdc, rc_notes_card.left, rc_notes_card.top, rc_notes_card.right, rc_notes_card.bottom, 6, 6);
-            SelectObject(hdc, old_br);
-            SelectObject(hdc, old_pen);
+            old_pen = (HPEN)SelectObject(mem_dc, card_pen);
+            HBRUSH old_br = (HBRUSH)SelectObject(mem_dc, card_br);
+            RoundRect(mem_dc, clay.rc_notes_card.left, clay.rc_notes_card.top,
+                      clay.rc_notes_card.right, clay.rc_notes_card.bottom, 6, 6);
+            SelectObject(mem_dc, old_br);
+            SelectObject(mem_dc, old_pen);
             DeleteObject(card_br);
             DeleteObject(card_pen);
 
-            RECT rc_notes_text = { rc_notes_card.left + 10, rc_notes_card.top + 10, rc_notes_card.right - 10, rc_notes_card.bottom - 10 };
-            SetTextColor(hdc, text_sec);
-            SelectObject(hdc, g_ui_state.font_mono_regular ? g_ui_state.font_mono_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            int notes_sv = SaveDC(mem_dc);
+            IntersectClipRect(mem_dc, clay.rc_notes_text.left, clay.rc_notes_text.top,
+                              clay.rc_notes_text.right, clay.rc_notes_text.bottom);
+            SetTextColor(mem_dc, text_sec);
+            SelectObject(mem_dc, g_ui_state.font_mono_regular ? g_ui_state.font_mono_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
             const char *notes = (data && data->res.release_notes[0]) ? data->res.release_notes : "(No release notes provided)";
-            DrawTextA(hdc, notes, -1, &rc_notes_text, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+            DrawTextA(mem_dc, notes, -1, &clay.rc_notes_text, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+            RestoreDC(mem_dc, notes_sv);
 
+            BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem_dc, 0, 0, SRCCOPY);
+            SelectObject(mem_dc, old_bm);
+            DeleteObject(mem_bm);
+            DeleteDC(mem_dc);
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -1281,14 +1714,15 @@ static LRESULT CALLBACK UpdateModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
             int cmd = LOWORD(wParam);
             if (cmd == ID_UPDATE_BTN_NOW) {
                 if (data) {
-                    char url[512], asset[128], html[256];
-                    strncpy(url, data->res.download_url, sizeof(url) - 1);
-                    strncpy(asset, data->res.asset_name, sizeof(asset) - 1);
-                    strncpy(html, data->res.html_url, sizeof(html) - 1);
+                    char url[512], api_url[256], asset[128], html[256];
+                    snprintf(url, sizeof(url), "%s", data->res.download_url);
+                    snprintf(api_url, sizeof(api_url), "%s", data->res.api_asset_url);
+                    snprintf(asset, sizeof(asset), "%s", data->res.asset_name);
+                    snprintf(html, sizeof(html), "%s", data->res.html_url);
                     HWND p = data->res.parent_hwnd;
                     data->is_done = true;
                     DestroyWindow(hwnd);
-                    download_and_apply_update(p, url, asset, html, g_ui_state.is_lite);
+                    download_and_apply_update(p, url, api_url, asset, html, g_ui_state.is_lite);
                 }
                 return 0;
             } else if (cmd == ID_UPDATE_BTN_GITHUB) {
@@ -1330,8 +1764,10 @@ static void show_update_available_dialog(HWND parent_hwnd, const ZCUpdateCheckRe
         s_update_modal_registered = true;
     }
 
-    int dlg_w = 460;
-    int dlg_h = 330;
+    ZCClayUpdatePromptLayout clay;
+    zc_clay_layout_update_prompt(480, 160, &clay);
+    int dlg_w = clay.dialog_width > 0 ? clay.dialog_width : 480;
+    int dlg_h = clay.dialog_height > 0 ? clay.dialog_height : 332;
     RECT rc_dlg = { 0, 0, dlg_w, dlg_h };
     AdjustWindowRectEx(&rc_dlg, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
     int final_w = rc_dlg.right - rc_dlg.left;
@@ -1350,6 +1786,7 @@ static void show_update_available_dialog(HWND parent_hwnd, const ZCUpdateCheckRe
     UpdateModalData data;
     memset(&data, 0, sizeof(data));
     memcpy(&data.res, res, sizeof(ZCUpdateCheckResult));
+    data.clay = clay;
 
     HWND hdlg = CreateWindowExA(
         WS_EX_DLGMODALFRAME, "ZCUpdatePromptModal", "Software Update Available",
@@ -1419,9 +1856,24 @@ static DWORD WINAPI UpdateCheckThreadProc(LPVOID lpParam) {
         InternetSetOptionA(hInternet, INTERNET_OPTION_SEND_TIMEOUT, &timeout_connect, sizeof(timeout_connect));
         InternetSetOptionA(hInternet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout_receive, sizeof(timeout_receive));
 
-        const char *headers = "User-Agent: ZuCompleluxe-Updater/" ZC_APP_VERSION_STR "\r\nAccept: application/vnd.github.v3+json\r\n";
+        char headers[512];
+        char gh_user[64] = {0}, gh_token[256] = {0};
+        if (!is_lite && zc_config_get_github_session(gh_user, sizeof(gh_user), gh_token, sizeof(gh_token))) {
+            snprintf(headers, sizeof(headers),
+                     "User-Agent: ZuCompleluxe-Updater/" ZC_APP_VERSION_STR "\r\n"
+                     "Accept: application/vnd.github.v3+json\r\n"
+                     "Authorization: Bearer %s\r\n",
+                     gh_token);
+        } else {
+            snprintf(headers, sizeof(headers),
+                     "User-Agent: ZuCompleluxe-Updater/" ZC_APP_VERSION_STR "\r\n"
+                     "Accept: application/vnd.github.v3+json\r\n");
+        }
+        SecureZeroMemory(gh_token, sizeof(gh_token));
+
         HINTERNET hUrl = InternetOpenUrlA(hInternet, api_url, headers, (DWORD)strlen(headers),
                                           INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_KEEP_CONNECTION, 0);
+        SecureZeroMemory(headers, sizeof(headers));
         if (!hUrl) {
             InternetCloseHandle(hInternet);
             if (attempt < 3) { Sleep(800 * attempt); continue; }
@@ -1431,7 +1883,8 @@ static DWORD WINAPI UpdateCheckThreadProc(LPVOID lpParam) {
         DWORD status_code = 0;
         DWORD status_len = sizeof(status_code);
         if (HttpQueryInfoA(hUrl, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status_code, &status_len, NULL)) {
-            if (status_code == 404) {
+            res->http_status = status_code;
+            if (status_code == 404 || status_code == 401 || status_code == 403) {
                 res->network_ok = true;
                 res->has_release = false;
                 res->update_available = false;
@@ -1479,7 +1932,9 @@ static DWORD WINAPI UpdateCheckThreadProc(LPVOID lpParam) {
         extract_json_value(json_buf, "html_url", res->html_url, sizeof(res->html_url), false);
         extract_json_value(json_buf, "body", res->release_notes, sizeof(res->release_notes), true);
 
-        select_best_release_asset(json_buf, res->download_url, sizeof(res->download_url), res->asset_name, sizeof(res->asset_name), is_lite);
+        select_best_release_asset(json_buf, res->download_url, sizeof(res->download_url),
+                                  res->api_asset_url, sizeof(res->api_asset_url),
+                                  res->asset_name, sizeof(res->asset_name), is_lite);
 
         int cmp = compare_semver_tags(ZC_APP_VERSION_STR, res->latest_tag);
         res->update_available = (cmp > 0);
@@ -1549,6 +2004,35 @@ void zc_handle_update_check_result(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     }
 
     if (!res->has_release) {
+        if (!g_ui_state.is_lite && (res->http_status == 404 || res->http_status == 401 || res->http_status == 403 || res->http_status == 0)) {
+            char gh_user[64] = {0};
+            bool connected = zc_config_get_github_session(gh_user, sizeof(gh_user), NULL, 0);
+            char warn_body[640];
+            if (!connected) {
+                snprintf(warn_body, sizeof(warn_body),
+                         "Could not connect to the private ZuCompleluxe repository.\n\n"
+                         "You must connect your GitHub account to access updates for ZuCompleluxe Full Edition.\n\n"
+                         "Note: ZuCompleluxe Full Edition is intended exclusively for beta-testers. "
+                         "If you are not a beta-tester, please use ZuCompleluxe Lite instead.");
+            } else {
+                snprintf(warn_body, sizeof(warn_body),
+                         "Signed in as @%s, but the private ZuCompleluxe repository could not be accessed (HTTP %lu).\n\n"
+                         "ZuCompleluxe Full Edition is intended exclusively for beta-testers with repository access. "
+                         "If your session expired or you need another account, connect again below; otherwise, please use ZuCompleluxe Lite instead.",
+                         gh_user, (unsigned long)res->http_status);
+            }
+            HWND owner = res->parent_hwnd;
+            free(res);
+            if (zc_show_themed_notice_action_dialog(owner, "GitHub Connection Required",
+                                                    "Private Repository Access Required",
+                                                    warn_body, 560,
+                                                    "Connect to GitHub...", "Close", 160, 92)) {
+                if (zc_show_github_connect_dialog(owner)) {
+                    zc_trigger_update_check(owner, true);
+                }
+            }
+            return;
+        }
         if (res->is_manual) {
             show_themed_notice_dialog(res->parent_hwnd, "No Releases Found", "Up to Date",
                                       "No published releases were found on GitHub.");
@@ -1560,7 +2044,7 @@ void zc_handle_update_check_result(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     if (res->update_available) {
         if (g_zc_auto_update_mode == ZC_AUTO_UPDATE_SILENT && !res->is_manual) {
             // Auto install in silent mode
-            download_and_apply_update(res->parent_hwnd, res->download_url, res->asset_name, res->html_url, g_ui_state.is_lite);
+            download_and_apply_update(res->parent_hwnd, res->download_url, res->api_asset_url, res->asset_name, res->html_url, g_ui_state.is_lite);
         } else {
             show_update_available_dialog(res->parent_hwnd, res);
         }
@@ -1590,8 +2074,10 @@ static const ZCShortcutEntry s_sc_card_entries[3][10] = {
         { "Launch Patched Zuma Deluxe", "Ctrl + L" },
         { "Exit Application", "Alt + F4" }
     },
-    /* Card 1: VIEW & APPEARANCE (2 rows) */
+    /* Card 1: SETTINGS & APPEARANCE (4 rows) */
     {
+        { "Open Settings & Preferences", "Ctrl + ," },
+        { "Open Patch Presets", "Ctrl + Shift + P" },
         { "Toggle Dark / Light Theme", "Ctrl + T" },
         { "Keyboard Shortcuts Dialog", "Ctrl + H" }
     },
@@ -1600,14 +2086,14 @@ static const ZCShortcutEntry s_sc_card_entries[3][10] = {
         { "Switch Custom Res Width / Height", "Tab" },
         { "Cancel / Deselect Input Field", "Esc" },
         { "Commit Custom Resolution", "Enter" },
-        { "Scroll Diagnostic Console", "Mouse Wheel" }
+        { "Scroll Diagnostic Console", "Wheel / Shift+Wheel" }
     }
 };
 
-static const int s_sc_card_row_counts[3] = { 5, 2, 4 };
+static const int s_sc_card_row_counts[3] = { 5, 4, 4 };
 static const char *s_sc_card_titles[3] = {
     "FILE & PATCHING ACTIONS",
-    "VIEW & APPEARANCE",
+    "SETTINGS & APPEARANCE",
     "RESOLUTION & CONSOLE NAVIGATION"
 };
 
@@ -2051,7 +2537,7 @@ static LRESULT CALLBACK AboutModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
             SelectObject(mem_dc, g_ui_state.font_primary_regular);
             const char *desc = (data && data->is_lite)
                 ? "A native modding utility for patching custom resolutions, multi-path tracks, priority layers, and custom level progressions into Zuma Deluxe."
-                : "A native modding utility for patching custom resolutions, 11-ball expansion spheres, WebP/RGBA assets, and custom level features into Zuma Deluxe.";
+                : "A native modding utility for patching custom resolutions, extra color expansion spheres, WebP/RGBA assets, and custom level features into Zuma Deluxe.";
             DrawTextA(mem_dc, desc, -1, &clay.rc_desc, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
 
             /* 5. Software Information Card (Clay Layout) */
@@ -2091,7 +2577,7 @@ static LRESULT CALLBACK AboutModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                 { "Display & Media:",   (data && data->is_lite) ? "Any W x H Resolution, Dynamic Widescreen UI Layout, 32-bit RGBA" : "Any W x H Resolution, WebP BG & Sprite Decoders, 32-bit RGBA" },
                 { "Engine Expansion:",  (data && data->is_lite)
                     ? "8 Active DLLs: zumadllchecker, zumapriolayer (Priority & 33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr.\n(Omitted in Lite: zumaextracolor, zumaextrapath, zumawebpbg, zumawebpsprite)"
-                    : "12 Active DLLs: zumadllchecker, zumaextracolor (11-Ball), zumaextrapath (4-Path), zumapriolayer (Priority & 33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr, zumawebpbg, zumawebpsprite" },
+                    : "12 Active DLLs: zumadllchecker, zumaextracolor, zumaextrapath, zumapriolayer (Priority & 33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr, zumawebpbg, zumawebpsprite" },
                 { "Software License:",  "MIT License (Free & Open Source Software)" },
                 { "Copyright:",         "Copyright (c) 2026 Rizky Bayuu. All rights reserved." }
             };
@@ -2207,7 +2693,7 @@ static LRESULT CALLBACK AboutModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
         case WM_COMMAND: {
             int cmd = LOWORD(wParam);
             if (cmd == ID_ABOUT_BTN_CHECK_UPDATES) {
-                if (InterlockedCompareExchange(&s_update_check_busy, 1, 0) != 0) return 0;
+                if (s_update_check_busy != 0) return 0;
                 s_about_btn_check_hwnd = data ? data->hwnd_btn_check : NULL;
                 if (s_about_btn_check_hwnd && IsWindow(s_about_btn_check_hwnd)) {
                     SetWindowTextA(s_about_btn_check_hwnd, "Checking...");
@@ -2323,4 +2809,1246 @@ void zc_open_kofi(HWND hwnd) {
 void zc_open_github(HWND hwnd, bool is_lite) {
     const char *url = is_lite ? ZC_GITHUB_REPO_LITE_URL : ZC_GITHUB_REPO_FULL_URL;
     ShellExecuteA(hwnd, "open", url, NULL, NULL, SW_SHOWNORMAL);
+}
+
+/* ========================================================================= */
+/* GitHub Account Connection Modal (OAuth Device Flow + Local Git Session)   */
+/* ========================================================================= */
+#define ID_GH_BTN_PRIMARY   4051
+#define ID_GH_BTN_SECONDARY 4052
+#define ID_GH_BTN_CLOSE     4053
+
+typedef enum {
+    GH_UI_IDLE = 0,
+    GH_UI_DEVICE_WAIT = 1,
+    GH_UI_BUSY = 2,
+    GH_UI_CONNECTED = 3
+} zc_gh_ui_mode_t;
+
+typedef struct {
+    volatile LONG ref_cnt;
+    volatile LONG cancelled;
+    volatile LONG worker_id;
+    CRITICAL_SECTION lock;
+    HWND hwnd;
+    zc_gh_ui_mode_t mode;
+    bool authenticated;
+    bool session_changed;
+    bool repo_checked;
+    bool repo_accessible;
+    DWORD repo_status;
+    bool is_done;
+    char username[64];
+    char user_code[32];
+    char verification_uri[128];
+    char status_line[256];
+    char detail_line[512];
+    HWND btn_primary;
+    HWND btn_secondary;
+    HWND btn_close;
+} ZCGHAuthState;
+
+static void gh_state_release(ZCGHAuthState *st) {
+    if (!st) return;
+    if (InterlockedDecrement(&st->ref_cnt) == 0) {
+        DeleteCriticalSection(&st->lock);
+        SecureZeroMemory(st, sizeof(*st));
+        free(st);
+    }
+}
+
+static void gh_copy_to_clipboard(HWND owner, const char *txt) {
+    if (!txt || !txt[0]) return;
+    size_t len = strlen(txt);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, len + 1);
+    if (!hMem) return;
+    void *ptr = GlobalLock(hMem);
+    if (ptr) {
+        memcpy(ptr, txt, len + 1);
+        GlobalUnlock(hMem);
+    }
+    if (OpenClipboard(owner)) {
+        EmptyClipboard();
+        if (!SetClipboardData(CF_TEXT, hMem)) {
+            GlobalFree(hMem);
+        }
+        CloseClipboard();
+    } else {
+        GlobalFree(hMem);
+    }
+}
+
+static bool gh_verify_token_and_repo(
+    const char *token,
+    char *out_login, size_t login_sz,
+    bool *out_repo_ok, DWORD *out_repo_status,
+    DWORD *out_user_status
+) {
+    if (out_login && login_sz > 0) out_login[0] = '\0';
+    if (out_repo_ok) *out_repo_ok = false;
+    if (out_repo_status) *out_repo_status = 0;
+    if (out_user_status) *out_user_status = 0;
+    if (!token || !token[0]) return false;
+
+    char hdrs[512];
+    snprintf(hdrs, sizeof(hdrs),
+             "User-Agent: ZuCompleluxe-Updater/" ZC_APP_VERSION_STR "\r\n"
+             "Accept: application/vnd.github.v3+json\r\n"
+             "Authorization: Bearer %s\r\n",
+             token);
+
+    DWORD u_status = 0;
+    char *u_body = NULL;
+    bool ok = zc_http_exchange("GET", "https://api.github.com/user", hdrs, NULL, 0,
+                               &u_status, NULL, 0, &u_body, NULL);
+    if (out_user_status) *out_user_status = u_status;
+
+    bool user_ok = false;
+    if (ok && u_status == 200 && u_body) {
+        user_ok = extract_json_value(u_body, "login", out_login, login_sz, false);
+    }
+    if (u_body) {
+        SecureZeroMemory(u_body, strlen(u_body));
+        free(u_body);
+    }
+
+    if (user_ok) {
+        DWORD r_status = 0;
+        char *r_body = NULL;
+        bool r_ex = zc_http_exchange("GET", "https://api.github.com/repos/rizkybayuu/ZuCompleluxe", hdrs, NULL, 0,
+                                     &r_status, NULL, 0, &r_body, NULL);
+        if (r_body) free(r_body);
+        if (out_repo_status) *out_repo_status = r_status;
+        if (out_repo_ok) *out_repo_ok = (r_ex && r_status == 200);
+    }
+
+    SecureZeroMemory(hdrs, sizeof(hdrs));
+    return user_ok;
+}
+
+static void gh_post_ui_refresh(ZCGHAuthState *st) {
+    HWND h = st ? st->hwnd : NULL;
+    if (h && IsWindow(h)) {
+        PostMessageA(h, WM_APP_GH_AUTH_EVENT, 0, 0);
+    }
+}
+
+static bool gh_run_git_cancelable(
+    const char *cmdline_ro,
+    const char *stdin_data,
+    ZCGHAuthState *st,
+    LONG my_id,
+    DWORD timeout_ms,
+    char *out_buf, size_t out_sz,
+    DWORD *out_exit_code,
+    bool *out_not_found,
+    bool *out_cancelled
+) {
+    if (out_buf && out_sz > 0) out_buf[0] = '\0';
+    if (out_exit_code) *out_exit_code = (DWORD)-1;
+    if (out_not_found) *out_not_found = false;
+    if (out_cancelled) *out_cancelled = false;
+
+    SECURITY_ATTRIBUTES sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+
+    HANDLE hInRead = NULL, hInWrite = NULL;
+    HANDLE hOutRead = NULL, hOutWrite = NULL;
+    if (!CreatePipe(&hInRead, &hInWrite, &sa, 0) || !CreatePipe(&hOutRead, &hOutWrite, &sa, 0)) {
+        if (hInRead) CloseHandle(hInRead);
+        if (hInWrite) CloseHandle(hInWrite);
+        if (hOutRead) CloseHandle(hOutRead);
+        if (hOutWrite) CloseHandle(hOutWrite);
+        return false;
+    }
+
+    SetHandleInformation(hInWrite, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(hOutRead, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOA si;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdInput = hInRead;
+    si.hStdOutput = hOutWrite;
+    si.hStdError = hOutWrite;
+
+    char cmdline[512];
+    snprintf(cmdline, sizeof(cmdline), "%s", cmdline_ro);
+
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+    BOOL started = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    DWORD create_err = GetLastError();
+
+    CloseHandle(hInRead);
+    CloseHandle(hOutWrite);
+
+    if (!started) {
+        CloseHandle(hInWrite);
+        CloseHandle(hOutRead);
+        if (out_not_found && (create_err == ERROR_FILE_NOT_FOUND || create_err == ERROR_PATH_NOT_FOUND)) {
+            *out_not_found = true;
+        }
+        return false;
+    }
+
+    HANDLE hJob = CreateJobObjectA(NULL, NULL);
+    if (hJob) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli;
+        memset(&jeli, 0, sizeof(jeli));
+        jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));
+        if (!AssignProcessToJobObject(hJob, pi.hProcess)) {
+            CloseHandle(hJob);
+            hJob = NULL;
+        }
+    }
+
+    if (stdin_data && stdin_data[0]) {
+        DWORD written = 0;
+        WriteFile(hInWrite, stdin_data, (DWORD)strlen(stdin_data), &written, NULL);
+    }
+    CloseHandle(hInWrite);
+
+    size_t total = 0;
+    DWORD start_tick = GetTickCount();
+    bool cancelled = false;
+    bool timed_out = false;
+
+    for (;;) {
+        DWORD avail = 0;
+        while (PeekNamedPipe(hOutRead, NULL, 0, NULL, &avail, NULL) && avail > 0) {
+            char tmp[512];
+            DWORD to_read = (avail < sizeof(tmp)) ? avail : (DWORD)sizeof(tmp);
+            DWORD br = 0;
+            if (!ReadFile(hOutRead, tmp, to_read, &br, NULL) || br == 0) break;
+            if (out_buf && out_sz > 1 && total + 1 < out_sz) {
+                size_t copy_n = (br < (out_sz - 1 - total)) ? br : (out_sz - 1 - total);
+                memcpy(out_buf + total, tmp, copy_n);
+                total += copy_n;
+                out_buf[total] = '\0';
+            }
+            SecureZeroMemory(tmp, sizeof(tmp));
+        }
+
+        DWORD wr = WaitForSingleObject(pi.hProcess, 150);
+        if (wr == WAIT_OBJECT_0) {
+            /* Drain any final pipe bytes after process exit */
+            for (;;) {
+                avail = 0;
+                if (!PeekNamedPipe(hOutRead, NULL, 0, NULL, &avail, NULL) || avail == 0) break;
+                char tmp[512];
+                DWORD to_read = (avail < sizeof(tmp)) ? avail : (DWORD)sizeof(tmp);
+                DWORD br = 0;
+                if (!ReadFile(hOutRead, tmp, to_read, &br, NULL) || br == 0) break;
+                if (out_buf && out_sz > 1 && total + 1 < out_sz) {
+                    size_t copy_n = (br < (out_sz - 1 - total)) ? br : (out_sz - 1 - total);
+                    memcpy(out_buf + total, tmp, copy_n);
+                    total += copy_n;
+                    out_buf[total] = '\0';
+                }
+                SecureZeroMemory(tmp, sizeof(tmp));
+            }
+            break;
+        }
+
+        if (st && (st->cancelled || st->worker_id != my_id)) {
+            cancelled = true;
+            break;
+        }
+        if (timeout_ms > 0 && (GetTickCount() - start_tick) >= timeout_ms) {
+            timed_out = true;
+            break;
+        }
+    }
+
+    if (cancelled || timed_out) {
+        if (hJob) TerminateJobObject(hJob, 1);
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 1000);
+    }
+
+    DWORD exit_code = (DWORD)-1;
+    if (!cancelled && !timed_out) {
+        GetExitCodeProcess(pi.hProcess, &exit_code);
+    }
+
+    CloseHandle(hOutRead);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    if (hJob) CloseHandle(hJob);
+
+    if (out_exit_code) *out_exit_code = exit_code;
+    if (out_cancelled) *out_cancelled = cancelled;
+    return (!cancelled && !timed_out);
+}
+
+static bool gh_parse_git_cred_output(
+    char *buf,
+    char *out_user, size_t user_sz,
+    char *out_token, size_t tok_sz
+) {
+    if (out_user && user_sz > 0) out_user[0] = '\0';
+    if (out_token && tok_sz > 0) out_token[0] = '\0';
+    bool found_tok = false;
+    char *line = buf;
+    while (line && *line) {
+        char *next = strchr(line, '\n');
+        if (next) *next++ = '\0';
+        size_t llen = strlen(line);
+        while (llen > 0 && (line[llen - 1] == '\r' || line[llen - 1] == ' ' || line[llen - 1] == '\t')) {
+            line[--llen] = '\0';
+        }
+        if (strncmp(line, "username=", 9) == 0 && line[9] != '\0' && out_user && user_sz > 0) {
+            snprintf(out_user, user_sz, "%s", line + 9);
+        } else if (strncmp(line, "password=", 9) == 0 && line[9] != '\0' && out_token && tok_sz > 0) {
+            snprintf(out_token, tok_sz, "%s", line + 9);
+            found_tok = true;
+        }
+        line = next;
+    }
+    return found_tok;
+}
+
+static bool gh_read_git_credential(
+    bool interactive,
+    ZCGHAuthState *st, LONG my_id,
+    char *out_user, size_t user_sz,
+    char *out_token, size_t tok_sz,
+    char *out_err, size_t err_sz,
+    bool *out_not_found,
+    bool *out_cancelled
+) {
+    if (out_user && user_sz > 0) out_user[0] = '\0';
+    if (out_token && tok_sz > 0) out_token[0] = '\0';
+    if (out_err && err_sz > 0) out_err[0] = '\0';
+    if (out_not_found) *out_not_found = false;
+    if (out_cancelled) *out_cancelled = false;
+
+    const char *cmd = interactive
+        ? "git -c credential.interactive=always credential fill"
+        : "git -c credential.interactive=never credential fill";
+    char buf[4096];
+    DWORD exit_code = (DWORD)-1;
+    bool not_found = false, cancelled = false;
+    bool ok = gh_run_git_cancelable(cmd, "protocol=https\nhost=github.com\n\n",
+                                    st, my_id, interactive ? 180000UL : 8000UL,
+                                    buf, sizeof(buf), &exit_code, &not_found, &cancelled);
+    if (out_not_found) *out_not_found = not_found;
+    if (out_cancelled) *out_cancelled = cancelled;
+
+    if (not_found) {
+        SecureZeroMemory(buf, sizeof(buf));
+        if (out_err) snprintf(out_err, err_sz, "Git CLI is not installed or not in PATH.");
+        return false;
+    }
+    if (cancelled) {
+        SecureZeroMemory(buf, sizeof(buf));
+        if (out_err) snprintf(out_err, err_sz, "GitHub sign-in was cancelled.");
+        return false;
+    }
+
+    bool found = (ok && gh_parse_git_cred_output(buf, out_user, user_sz, out_token, tok_sz));
+    if (!found && out_err) {
+        size_t blen = strlen(buf);
+        while (blen > 0 && (buf[blen - 1] == '\r' || buf[blen - 1] == '\n' || buf[blen - 1] == ' ')) {
+            buf[--blen] = '\0';
+        }
+        if (interactive && buf[0]) {
+            snprintf(out_err, err_sz, "Git Credential Manager could not complete sign-in (%s).", buf);
+        } else {
+            snprintf(out_err, err_sz, interactive
+                     ? "GitHub browser sign-in did not return an account token."
+                     : "No cached GitHub session found in local Git Credential Manager.");
+        }
+    }
+    SecureZeroMemory(buf, sizeof(buf));
+    return found;
+}
+
+static void gh_reject_git_credential(const char *username, const char *password) {
+    if (!password || !password[0]) return;
+    char req[1024];
+    if (username && username[0]) {
+        snprintf(req, sizeof(req), "protocol=https\nhost=github.com\nusername=%s\npassword=%s\n\n", username, password);
+    } else {
+        snprintf(req, sizeof(req), "protocol=https\nhost=github.com\npassword=%s\n\n", password);
+    }
+    DWORD exit_code = 0;
+    gh_run_git_cancelable("git credential reject", req, NULL, 0, 5000UL, NULL, 0, &exit_code, NULL, NULL);
+    SecureZeroMemory(req, sizeof(req));
+}
+
+static void gh_commit_verified_session(
+    ZCGHAuthState *st, LONG my_id,
+    const char *login, const char *token,
+    bool repo_ok, DWORD repo_st,
+    const char *status_fmt
+) {
+    if (!st || st->cancelled || st->worker_id != my_id) return;
+    EnterCriticalSection(&st->lock);
+    zc_config_set_github_session(login, token);
+    st->authenticated = true;
+    st->session_changed = true;
+    st->repo_checked = true;
+    st->repo_accessible = repo_ok;
+    st->repo_status = repo_st;
+    st->mode = GH_UI_CONNECTED;
+    snprintf(st->username, sizeof(st->username), "%s", login);
+    snprintf(st->status_line, sizeof(st->status_line), status_fmt, login);
+    if (repo_ok) {
+        snprintf(st->detail_line, sizeof(st->detail_line),
+                 "Beta-tester private repository access verified. Auto-update is now enabled.");
+    } else {
+        snprintf(st->detail_line, sizeof(st->detail_line),
+                 "Signed in as @%s, but this account does not have beta-tester access to the private ZuCompleluxe repository (HTTP %lu). Non-beta-testers should use ZuCompleluxe Lite.",
+                 login, (unsigned long)repo_st);
+    }
+    LeaveCriticalSection(&st->lock);
+    gh_post_ui_refresh(st);
+}
+
+static DWORD WINAPI gh_local_git_thread(LPVOID lp) {
+    ZCGHAuthState *st = (ZCGHAuthState*)lp;
+    LONG my_id = st->worker_id;
+
+    char uname[128] = {0}, tok[512] = {0}, err_msg[256] = {0};
+    bool not_found = false, cancelled = false;
+    bool got = gh_read_git_credential(false, st, my_id, uname, sizeof(uname), tok, sizeof(tok),
+                                      err_msg, sizeof(err_msg), &not_found, &cancelled);
+
+    if (!st->cancelled && !cancelled && st->worker_id == my_id) {
+        if (!got) {
+            EnterCriticalSection(&st->lock);
+            st->mode = GH_UI_IDLE;
+            snprintf(st->status_line, sizeof(st->status_line), "%s",
+                     not_found ? "Git CLI Not Found" : "Local Git Import Unavailable");
+            snprintf(st->detail_line, sizeof(st->detail_line), "%s", err_msg);
+            LeaveCriticalSection(&st->lock);
+            gh_post_ui_refresh(st);
+        } else {
+            char login[64] = {0};
+            bool repo_ok = false;
+            DWORD repo_st = 0, user_st = 0;
+            bool user_ok = gh_verify_token_and_repo(tok, login, sizeof(login), &repo_ok, &repo_st, &user_st);
+
+            if (!st->cancelled && st->worker_id == my_id) {
+                if (user_ok && login[0]) {
+                    gh_commit_verified_session(st, my_id, login, tok, repo_ok, repo_st,
+                                               "Connected as @%s (Encrypted Cache Saved)");
+                } else {
+                    EnterCriticalSection(&st->lock);
+                    st->mode = GH_UI_IDLE;
+                    snprintf(st->status_line, sizeof(st->status_line), "Local Git Session Rejected (HTTP %lu)", (unsigned long)user_st);
+                    snprintf(st->detail_line, sizeof(st->detail_line),
+                             "Cached local Git credentials could not authenticate with GitHub API. Try 'Sign in via Browser' to authenticate cleanly.");
+                    LeaveCriticalSection(&st->lock);
+                    gh_post_ui_refresh(st);
+                }
+            }
+        }
+    }
+
+    SecureZeroMemory(tok, sizeof(tok));
+    gh_state_release(st);
+    return 0;
+}
+
+static DWORD WINAPI gh_verify_existing_thread(LPVOID lp) {
+    ZCGHAuthState *st = (ZCGHAuthState*)lp;
+    LONG my_id = st->worker_id;
+
+    char user[64] = {0}, tok[512] = {0};
+    bool has = zc_config_get_github_session(user, sizeof(user), tok, sizeof(tok));
+
+    if (!st->cancelled && st->worker_id == my_id) {
+        if (!has || !tok[0]) {
+            EnterCriticalSection(&st->lock);
+            st->authenticated = false;
+            st->mode = GH_UI_IDLE;
+            st->username[0] = '\0';
+            snprintf(st->status_line, sizeof(st->status_line), "Not connected");
+            snprintf(st->detail_line, sizeof(st->detail_line), "No saved GitHub session found.");
+            LeaveCriticalSection(&st->lock);
+            gh_post_ui_refresh(st);
+        } else {
+            char login[64] = {0};
+            bool repo_ok = false;
+            DWORD repo_st = 0, user_st = 0;
+            bool user_ok = gh_verify_token_and_repo(tok, login, sizeof(login), &repo_ok, &repo_st, &user_st);
+
+            if (!st->cancelled && st->worker_id == my_id) {
+                EnterCriticalSection(&st->lock);
+                if (user_ok && login[0]) {
+                    if (strcmp(login, user) != 0) {
+                        zc_config_set_github_session(login, tok);
+                    }
+                    st->authenticated = true;
+                    st->session_changed = true;
+                    st->repo_checked = true;
+                    st->repo_accessible = repo_ok;
+                    st->repo_status = repo_st;
+                    st->mode = GH_UI_CONNECTED;
+                    snprintf(st->username, sizeof(st->username), "%s", login);
+                    snprintf(st->status_line, sizeof(st->status_line), "Connected as @%s", login);
+                    if (repo_ok) {
+                        snprintf(st->detail_line, sizeof(st->detail_line),
+                                 "Beta-tester private repository access verified (HTTP 200).");
+                    } else {
+                        snprintf(st->detail_line, sizeof(st->detail_line),
+                                 "Signed in as @%s, but private repository access returned HTTP %lu. Full Edition requires beta-tester access; non-beta-testers should use ZuCompleluxe Lite.",
+                                 login, (unsigned long)repo_st);
+                    }
+                } else {
+                    st->authenticated = false;
+                    st->mode = GH_UI_IDLE;
+                    zc_config_clear_github_session();
+                    st->username[0] = '\0';
+                    snprintf(st->status_line, sizeof(st->status_line), "Session Expired (HTTP %lu)", (unsigned long)user_st);
+                    snprintf(st->detail_line, sizeof(st->detail_line),
+                             "Your cached GitHub session is no longer valid and has been cleared. Please sign in again.");
+                }
+                LeaveCriticalSection(&st->lock);
+                gh_post_ui_refresh(st);
+            }
+        }
+    }
+
+    SecureZeroMemory(tok, sizeof(tok));
+    gh_state_release(st);
+    return 0;
+}
+
+static void gh_run_device_flow(ZCGHAuthState *st, LONG my_id, const char *client_id) {
+    char post_body[256];
+    snprintf(post_body, sizeof(post_body), "client_id=%s&scope=repo", client_id);
+    const char *hdrs = "User-Agent: ZuCompleluxe-Updater/" ZC_APP_VERSION_STR "\r\n"
+                       "Accept: application/json\r\n"
+                       "Content-Type: application/x-www-form-urlencoded\r\n";
+
+    DWORD dc_status = 0;
+    char *dc_resp = NULL;
+    bool dc_ok = zc_http_exchange("POST", "https://github.com/login/device/code", hdrs, post_body, 0,
+                                  &dc_status, NULL, 0, &dc_resp, NULL);
+
+    char device_code[256] = {0};
+    char user_code[32] = {0};
+    char verify_uri[128] = {0};
+    int interval = 5;
+    int expires_in = 900;
+
+    if (dc_ok && dc_status == 200 && dc_resp) {
+        extract_json_value(dc_resp, "device_code", device_code, sizeof(device_code), false);
+        extract_json_value(dc_resp, "user_code", user_code, sizeof(user_code), false);
+        extract_json_value(dc_resp, "verification_uri", verify_uri, sizeof(verify_uri), false);
+        interval = extract_json_int(dc_resp, "interval", 5);
+        expires_in = extract_json_int(dc_resp, "expires_in", 900);
+        if (interval < 5) interval = 5;
+        if (!verify_uri[0]) snprintf(verify_uri, sizeof(verify_uri), "https://github.com/login/device");
+    }
+    if (dc_resp) free(dc_resp);
+
+    if (!device_code[0] || !user_code[0]) {
+        if (!st->cancelled && st->worker_id == my_id) {
+            EnterCriticalSection(&st->lock);
+            st->mode = GH_UI_IDLE;
+            snprintf(st->status_line, sizeof(st->status_line), "GitHub OAuth Error (HTTP %lu)", (unsigned long)dc_status);
+            snprintf(st->detail_line, sizeof(st->detail_line),
+                     "Could not start GitHub Device Flow. Check internet connectivity and your OAuthClientId.");
+            LeaveCriticalSection(&st->lock);
+            gh_post_ui_refresh(st);
+        }
+        return;
+    }
+
+    if (!st->cancelled && st->worker_id == my_id) {
+        EnterCriticalSection(&st->lock);
+        st->mode = GH_UI_DEVICE_WAIT;
+        snprintf(st->user_code, sizeof(st->user_code), "%s", user_code);
+        snprintf(st->verification_uri, sizeof(st->verification_uri), "%s", verify_uri);
+        snprintf(st->status_line, sizeof(st->status_line), "Waiting for Browser Authorization...");
+        snprintf(st->detail_line, sizeof(st->detail_line),
+                 "Code %s has been copied to your clipboard. Enter it at github.com/login/device in your browser.",
+                 user_code);
+        LeaveCriticalSection(&st->lock);
+        HWND h = st->hwnd;
+        if (h && IsWindow(h)) {
+            PostMessageA(h, WM_APP_GH_AUTH_EVENT, 1, 0);
+        }
+    }
+
+    DWORD start_tick = GetTickCount();
+    DWORD max_ms = (DWORD)expires_in * 1000UL;
+    while (!st->cancelled && st->worker_id == my_id && (GetTickCount() - start_tick) < max_ms) {
+        int steps = (interval * 1000) / 200;
+        for (int s = 0; s < steps; ++s) {
+            if (st->cancelled || st->worker_id != my_id) break;
+            Sleep(200);
+        }
+        if (st->cancelled || st->worker_id != my_id) break;
+
+        char poll_body[512];
+        snprintf(poll_body, sizeof(poll_body),
+                 "client_id=%s&device_code=%s&grant_type=urn:ietf:params:oauth:grant-type:device_code",
+                 client_id, device_code);
+
+        DWORD tok_status = 0;
+        char *tok_resp = NULL;
+        bool tok_ex = zc_http_exchange("POST", "https://github.com/login/oauth/access_token", hdrs, poll_body, 0,
+                                       &tok_status, NULL, 0, &tok_resp, NULL);
+        if (tok_ex && tok_resp) {
+            char access_tok[512] = {0};
+            char err_code[64] = {0};
+            if (extract_json_value(tok_resp, "access_token", access_tok, sizeof(access_tok), false) && access_tok[0]) {
+                SecureZeroMemory(tok_resp, strlen(tok_resp));
+                free(tok_resp);
+
+                char login[64] = {0};
+                bool repo_ok = false;
+                DWORD repo_st = 0, user_st = 0;
+                bool user_ok = gh_verify_token_and_repo(access_tok, login, sizeof(login), &repo_ok, &repo_st, &user_st);
+
+                if (!st->cancelled && st->worker_id == my_id) {
+                    if (user_ok && login[0]) {
+                        gh_commit_verified_session(st, my_id, login, access_tok, repo_ok, repo_st,
+                                                   "Connected as @%s (Encrypted Cache Saved)");
+                    } else {
+                        EnterCriticalSection(&st->lock);
+                        st->mode = GH_UI_IDLE;
+                        snprintf(st->status_line, sizeof(st->status_line), "GitHub Verification Failed (HTTP %lu)", (unsigned long)user_st);
+                        snprintf(st->detail_line, sizeof(st->detail_line), "Could not retrieve authenticated user profile.");
+                        LeaveCriticalSection(&st->lock);
+                        gh_post_ui_refresh(st);
+                    }
+                }
+                SecureZeroMemory(access_tok, sizeof(access_tok));
+                return;
+            } else if (extract_json_value(tok_resp, "error", err_code, sizeof(err_code), false)) {
+                free(tok_resp);
+                if (strcmp(err_code, "authorization_pending") == 0) {
+                    continue;
+                } else if (strcmp(err_code, "slow_down") == 0) {
+                    interval += 5;
+                    continue;
+                } else {
+                    if (!st->cancelled && st->worker_id == my_id) {
+                        EnterCriticalSection(&st->lock);
+                        st->mode = GH_UI_IDLE;
+                        snprintf(st->status_line, sizeof(st->status_line), "GitHub Sign-In Cancelled (%s)", err_code);
+                        snprintf(st->detail_line, sizeof(st->detail_line), "Authorization did not complete. Please try again.");
+                        LeaveCriticalSection(&st->lock);
+                        gh_post_ui_refresh(st);
+                    }
+                    return;
+                }
+            }
+            free(tok_resp);
+        }
+    }
+
+    if (!st->cancelled && st->worker_id == my_id) {
+        EnterCriticalSection(&st->lock);
+        st->mode = GH_UI_IDLE;
+        snprintf(st->status_line, sizeof(st->status_line), "Authorization Timed Out");
+        snprintf(st->detail_line, sizeof(st->detail_line), "Device code expired before sign-in finished. Please try again.");
+        LeaveCriticalSection(&st->lock);
+        gh_post_ui_refresh(st);
+    }
+}
+
+static DWORD WINAPI gh_browser_login_thread(LPVOID lp) {
+    ZCGHAuthState *st = (ZCGHAuthState*)lp;
+    LONG my_id = st->worker_id;
+
+    char client_id[128] = {0};
+    if (zc_config_get_oauth_client_id(client_id, sizeof(client_id)) && client_id[0]) {
+        gh_run_device_flow(st, my_id, client_id);
+        gh_state_release(st);
+        return 0;
+    }
+
+    /* Zero-config browser sign-in via Git Credential Manager (official GitHub OAuth app) */
+    if (!st->cancelled && st->worker_id == my_id) {
+        EnterCriticalSection(&st->lock);
+        snprintf(st->status_line, sizeof(st->status_line), "Waiting for GitHub Browser Sign-In...");
+        snprintf(st->detail_line, sizeof(st->detail_line),
+                 "A browser tab is opening via Git Credential Manager. Sign in on GitHub, authorize access, and return here.");
+        LeaveCriticalSection(&st->lock);
+        gh_post_ui_refresh(st);
+    }
+
+    char gcm_out[2048] = {0};
+    DWORD gcm_exit = (DWORD)-1;
+    bool not_found = false, cancelled = false;
+    bool ran = gh_run_git_cancelable("git credential-manager github login --browser --force",
+                                     NULL, st, my_id, 180000UL,
+                                     gcm_out, sizeof(gcm_out), &gcm_exit, &not_found, &cancelled);
+
+    if (st->cancelled || cancelled || st->worker_id != my_id) {
+        gh_state_release(st);
+        return 0;
+    }
+
+    if (not_found) {
+        EnterCriticalSection(&st->lock);
+        st->mode = GH_UI_IDLE;
+        snprintf(st->status_line, sizeof(st->status_line), "Git Credential Manager Not Found");
+        snprintf(st->detail_line, sizeof(st->detail_line),
+                 "Automatic browser sign-in requires Git for Windows (Git Credential Manager) OR a custom OAuthClientId in properties/zucomplexconf.inf.");
+        LeaveCriticalSection(&st->lock);
+        gh_post_ui_refresh(st);
+        gh_state_release(st);
+        return 0;
+    }
+
+    char uname[128] = {0}, tok[512] = {0}, err_msg[256] = {0};
+    bool got = false;
+    bool legacy_fallback = (!ran || gcm_exit != 0) &&
+                           (strstr(gcm_out, "is not a git command") != NULL ||
+                            strstr(gcm_out, "unknown option") != NULL ||
+                            strstr(gcm_out, "Unknown option") != NULL);
+
+    if (ran && gcm_exit == 0) {
+        got = gh_read_git_credential(false, st, my_id, uname, sizeof(uname), tok, sizeof(tok),
+                                     err_msg, sizeof(err_msg), &not_found, &cancelled);
+        if (!got && !cancelled && !st->cancelled && st->worker_id == my_id) {
+            got = gh_read_git_credential(true, st, my_id, uname, sizeof(uname), tok, sizeof(tok),
+                                         err_msg, sizeof(err_msg), &not_found, &cancelled);
+        }
+    } else if (legacy_fallback) {
+        got = gh_read_git_credential(true, st, my_id, uname, sizeof(uname), tok, sizeof(tok),
+                                     err_msg, sizeof(err_msg), &not_found, &cancelled);
+    } else {
+        size_t gl = strlen(gcm_out);
+        while (gl > 0 && (gcm_out[gl - 1] == '\r' || gcm_out[gl - 1] == '\n' || gcm_out[gl - 1] == ' ')) {
+            gcm_out[--gl] = '\0';
+        }
+        EnterCriticalSection(&st->lock);
+        st->mode = GH_UI_IDLE;
+        snprintf(st->status_line, sizeof(st->status_line), "GitHub Browser Sign-In Incomplete");
+        snprintf(st->detail_line, sizeof(st->detail_line), "%s",
+                 gcm_out[0] ? gcm_out : "Browser authorization did not complete or was cancelled.");
+        LeaveCriticalSection(&st->lock);
+        gh_post_ui_refresh(st);
+        gh_state_release(st);
+        return 0;
+    }
+
+    if (st->cancelled || cancelled || st->worker_id != my_id) {
+        SecureZeroMemory(tok, sizeof(tok));
+        gh_state_release(st);
+        return 0;
+    }
+
+    if (!got) {
+        EnterCriticalSection(&st->lock);
+        st->mode = GH_UI_IDLE;
+        snprintf(st->status_line, sizeof(st->status_line), "Browser Sign-In Unavailable");
+        snprintf(st->detail_line, sizeof(st->detail_line), "%s", err_msg[0] ? err_msg : "Could not read GitHub session.");
+        LeaveCriticalSection(&st->lock);
+        gh_post_ui_refresh(st);
+        gh_state_release(st);
+        return 0;
+    }
+
+    char login[64] = {0};
+    bool repo_ok = false;
+    DWORD repo_st = 0, user_st = 0;
+    bool user_ok = gh_verify_token_and_repo(tok, login, sizeof(login), &repo_ok, &repo_st, &user_st);
+
+    if (!user_ok && user_st == 401 && !st->cancelled && st->worker_id == my_id) {
+        /* Reject stale token and trigger fresh interactive browser prompt once */
+        gh_reject_git_credential(uname, tok);
+        SecureZeroMemory(tok, sizeof(tok));
+        uname[0] = '\0';
+        if (gh_read_git_credential(true, st, my_id, uname, sizeof(uname), tok, sizeof(tok),
+                                   err_msg, sizeof(err_msg), &not_found, &cancelled) &&
+            !st->cancelled && !cancelled && st->worker_id == my_id) {
+            user_ok = gh_verify_token_and_repo(tok, login, sizeof(login), &repo_ok, &repo_st, &user_st);
+        }
+    }
+
+    if (!st->cancelled && !cancelled && st->worker_id == my_id) {
+        if (user_ok && login[0]) {
+            gh_commit_verified_session(st, my_id, login, tok, repo_ok, repo_st,
+                                       "Connected as @%s (Encrypted Cache Saved)");
+        } else {
+            EnterCriticalSection(&st->lock);
+            st->mode = GH_UI_IDLE;
+            snprintf(st->status_line, sizeof(st->status_line), "GitHub Verification Failed (HTTP %lu)", (unsigned long)user_st);
+            snprintf(st->detail_line, sizeof(st->detail_line),
+                     "GitHub API did not accept the token from Git Credential Manager. Please try again.");
+            LeaveCriticalSection(&st->lock);
+            gh_post_ui_refresh(st);
+        }
+    }
+
+    SecureZeroMemory(tok, sizeof(tok));
+    gh_state_release(st);
+    return 0;
+}
+
+static void gh_sync_buttons(ZCGHAuthState *st) {
+    if (!st || !st->hwnd || !IsWindow(st->hwnd)) return;
+    EnterCriticalSection(&st->lock);
+    zc_gh_ui_mode_t m = st->mode;
+    bool has_code = (st->user_code[0] != '\0');
+    LeaveCriticalSection(&st->lock);
+
+    bool show_code = (m == GH_UI_DEVICE_WAIT && has_code);
+    ZCClayGitHubConnectLayout clay;
+    if (zc_clay_layout_github_connect(540, show_code, 84, &clay) && clay.dialog_height > 0) {
+        RECT cur_rc = {0};
+        GetClientRect(st->hwnd, &cur_rc);
+        if ((cur_rc.right - cur_rc.left) != clay.dialog_width ||
+            (cur_rc.bottom - cur_rc.top) != clay.dialog_height) {
+            RECT wr = { 0, 0, clay.dialog_width, clay.dialog_height };
+            AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
+            SetWindowPos(st->hwnd, NULL, 0, 0, wr.right - wr.left, wr.bottom - wr.top,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if (st->btn_primary && IsWindow(st->btn_primary)) {
+            SetWindowPos(st->btn_primary, NULL, clay.rc_btn_primary.left, clay.rc_btn_primary.top,
+                         clay.rc_btn_primary.right - clay.rc_btn_primary.left,
+                         clay.rc_btn_primary.bottom - clay.rc_btn_primary.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if (st->btn_secondary && IsWindow(st->btn_secondary)) {
+            SetWindowPos(st->btn_secondary, NULL, clay.rc_btn_secondary.left, clay.rc_btn_secondary.top,
+                         clay.rc_btn_secondary.right - clay.rc_btn_secondary.left,
+                         clay.rc_btn_secondary.bottom - clay.rc_btn_secondary.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if (st->btn_close && IsWindow(st->btn_close)) {
+            SetWindowPos(st->btn_close, NULL, clay.rc_btn_close.left, clay.rc_btn_close.top,
+                         clay.rc_btn_close.right - clay.rc_btn_close.left,
+                         clay.rc_btn_close.bottom - clay.rc_btn_close.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    if (m == GH_UI_IDLE) {
+        SetWindowTextA(st->btn_primary, "Sign in via Browser");
+        SetWindowTextA(st->btn_secondary, "Use Local Git Session");
+        SetWindowTextA(st->btn_close, "Close");
+        EnableWindow(st->btn_primary, TRUE);
+        EnableWindow(st->btn_secondary, TRUE);
+        ShowWindow(st->btn_primary, SW_SHOW);
+        ShowWindow(st->btn_secondary, SW_SHOW);
+    } else if (m == GH_UI_DEVICE_WAIT) {
+        SetWindowTextA(st->btn_primary, "Open Browser Login");
+        SetWindowTextA(st->btn_secondary, "Copy Code");
+        SetWindowTextA(st->btn_close, "Cancel");
+        EnableWindow(st->btn_primary, TRUE);
+        EnableWindow(st->btn_secondary, TRUE);
+        ShowWindow(st->btn_primary, SW_SHOW);
+        ShowWindow(st->btn_secondary, SW_SHOW);
+    } else if (m == GH_UI_BUSY) {
+        SetWindowTextA(st->btn_primary, "Working...");
+        SetWindowTextA(st->btn_close, "Cancel");
+        EnableWindow(st->btn_primary, FALSE);
+        EnableWindow(st->btn_secondary, FALSE);
+        ShowWindow(st->btn_primary, SW_SHOW);
+        ShowWindow(st->btn_secondary, SW_SHOW);
+    } else {
+        SetWindowTextA(st->btn_primary, "Verify Access");
+        SetWindowTextA(st->btn_secondary, "Disconnect");
+        SetWindowTextA(st->btn_close, "Close");
+        EnableWindow(st->btn_primary, TRUE);
+        EnableWindow(st->btn_secondary, TRUE);
+        ShowWindow(st->btn_primary, SW_SHOW);
+        ShowWindow(st->btn_secondary, SW_SHOW);
+    }
+    InvalidateRect(st->hwnd, NULL, FALSE);
+}
+
+static void gh_launch_worker(ZCGHAuthState *st, LPTHREAD_START_ROUTINE proc) {
+    InterlockedIncrement(&st->worker_id);
+    InterlockedIncrement(&st->ref_cnt);
+    HANDLE h = CreateThread(NULL, 0, proc, st, 0, NULL);
+    if (h) {
+        CloseHandle(h);
+    } else {
+        gh_state_release(st);
+    }
+}
+
+static LRESULT CALLBACK GitHubConnectModalProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    ZCGHAuthState *st = (ZCGHAuthState*)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+    const zc_theme_colors_t *th = zc_get_theme();
+    bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
+
+    switch (msg) {
+        case WM_CREATE: {
+            CREATESTRUCTA *cs = (CREATESTRUCTA*)lParam;
+            st = (ZCGHAuthState*)cs->lpCreateParams;
+            SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+            if (!st) return 0;
+            st->hwnd = hwnd;
+
+            HINSTANCE hinst = cs->hInstance;
+            st->btn_primary = CreateWindowA("BUTTON", "Sign in via Browser",
+                                            WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                                            0, 0, 178, 30, hwnd, (HMENU)(UINT_PTR)ID_GH_BTN_PRIMARY, hinst, NULL);
+            st->btn_secondary = CreateWindowA("BUTTON", "Use Local Git Session",
+                                              WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                                              0, 0, 178, 30, hwnd, (HMENU)(UINT_PTR)ID_GH_BTN_SECONDARY, hinst, NULL);
+            st->btn_close = CreateWindowA("BUTTON", "Close",
+                                          WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                                          0, 0, 96, 30, hwnd, (HMENU)(UINT_PTR)ID_GH_BTN_CLOSE, hinst, NULL);
+            gh_sync_buttons(st);
+            return 0;
+        }
+
+        case WM_APP_GH_AUTH_EVENT: {
+            if (!st) return 0;
+            if (wParam == 1) {
+                char uri[128] = {0}, code[32] = {0};
+                EnterCriticalSection(&st->lock);
+                snprintf(uri, sizeof(uri), "%s", st->verification_uri);
+                snprintf(code, sizeof(code), "%s", st->user_code);
+                LeaveCriticalSection(&st->lock);
+                gh_copy_to_clipboard(hwnd, code);
+                if (uri[0]) ShellExecuteA(hwnd, "open", uri, NULL, NULL, SW_SHOWNORMAL);
+            }
+            if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+                zc_update_menu_checks(g_ui_state.hwnd);
+            }
+            gh_sync_buttons(st);
+            return 0;
+        }
+
+        case WM_ERASEBKGND:
+            return 1;
+
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+
+            HDC mem_dc = CreateCompatibleDC(hdc);
+            HBITMAP mem_bm = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            HBITMAP old_bm = (HBITMAP)SelectObject(mem_dc, mem_bm);
+
+            HBRUSH bg_br = CreateSolidBrush(th->bar_bg);
+            FillRect(mem_dc, &rc, bg_br);
+            DeleteObject(bg_br);
+            SetBkMode(mem_dc, TRANSPARENT);
+
+            char status_buf[256] = {0};
+            char detail_buf[512] = {0};
+            char ucode_buf[32] = {0};
+            zc_gh_ui_mode_t mode = GH_UI_IDLE;
+            bool repo_checked = false, repo_ok = false, authed = false;
+            if (st) {
+                EnterCriticalSection(&st->lock);
+                mode = st->mode;
+                authed = st->authenticated;
+                repo_checked = st->repo_checked;
+                repo_ok = st->repo_accessible;
+                snprintf(status_buf, sizeof(status_buf), "%s", st->status_line);
+                snprintf(detail_buf, sizeof(detail_buf), "%s", st->detail_line);
+                snprintf(ucode_buf, sizeof(ucode_buf), "%s", st->user_code);
+                LeaveCriticalSection(&st->lock);
+            }
+
+            bool show_code = (mode == GH_UI_DEVICE_WAIT && ucode_buf[0]);
+            ZCClayGitHubConnectLayout clay;
+            zc_clay_layout_github_connect(rc.right > 0 ? rc.right : 540, show_code, 84, &clay);
+
+            SetTextColor(mem_dc, th->text_accent_blue);
+            SelectObject(mem_dc, g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            DrawTextA(mem_dc, "Connect to GitHub", -1, &clay.rc_title, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+
+            SetTextColor(mem_dc, th->text_secondary);
+            SelectObject(mem_dc, g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            DrawTextA(mem_dc, "Save an encrypted GitHub login session for Full beta-tester updates.",
+                      -1, &clay.rc_subtitle, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+            COLORREF card_bg = is_dark ? RGB(26, 32, 44) : RGB(255, 255, 255);
+            COLORREF card_border = is_dark ? RGB(48, 58, 78) : RGB(212, 220, 232);
+            HBRUSH c_br = CreateSolidBrush(card_bg);
+            HPEN c_pen = CreatePen(PS_SOLID, 1, card_border);
+            HBRUSH old_c_br = (HBRUSH)SelectObject(mem_dc, c_br);
+            HPEN old_c_pen = (HPEN)SelectObject(mem_dc, c_pen);
+            RoundRect(mem_dc, clay.rc_card.left, clay.rc_card.top, clay.rc_card.right, clay.rc_card.bottom, 8, 8);
+            SelectObject(mem_dc, old_c_pen);
+            SelectObject(mem_dc, old_c_br);
+            DeleteObject(c_pen);
+            DeleteObject(c_br);
+
+            COLORREF hdr_col = th->text_primary;
+            if (mode == GH_UI_CONNECTED && authed) {
+                hdr_col = (!repo_checked || repo_ok) ? th->text_accent_green : RGB(230, 165, 50);
+            }
+            SetTextColor(mem_dc, hdr_col);
+            SelectObject(mem_dc, g_ui_state.font_primary_bold ? g_ui_state.font_primary_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            DrawTextA(mem_dc, status_buf, -1, &clay.rc_status, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+            if (show_code) {
+                HBRUSH code_br = CreateSolidBrush(is_dark ? RGB(36, 44, 60) : RGB(235, 242, 252));
+                FillRect(mem_dc, &clay.rc_code_box, code_br);
+                DeleteObject(code_br);
+                SetTextColor(mem_dc, th->text_accent_blue);
+                SelectObject(mem_dc, g_ui_state.font_title_bold ? g_ui_state.font_title_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+                DrawTextA(mem_dc, ucode_buf, -1, &clay.rc_code_box, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+            }
+
+            SetTextColor(mem_dc, th->text_secondary);
+            SelectObject(mem_dc, g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            DrawTextA(mem_dc, detail_buf, -1, &clay.rc_detail, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+
+            BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem_dc, 0, 0, SRCCOPY);
+            SelectObject(mem_dc, old_bm);
+            DeleteObject(mem_bm);
+            DeleteDC(mem_dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        case WM_DRAWITEM: {
+            LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
+            if (dis->CtlType == ODT_BUTTON) {
+                bool is_pressed = (dis->itemState & ODS_SELECTED) != 0;
+                bool is_disabled = (dis->itemState & ODS_DISABLED) != 0;
+                bool is_primary = (dis->CtlID == ID_GH_BTN_PRIMARY);
+                COLORREF bg_col, border_col, txt_col;
+                if (is_primary && !is_disabled) {
+                    bg_col = is_pressed ? (is_dark ? RGB(72, 145, 210) : RGB(18, 70, 140)) : th->text_accent_blue;
+                    border_col = bg_col;
+                    txt_col = is_dark ? RGB(12, 15, 20) : RGB(255, 255, 255);
+                } else {
+                    bg_col = is_pressed ? th->btn_bg_pressed : th->btn_bg;
+                    border_col = th->btn_border;
+                    txt_col = is_disabled ? th->text_secondary : th->btn_text;
+                }
+
+                HBRUSH bg_brush = CreateSolidBrush(bg_col);
+                FillRect(dis->hDC, &dis->rcItem, bg_brush);
+                DeleteObject(bg_brush);
+
+                HPEN pen = CreatePen(PS_SOLID, 1, border_col);
+                HPEN old_pen = (HPEN)SelectObject(dis->hDC, pen);
+                SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
+                RoundRect(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom, 4, 4);
+                SelectObject(dis->hDC, old_pen);
+                DeleteObject(pen);
+
+                char text[64] = {0};
+                GetWindowTextA(dis->hwndItem, text, sizeof(text));
+                SetBkMode(dis->hDC, TRANSPARENT);
+                SetTextColor(dis->hDC, txt_col);
+                SelectObject(dis->hDC, (is_primary && g_ui_state.font_primary_bold) ? g_ui_state.font_primary_bold :
+                             (g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT)));
+
+                RECT rc_t = dis->rcItem;
+                if (is_pressed) { rc_t.left += 1; rc_t.top += 1; }
+                DrawTextA(dis->hDC, text, -1, &rc_t, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+                return TRUE;
+            }
+            break;
+        }
+
+        case WM_COMMAND: {
+            if (!st) break;
+            int cmd = LOWORD(wParam);
+            if (cmd == ID_GH_BTN_PRIMARY) {
+                EnterCriticalSection(&st->lock);
+                zc_gh_ui_mode_t m = st->mode;
+                char uri[128] = {0};
+                snprintf(uri, sizeof(uri), "%s", st->verification_uri);
+                if (m == GH_UI_IDLE) {
+                    st->mode = GH_UI_BUSY;
+                    snprintf(st->status_line, sizeof(st->status_line), "Starting GitHub Browser Sign-In...");
+                    snprintf(st->detail_line, sizeof(st->detail_line), "Launching GitHub browser authorization...");
+                    LeaveCriticalSection(&st->lock);
+                    gh_sync_buttons(st);
+                    gh_launch_worker(st, gh_browser_login_thread);
+                } else if (m == GH_UI_DEVICE_WAIT) {
+                    LeaveCriticalSection(&st->lock);
+                    if (uri[0]) ShellExecuteA(hwnd, "open", uri, NULL, NULL, SW_SHOWNORMAL);
+                } else if (m == GH_UI_CONNECTED) {
+                    st->mode = GH_UI_BUSY;
+                    snprintf(st->status_line, sizeof(st->status_line), "Verifying Repository Access...");
+                    snprintf(st->detail_line, sizeof(st->detail_line), "Checking private ZuCompleluxe repository access...");
+                    LeaveCriticalSection(&st->lock);
+                    gh_sync_buttons(st);
+                    gh_launch_worker(st, gh_verify_existing_thread);
+                } else {
+                    LeaveCriticalSection(&st->lock);
+                }
+                return 0;
+            } else if (cmd == ID_GH_BTN_SECONDARY) {
+                EnterCriticalSection(&st->lock);
+                zc_gh_ui_mode_t m = st->mode;
+                char code[32] = {0};
+                snprintf(code, sizeof(code), "%s", st->user_code);
+                if (m == GH_UI_IDLE) {
+                    st->mode = GH_UI_BUSY;
+                    snprintf(st->status_line, sizeof(st->status_line), "Importing Local Git Account...");
+                    snprintf(st->detail_line, sizeof(st->detail_line), "Reading Git Credential Manager session for github.com...");
+                    LeaveCriticalSection(&st->lock);
+                    gh_sync_buttons(st);
+                    gh_launch_worker(st, gh_local_git_thread);
+                } else if (m == GH_UI_DEVICE_WAIT) {
+                    LeaveCriticalSection(&st->lock);
+                    gh_copy_to_clipboard(hwnd, code);
+                } else if (m == GH_UI_CONNECTED) {
+                    zc_config_clear_github_session();
+                    st->authenticated = false;
+                    st->session_changed = false;
+                    st->repo_checked = false;
+                    st->repo_accessible = false;
+                    st->username[0] = '\0';
+                    st->mode = GH_UI_IDLE;
+                    snprintf(st->status_line, sizeof(st->status_line), "Not connected");
+                    snprintf(st->detail_line, sizeof(st->detail_line),
+                             "Cached GitHub session removed. Full updates require an authorized beta-tester account.");
+                    LeaveCriticalSection(&st->lock);
+                    if (g_ui_state.hwnd && IsWindow(g_ui_state.hwnd)) {
+                        zc_update_menu_checks(g_ui_state.hwnd);
+                    }
+                    gh_sync_buttons(st);
+                } else {
+                    LeaveCriticalSection(&st->lock);
+                }
+                return 0;
+            } else if (cmd == ID_GH_BTN_CLOSE || cmd == IDCANCEL) {
+                EnterCriticalSection(&st->lock);
+                zc_gh_ui_mode_t m = st->mode;
+                if (m == GH_UI_DEVICE_WAIT || m == GH_UI_BUSY) {
+                    InterlockedIncrement(&st->worker_id);
+                    st->mode = st->authenticated ? GH_UI_CONNECTED : GH_UI_IDLE;
+                    if (!st->authenticated) {
+                        snprintf(st->status_line, sizeof(st->status_line), "Sign-In Cancelled");
+                        snprintf(st->detail_line, sizeof(st->detail_line), "Choose Sign in via Browser or Use Local Git Session to connect.");
+                    }
+                    LeaveCriticalSection(&st->lock);
+                    gh_sync_buttons(st);
+                    return 0;
+                }
+                LeaveCriticalSection(&st->lock);
+                st->is_done = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_CLOSE:
+            if (st) {
+                st->cancelled = 1;
+                InterlockedIncrement(&st->worker_id);
+                st->is_done = true;
+            }
+            DestroyWindow(hwnd);
+            return 0;
+
+        case WM_DESTROY:
+            if (st) {
+                st->cancelled = 1;
+                InterlockedIncrement(&st->worker_id);
+                st->hwnd = NULL;
+                st->is_done = true;
+            }
+            return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+bool zc_show_github_connect_dialog(HWND parent_hwnd) {
+    HINSTANCE hinst = GetModuleHandle(NULL);
+    static bool s_gh_class_registered = false;
+    if (!s_gh_class_registered) {
+        WNDCLASSA wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.lpfnWndProc = GitHubConnectModalProc;
+        wc.hInstance = hinst;
+        wc.lpszClassName = "ZCGitHubConnectModal";
+        wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+        RegisterClassA(&wc);
+        s_gh_class_registered = true;
+    }
+
+    ZCGHAuthState *st = (ZCGHAuthState*)calloc(1, sizeof(ZCGHAuthState));
+    if (!st) return false;
+    st->ref_cnt = 1;
+    InitializeCriticalSection(&st->lock);
+
+    char user[64] = {0};
+    if (zc_config_get_github_session(user, sizeof(user), NULL, 0) && user[0]) {
+        st->authenticated = true;
+        st->mode = GH_UI_CONNECTED;
+        snprintf(st->username, sizeof(st->username), "%s", user);
+        snprintf(st->status_line, sizeof(st->status_line), "Connected as @%s", user);
+        snprintf(st->detail_line, sizeof(st->detail_line),
+                 "Encrypted session is cached in properties/zucomplexconf.inf. Click 'Verify Access' to confirm private repository permissions.");
+    } else {
+        st->authenticated = false;
+        st->mode = GH_UI_IDLE;
+        snprintf(st->status_line, sizeof(st->status_line), "Not connected");
+        snprintf(st->detail_line, sizeof(st->detail_line),
+                 "Connect a GitHub account to access private beta-tester releases for ZuCompleluxe Full Edition. Non-beta-testers can use ZuCompleluxe Lite without logging in.");
+    }
+
+    ZCClayGitHubConnectLayout clay;
+    zc_clay_layout_github_connect(540, false, 84, &clay);
+    int client_w = clay.dialog_width > 0 ? clay.dialog_width : 540;
+    int client_h = clay.dialog_height > 0 ? clay.dialog_height : 300;
+    RECT rc_dlg = { 0, 0, client_w, client_h };
+    AdjustWindowRectEx(&rc_dlg, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
+    int final_w = rc_dlg.right - rc_dlg.left;
+    int final_h = rc_dlg.bottom - rc_dlg.top;
+
+    HWND hwnd_owner = (parent_hwnd && IsWindow(parent_hwnd)) ? parent_hwnd : g_ui_state.hwnd;
+    RECT rc_parent = {0};
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        GetWindowRect(hwnd_owner, &rc_parent);
+    } else {
+        GetWindowRect(GetDesktopWindow(), &rc_parent);
+    }
+    int cx = rc_parent.left + ((rc_parent.right - rc_parent.left) - final_w) / 2;
+    int cy = rc_parent.top + ((rc_parent.bottom - rc_parent.top) - final_h) / 2;
+
+    BOOL parent_was_enabled = TRUE;
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        parent_was_enabled = IsWindowEnabled(hwnd_owner);
+        if (parent_was_enabled) EnableWindow(hwnd_owner, FALSE);
+    }
+
+    HWND hdlg = CreateWindowExA(
+        WS_EX_DLGMODALFRAME, "ZCGitHubConnectModal",
+        "Connect to GitHub",
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+        cx, cy, final_w, final_h, hwnd_owner, NULL, hinst, st
+    );
+
+    update_window_theme_attributes(hdlg, g_ui_state.theme == ZC_THEME_DARK);
+
+    MSG msg;
+    while (!st->is_done && IsWindow(hdlg) && GetMessageA(&msg, NULL, 0, 0)) {
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+            PostMessageA(hdlg, WM_COMMAND, ID_GH_BTN_CLOSE, 0);
+            continue;
+        }
+        if (!IsDialogMessageA(hdlg, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+    }
+
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        if (parent_was_enabled) EnableWindow(hwnd_owner, TRUE);
+        SetForegroundWindow(hwnd_owner);
+        SetFocus(hwnd_owner);
+    }
+
+    bool res = st->session_changed && (!st->repo_checked || st->repo_accessible) && zc_config_has_github_session();
+    gh_state_release(st);
+    return res;
 }

@@ -459,6 +459,12 @@ struct ZC_EngineCoords {
     int mm_btn5_x, mm_btn5_y;
     int mm_hat_x, mm_hat_y;
     int mm_eyes_x, mm_eyes_y;
+    int frog_eyes_offset_x, frog_eyes_offset_y, frog_eyes_rot_x, frog_eyes_rot_y;
+    int frog_tongue_offset_x, frog_tongue_offset_y, frog_tongue_rot_x, frog_tongue_rot_y, frog_tongue_rest_len;
+    int frog_next_ball_offset_x, frog_next_ball_offset_y, frog_next_ball_rot_x, frog_next_ball_rot_y;
+    int frog_mouth_ball_offset_x, frog_mouth_ball_offset_y;
+    int frog_body_bottom_offset_x, frog_body_bottom_offset_y, frog_body_bottom_rot_x, frog_body_bottom_rot_y;
+    int frog_body_top_offset_x, frog_body_top_offset_y, frog_body_top_rot_x, frog_body_top_rot_y;
 };
 
 struct ZC_AdvDoorBase {
@@ -580,6 +586,18 @@ bool zc_generate_populated_layout_xml(
     coords.mm_btn5_x       = 496; coords.mm_btn5_y       = 315;
     coords.mm_hat_x        = 188; coords.mm_hat_y        = 247;
     coords.mm_eyes_x       = 191; coords.mm_eyes_y       = 331;
+    coords.frog_eyes_offset_x = -29; coords.frog_eyes_offset_y = -12;
+    coords.frog_eyes_rot_x = 29;     coords.frog_eyes_rot_y = 12;
+    coords.frog_tongue_offset_x = -16; coords.frog_tongue_offset_y = -3;
+    coords.frog_tongue_rot_x = 16;     coords.frog_tongue_rot_y = 3;
+    coords.frog_tongue_rest_len = 37;
+    coords.frog_next_ball_offset_x = -7; coords.frog_next_ball_offset_y = -32;
+    coords.frog_next_ball_rot_x = 7;     coords.frog_next_ball_rot_y = 32;
+    coords.frog_mouth_ball_offset_x = 1; coords.frog_mouth_ball_offset_y = 25;
+    coords.frog_body_bottom_offset_x = -54; coords.frog_body_bottom_offset_y = -54;
+    coords.frog_body_bottom_rot_x = 54;     coords.frog_body_bottom_rot_y = 54;
+    coords.frog_body_top_offset_x = -23;    coords.frog_body_top_offset_y = -42;
+    coords.frog_body_top_rot_x = 23;        coords.frog_body_top_rot_y = 42;
 
     // Scan Zuma.exe or Zuma.exe.bak for engine coordinates
     char exe_path[MAX_PATH];
@@ -677,6 +695,66 @@ bool zc_generate_populated_layout_xml(
                         coords.mm_eyes_x = *(const int32_t *)p;
                         coords.mm_eyes_y = *(const int32_t *)(p + 5);
                     }
+                    p = zc_find_pat(buf, sz, "55 8B EC 83 EC 18 53 56 57 6A 00 8B F1");
+                    if (p && (size_t)((p - buf) + 0x200) <= (size_t)sz) {
+                        if (p[0x1C] == 0x6A && p[0x1E] == 0x6A &&
+                            p[0x29] == 0x83 && p[0x2A] == 0xEB &&
+                            p[0x30] == 0x83 && p[0x31] == 0xEF) {
+                            int bot_ry = (int)(signed char)p[0x1D];
+                            int bot_rx = (int)(signed char)p[0x1F];
+                            int bot_oy = -(int)(signed char)p[0x2B];
+                            int bot_ox = -(int)(signed char)p[0x32];
+                            coords.frog_body_bottom_rot_y = bot_ry;
+                            coords.frog_body_bottom_rot_x = bot_rx;
+                            coords.frog_body_bottom_offset_y = bot_oy;
+                            coords.frog_body_bottom_offset_x = bot_ox;
+
+                            if (p[0x8D] == 0xB8 && p[0x9E] == 0xB8 && p[0xAE] == 0xBA &&
+                                p[0xB6] == 0x6A && p[0xC1] == 0x8D && p[0xC2] == 0x47) {
+                                int tongue_eax = *(const int32_t *)(p + 0x8E);
+                                int tongue_rest = *(const int32_t *)(p + 0x9F);
+                                int tongue_edx = *(const int32_t *)(p + 0xAF);
+                                coords.frog_tongue_offset_y = bot_oy + tongue_eax;
+                                coords.frog_tongue_rest_len = tongue_rest;
+                                coords.frog_tongue_rot_y = tongue_edx - tongue_eax;
+                                coords.frog_tongue_rot_x = (int)(signed char)p[0xB7];
+                                coords.frog_tongue_offset_x = bot_ox + (int)(signed char)p[0xC3];
+                            }
+                            if (p[0x128] == 0x6A && p[0x12A] == 0x6A &&
+                                p[0x132] == 0x8D && p[0x133] == 0x43 &&
+                                p[0x13C] == 0x8D && p[0x13D] == 0x57) {
+                                coords.frog_next_ball_rot_y = (int)(signed char)p[0x129];
+                                coords.frog_next_ball_rot_x = (int)(signed char)p[0x12B];
+                                coords.frog_next_ball_offset_y = bot_oy + (int)(signed char)p[0x134];
+                                coords.frog_next_ball_offset_x = bot_ox + (int)(signed char)p[0x13E];
+                            }
+                            if (p[0x16A] == 0x6A && p[0x16C] == 0x6A &&
+                                p[0x174] == 0x8D && p[0x175] == 0x43 &&
+                                p[0x178] == 0x8D && p[0x179] == 0x4F) {
+                                coords.frog_body_top_rot_y = (int)(signed char)p[0x16B];
+                                coords.frog_body_top_rot_x = (int)(signed char)p[0x16D];
+                                coords.frog_body_top_offset_y = bot_oy + (int)(signed char)p[0x176];
+                                coords.frog_body_top_offset_x = bot_ox + (int)(signed char)p[0x17A];
+                            }
+                            if (p[0x1EA] == 0x6A && p[0x1EC] == 0x6A &&
+                                p[0x1F1] == 0x83 && p[0x1F2] == 0xC3 &&
+                                p[0x1FB] == 0x83 && p[0x1FC] == 0xC7) {
+                                coords.frog_eyes_rot_y = (int)(signed char)p[0x1EB];
+                                coords.frog_eyes_rot_x = (int)(signed char)p[0x1ED];
+                                coords.frog_eyes_offset_y = bot_oy + (int)(signed char)p[0x1F3];
+                                coords.frog_eyes_offset_x = bot_ox + (int)(signed char)p[0x1FD];
+                            }
+                        }
+                    }
+                    p = zc_find_pat(buf, sz, "55 8B EC 83 EC 10 56 8B F1 8B 56 2C 85 D2");
+                    if (p && (size_t)((p - buf) + 0x35) <= (size_t)sz) {
+                        if (p[0x20] == 0x8D && p[0x21] == 0x41) {
+                            coords.frog_mouth_ball_offset_y = (int)(signed char)p[0x22];
+                        }
+                        if (p[0x31] == 0x40) coords.frog_mouth_ball_offset_x = 1;
+                        else if (p[0x31] == 0x48) coords.frog_mouth_ball_offset_x = -1;
+                        else if (p[0x31] == 0x90) coords.frog_mouth_ball_offset_x = 0;
+                    }
                 }
                 free(buf);
             }
@@ -709,6 +787,8 @@ bool zc_generate_populated_layout_xml(
     int frog_y = complete_cy;
     int frog_target_x = stage_cx;
     int frog_target_y = 200 + delta_y;
+    int help_bottom_y = target_h - 48 + 5;
+    if (help_bottom_y < 0) help_bottom_y = 0;
 
     fprintf(f_out, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n");
     fprintf(f_out, "<!--\r\n");
@@ -962,9 +1042,9 @@ bool zc_generate_populated_layout_xml(
     fprintf(f_out, "        <SwapClick x=\"%d\" y=\"%d\" />\r\n", ZC_SC(560), ZC_SC(55));
     fprintf(f_out, "        <SwapMouse x=\"%d\" y=\"%d\" />\r\n", ZC_SC(580), ZC_SC(60));
     fprintf(f_out, "        <BallTarget x=\"%d\" y=\"%d\" />\r\n", ZC_SC(240), ZC_SC(160));
-    fprintf(f_out, "        <DontShowCheckbox x=\"%d\" y=\"%d\" />\r\n", ZC_SC(14), ZC_SC(430));
-    fprintf(f_out, "        <DoneBtn x=\"%d\" y=\"%d\" w=\"%d\" h=\"%d\" />\r\n",
-            ZC_SC(450), ZC_SC(430), ZC_SC(180), ZC_SC(44));
+    fprintf(f_out, "        <DontShowCheckbox x=\"%d\" y=\"%d\" />\r\n", ZC_SC(14), help_bottom_y);
+    fprintf(f_out, "        <DoneBtn x=\"%d\" y=\"%d\" w=\"%d\" h=\"48\" />\r\n",
+            ZC_SC(450), help_bottom_y, ZC_SC(180));
     fprintf(f_out, "        <DevTemple5 x=\"%d\" y=\"%d\" />\r\n", ZC_SC(225), ZC_SC(114));
     fprintf(f_out, "        <DevMouseM x=\"%d\" y=\"%d\" />\r\n", ZC_SC(465), ZC_SC(145));
     fprintf(f_out, "    </HelpScreen>\r\n\r\n");
@@ -993,12 +1073,29 @@ bool zc_generate_populated_layout_xml(
     fprintf(f_out, "        <GauntBullets x=\"%d\" y=\"%d\" spacing=\"%d\" />\r\n", ZC_SC(343), ZC_SC(132), ZC_SC(21));
     fprintf(f_out, "        <CheatHeader y=\"%d\" />\r\n", ZC_SC(282));
     fprintf(f_out, "        <CheatBullets x=\"%d\" y=\"%d\" spacing=\"%d\" />\r\n", ZC_SC(30), ZC_SC(304), ZC_SC(18));
-    fprintf(f_out, "        <DemoBalls x=\"%d\" y=\"%d\" spacing=\"%d\" />\r\n", ZC_SC(478), ZC_SC(295), ZC_SC(32));
+    fprintf(f_out, "        <DemoBalls x=\"%d\" y=\"%d\" spacing=\"32\" />\r\n", ZC_SC(478), ZC_SC(295));
     fprintf(f_out, "        <DemoMouse x=\"%d\" y=\"%d\" />\r\n", ZC_SC(508), ZC_SC(350));
     fprintf(f_out, "        <DemoClick x=\"%d\" y=\"%d\" />\r\n", ZC_SC(458), ZC_SC(362));
     fprintf(f_out, "        <DemoClear x=\"%d\" y=\"%d\" />\r\n", ZC_SC(478), ZC_SC(303));
     fprintf(f_out, "        <DevDialog width=\"%d\" minTop=\"%d\" />\r\n", ZC_SC(380), ZC_SC(10));
-    fprintf(f_out, "    </DevHelpScreen>\r\n");
+    fprintf(f_out, "    </DevHelpScreen>\r\n\r\n");
+    fprintf(f_out, "    <!-- ===================================================================== -->\r\n");
+    fprintf(f_out, "    <!-- 18. In-Game Frog Shooter Components & Offsets (1:1 Unscaled Pixels)  -->\r\n");
+    fprintf(f_out, "    <!-- ===================================================================== -->\r\n");
+    fprintf(f_out, "    <FrogShooter>\r\n");
+    fprintf(f_out, "        <Eyes offsetX=\"%d\" offsetY=\"%d\" rotCenterX=\"%d\" rotCenterY=\"%d\" />\r\n",
+            coords.frog_eyes_offset_x, coords.frog_eyes_offset_y, coords.frog_eyes_rot_x, coords.frog_eyes_rot_y);
+    fprintf(f_out, "        <Tongue offsetX=\"%d\" offsetY=\"%d\" rotCenterX=\"%d\" rotCenterY=\"%d\" restLen=\"%d\" />\r\n",
+            coords.frog_tongue_offset_x, coords.frog_tongue_offset_y, coords.frog_tongue_rot_x, coords.frog_tongue_rot_y, coords.frog_tongue_rest_len);
+    fprintf(f_out, "        <NextBall offsetX=\"%d\" offsetY=\"%d\" rotCenterX=\"%d\" rotCenterY=\"%d\" />\r\n",
+            coords.frog_next_ball_offset_x, coords.frog_next_ball_offset_y, coords.frog_next_ball_rot_x, coords.frog_next_ball_rot_y);
+    fprintf(f_out, "        <MouthBall offsetX=\"%d\" offsetY=\"%d\" />\r\n",
+            coords.frog_mouth_ball_offset_x, coords.frog_mouth_ball_offset_y);
+    fprintf(f_out, "        <BodyBottom offsetX=\"%d\" offsetY=\"%d\" rotCenterX=\"%d\" rotCenterY=\"%d\" />\r\n",
+            coords.frog_body_bottom_offset_x, coords.frog_body_bottom_offset_y, coords.frog_body_bottom_rot_x, coords.frog_body_bottom_rot_y);
+    fprintf(f_out, "        <BodyTop offsetX=\"%d\" offsetY=\"%d\" rotCenterX=\"%d\" rotCenterY=\"%d\" />\r\n",
+            coords.frog_body_top_offset_x, coords.frog_body_top_offset_y, coords.frog_body_top_rot_x, coords.frog_body_top_rot_y);
+    fprintf(f_out, "    </FrogShooter>\r\n");
     fprintf(f_out, "</Layout>\r\n");
 
 #undef ZC_SC

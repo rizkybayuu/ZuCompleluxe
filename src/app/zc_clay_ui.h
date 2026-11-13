@@ -86,6 +86,8 @@ typedef struct {
     char zuma_exe_name[MAX_PATH];
     bool is_valid_dir;
     bool is_patched;
+    bool is_game_running;
+    DWORD game_pid;
 
     /* Resolution & Dropdown selection */
     zc_res_preset_t res_preset;
@@ -108,6 +110,13 @@ typedef struct {
     int comp_hovered_idx;
     bool show_blue_warning_modal;
 
+    /* Saved Patch-Only configuration (preserved across Full-Game toggles & restarts) */
+    zc_res_preset_t patch_only_res_preset;
+    int patch_only_w;
+    int patch_only_h;
+    bool patch_only_official_spheres;
+    bool patch_only_comp_checked[ZC_COMP_COUNT];
+
     /* Patching state */
     bool is_patching;
     bool patch_success;
@@ -115,13 +124,18 @@ typedef struct {
     char status_text[256];
 
     /* Log buffer */
-    char log_lines[128][160];
+    char log_lines[128][256];
     int log_count;
     int log_scroll;
     int log_vis_lines;
+    int log_scroll_x;
+    int log_max_scroll_x;
     bool is_dragging_scroll;
+    bool is_dragging_hscroll;
     int drag_start_y;
     int drag_start_scroll;
+    int drag_start_x;
+    int drag_start_scroll_x;
 
     /* Mouse & layout */
     int mouse_x;
@@ -156,15 +170,20 @@ void zc_ui_set_dimensions(int width, int height);
 void zc_ui_set_mouse(int x, int y, bool is_down);
 void zc_ui_handle_click(int x, int y);
 void zc_ui_handle_mouse_wheel(int delta, bool is_shift_down, bool is_ctrl_down);
+void zc_ui_handle_mouse_hwheel(int delta);
 void zc_ui_handle_char(char ch);
 void zc_ui_handle_keydown(int vk);
 void zc_ui_render(HDC hdc);
 void zc_ui_log(const char *msg);
 void zc_ui_set_theme(zc_theme_t theme);
+void zc_ui_sanitize_omitted_components(void);
 void zc_ui_trigger_patch(void);
 void zc_ui_trigger_restore(void);
 void zc_ui_trigger_launch(void);
+void zc_ui_poll_game_status(void);
 void zc_ui_browse_folder(void);
+bool zc_ui_pick_folder(HWND owner, const char *initial_dir, char *out_path, size_t out_sz);
+void zc_ui_set_zuma_dir(const char *new_dir);
 bool zc_ui_save_screenshot(const char *bmp_path);
 
 /* Declarative Clay Modal Layouts (100% Parity with ZuPather) */
@@ -172,6 +191,8 @@ typedef struct {
     RECT rc_badge;
     RECT rc_header;
     RECT rc_body;
+    RECT rc_chk_session;
+    RECT rc_chk_perm;
     RECT rc_btn_primary;
     RECT rc_btn_cancel;
     int  dialog_width;
@@ -182,10 +203,160 @@ bool zc_clay_layout_modal(
     int width,
     int hdr_h,
     int body_h,
+    bool has_checkboxes,
     bool has_cancel,
     int btn_w,
     int btn_h,
     ZCClayModalLayout *out_layout
+);
+
+/* Settings & Preferences Layout (100% Parity with ZuPather) */
+typedef struct {
+    RECT rc_header_title;
+    RECT rc_header_sub;
+
+    RECT rc_card_behavior;
+    RECT rc_chk_remember;
+    RECT rc_desc_remember;
+    RECT rc_chk_autoscroll;
+    RECT rc_desc_autoscroll;
+    RECT rc_chk_min_launch;
+    RECT rc_desc_min_launch;
+
+    RECT rc_card_workspace;
+    RECT rc_lbl_theme;
+    RECT rc_combo_theme;
+    RECT rc_lbl_auto_update;
+    RECT rc_combo_auto_update;
+    RECT rc_chk_auto_apply_preset;
+    RECT rc_lbl_zuma_dir;
+    RECT rc_txt_zuma_dir;
+    RECT rc_btn_change_zuma;
+
+    RECT rc_card_safeguards;
+    RECT rc_safeguard_label;
+    RECT rc_safeguard_combo;
+    RECT rc_safeguard_chk_session;
+    RECT rc_safeguard_chk_perm;
+    RECT rc_safeguard_btn_reset_all;
+
+    RECT rc_btn_reset_defaults;
+    RECT rc_btn_cancel;
+    RECT rc_btn_save;
+
+    int  dialog_width;
+    int  dialog_height;
+} ZCClayPrefLayout;
+
+bool zc_clay_layout_preferences(
+    int width,
+    int top_offset,
+    bool is_lite,
+    ZCClayPrefLayout *out_layout
+);
+
+/* Dedicated Patch Presets Manager Layout */
+typedef struct {
+    RECT rc_title;
+    RECT rc_subtitle;
+
+    RECT rc_card_presets;
+    RECT rc_card_presets_hdr;
+    RECT rc_dirty_badge;
+    RECT rc_lbl_list;
+    RECT rc_lbl_count;
+    RECT rc_list_box;
+    RECT rc_btn_create;
+
+    RECT rc_lbl_editor;
+    RECT rc_editor_box;
+    RECT rc_lbl_name;
+    RECT rc_edit_name;
+    RECT rc_lbl_mode;
+    RECT rc_mode[2];
+    RECT rc_lbl_res;
+    RECT rc_res[3];
+    RECT rc_lbl_size;
+    RECT rc_edit_w;
+    RECT rc_lbl_x;
+    RECT rc_edit_h;
+    RECT rc_lbl_unit;
+    RECT rc_lbl_sph;
+    RECT rc_sph[2];
+    RECT rc_sph_lite;
+    RECT rc_lbl_comp;
+    RECT rc_val_comp;
+    RECT rc_btn_sync_main;
+    RECT rc_btn_save;
+    RECT rc_btn_apply;
+    RECT rc_btn_delete;
+
+    RECT rc_footer_txt;
+    RECT rc_btn_close;
+
+    int  dialog_width;
+    int  dialog_height;
+} ZCClayPresetsLayout;
+
+bool zc_clay_layout_presets(
+    int width,
+    int top_offset,
+    bool is_lite,
+    ZCClayPresetsLayout *out_layout
+);
+
+typedef struct {
+    RECT rc_badge;
+    RECT rc_title;
+    RECT rc_msg;
+    RECT rc_pbar;
+    int  dialog_width;
+    int  dialog_height;
+} ZCClayUpdateStatusLayout;
+
+bool zc_clay_layout_update_status(
+    int width,
+    bool has_progress,
+    ZCClayUpdateStatusLayout *out_layout
+);
+
+typedef struct {
+    RECT rc_title;
+    RECT rc_ver;
+    RECT rc_notes_card;
+    RECT rc_notes_text;
+    RECT rc_btn_now;
+    RECT rc_btn_github;
+    RECT rc_btn_later;
+    int  dialog_width;
+    int  dialog_height;
+} ZCClayUpdatePromptLayout;
+
+bool zc_clay_layout_update_prompt(
+    int width,
+    int notes_h,
+    ZCClayUpdatePromptLayout *out_layout
+);
+
+typedef struct {
+    RECT rc_title;
+    RECT rc_subtitle;
+    RECT rc_card;
+    RECT rc_status;
+    RECT rc_code_box;
+    RECT rc_detail;
+    RECT rc_btn_primary;
+    RECT rc_btn_secondary;
+    RECT rc_btn_close;
+    int  dialog_width;
+    int  dialog_height;
+} ZCClayGitHubConnectLayout;
+
+bool zc_clay_layout_github_connect(
+    int width,
+    bool show_code_box,
+    int detail_h,
+    ZCClayGitHubConnectLayout *out_layout
 );
 
 typedef struct {

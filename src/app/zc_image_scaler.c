@@ -1881,10 +1881,20 @@ bool zc_generate_powerups(const char *target_zuma_dir, const bool *comp_checked,
         { "Brown",  "Black" }
     };
     static const char *types[5] = { "Accuracy", "Backwards", "Bomb", "Light", "Slow" };
+    static const int comp_map[6][5] = {
+        { 24, 29, 34, 39, 44 },    /* Orange */
+        { 23, 28, 33, 38, 43 },    /* Navy   */
+        { 22, 27, 32, 37, 42 },    /* Cyan   */
+        { 20, 25, 30, 35, 40 },    /* Black  */
+        { 21, 26, 31, 36, 41 },    /* Cream  */
+        { 125, 126, 127, 128, 129 } /* Brown  */
+    };
 
     int count = 0;
     for (int p = 0; p < 6; ++p) {
         for (int t = 0; t < 5; ++t) {
+            int cidx = comp_map[p][t];
+            if (comp_checked && !comp_checked[cidx]) continue;
             char src_path[MAX_PATH], dst_path[MAX_PATH], tbl_name[128];
             snprintf(src_path, sizeof(src_path), "%s\\ba%s%s.gif", img_dir, types[t], pairs[p].src_col);
             snprintf(dst_path, sizeof(dst_path), "%s\\ba%s%s.gif", img_dir, types[t], pairs[p].dst_col);

@@ -67,6 +67,8 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Dual segmented operational modes:
     - **Full-Game Mode**: Standard locked turnkey Compleluxe 1200x675 HD (16:9) modded game package with bundled custom stages (1-1 to 1-6), official handcrafted spheres, and locked component dependencies.
     - **Patch-Only Mode**: Fully customizable mode defaulting to 640x480 vanilla with selectable resolution presets, manual W x H inputs, 2 authentic Ball Spheres methods (Official Handcrafted Extra Spheres vs Legacy Algorithmic Color Transformation), and granular checklist controls.
+  - **Separated Preferences & Patch Presets**: Independent **Preferences** (theme, auto-update, console behavior, safeguards, optional GitHub account sign-in) and **Patch Presets** dialogs matching ZuPather styling.
+  - **Detailed Diagnostic Console & Active Game Process Safeguard**: Automatically inspects `Zuma.exe` (PE32 + size), all 5 core asset directories, and `.zdata/.zldr` patch signatures at startup and `Browse...`; monitors running `Zuma.exe` instances in real time (`Quit Game` red button + 50% opacity `Patch Zuma Deluxe` with `Patch Anyway` / `Go Back` confirmation) and preserves omitted `CompMask` component states across `Full <-> Lite <-> Full` sessions.
   - Full CLI headless automation support (`--patch-only`, `--full-game`, `--dir`, `-y`, `--restore`, `--screenshot`).
 
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
@@ -109,7 +111,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Native physical hole allocation for up to 10 skulls with automatic multi-curve mouth-opening interpolation (`max` percentage across feeding curves).
   - Priority-aware layering (`Overlay [prio P] -> Skull [prio P] -> Balls [prio P]`) ensuring same-priority cutouts never occlude skulls while higher-priority cutouts cover lower-priority skulls naturally.
 - **Official Handcrafted Extra Spheres Mode (High Quality GIFs)**:
-  - Official handcrafted 12-ball sprite sheets (`baBallBlack.gif`, `baBallCream.gif`, `baBallCyan.gif`, `baBallNavy.gif`, `baBallOrange.gif`, `baBallBrown.gif`) authored in collaboration with **Jacob / JCB** ([JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg)).
+  - Official handcrafted 12-ball sprite sheets (`baBallBlack.gif`, `baBallCream.gif`, `baBallCyan.gif`, `baBallNavy.gif`, `baBallOrange.gif`, `baBallBrown.gif`) authored in collaboration with **Jacob / JCB** ([JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg)), customized and re-shaded in **Blender** by Rizky Bayuu for enhanced **3D shading**.
   - Automated row detection (`detect_dynamic_ball_rows`) in `builder/patch_assets.py` dynamically computes sprite sheet frame counts from actual image dimensions and alphagrid masks, preventing sprite stretching or animation artifacts.
   - Interactive selection during build: `--spheres=official` (Official Handcrafted GIFs, default) or `--spheres=legacy` (Algorithmic Palette LUT transformation).
 - **Dynamic Widescreen Backdrop Auto-Centering & Outscreen Clipping (`zumareshandler.dll`)** *(New in v0.6.1)*:
