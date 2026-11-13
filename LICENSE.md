@@ -69,6 +69,34 @@ SOFTWARE.
 
 ## 5. Third-Party Software & Decompiled Code Notice
 
+- **Clay (High Performance UI Layout Engine)**:
+  - **Author**: Nic Barker ([`nicbarker/clay`](https://github.com/nicbarker/clay))
+  - **Role in *ZuCompleluxe***: Declarative single-header C layout engine (`src/app/clay.h`) powering modal dialogs, preferences, checklists, and UI element placement in `ZuCompleluxe.exe`.
+  - **License**: **zlib/libpng License**
+    ```text
+    zlib/libpng license
+
+    Copyright (c) 2024 Nic Barker
+
+    This software is provided 'as-is', without any express or implied warranty.
+    In no event will the authors be held liable for any damages arising from the
+    use of this software.
+
+    Permission is granted to anyone to use this software for any purpose,
+    including commercial applications, and to alter it and redistribute it
+    freely, subject to the following restrictions:
+
+        1. The origin of this software must not be misrepresented; you must not
+        claim that you wrote the original software. If you use this software in a
+        product, an acknowledgment in the product documentation would be
+        appreciated but is not required.
+
+        2. Altered source versions must be plainly marked as such, and must not
+        be misrepresented as being the original software.
+
+        3. This notice may not be removed or altered from any source
+        distribution.
+    ```
 - **BASS Audio Library**: `bass.dll` is proprietary software copyrighted by **Ian Luck / Un4seen Developments**. It is not licensed under the MIT license and must be provided via the user's authentic *Zuma Deluxe* retail copy.
 - **Decompiled Code Reference**: Files `Zuma.exe.c`, `Zuma.exe.h`, and `bass.dll.c` consist of static pseudocode generated via disassembly and decompilation tools for local analysis, symbol cross-referencing, and verification of hook offsets. They are derived from proprietary binaries, are excluded from the MIT license, and are not intended to be compiled into a standalone commercial substitute.
 
