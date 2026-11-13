@@ -320,8 +320,8 @@ if "!CUSTOM_RES!"=="1" (
 )
 echo.
 
-REM Sphere Set Selection for 11-Ball Colors Mod
-echo  [SPHERE SET] 11-Ball Extra Sphere Asset Mode
+REM Sphere Set Selection for 12-Ball Colors Mod
+echo  [SPHERE SET] 12-Ball Extra Sphere Asset Mode
 echo -------------------------------------------------------
 echo  1. Official Handcrafted Extra Spheres ^(High Quality GIF^) [Default]
 echo  2. Legacy Algorithmic Color Transformation ^(Palette LUT GIF^)
@@ -535,7 +535,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/12] Building zumaextracolor.dll - 11-color sidecar ...
+echo  [FILE 5/12] Building zumaextracolor.dll - 12-color sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextracolor.dll"
 set "SRC=src\zumaextracolor.dll.c"
@@ -681,8 +681,8 @@ if errorlevel 1 (
 )
 echo [OK] Static sidecar imports injected successfully.
 
-REM 2. Apply 11-ball colors mod via .zcol and zumaextracolor.dll
-echo [PATCH 2/10] Applying 11-ball colors mod via .zcol and zumaextracolor.dll ...
+REM 2. Apply 12-ball colors mod via .zcol and zumaextracolor.dll
+echo [PATCH 2/10] Applying 12-ball colors mod via .zcol and zumaextracolor.dll ...
 "!PYTHON_BIN!" "builder\patch_extracolor.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_extracolor.py"
@@ -792,7 +792,7 @@ REM =======================================================================
 REM [PRIORITY 6] Patching Assets, Colors & XML Definitions
 REM =======================================================================
 echo -------------------------------------------------------
-echo  Patching Game XMLs and Generating 11-Color Assets ...
+echo  Patching Game XMLs and Generating 12-Color Assets ...
 echo -------------------------------------------------------
 if exist "builder\patch_assets.py" (
     "!PYTHON_BIN!" "builder\patch_assets.py" "!TARGET_ZUMA_DIR!" !SPHERE_OPT! >"!BUILD_TMP!\patch_assets.log" 2>&1
