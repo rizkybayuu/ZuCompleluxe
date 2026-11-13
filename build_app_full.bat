@@ -25,19 +25,25 @@ if exist "tools\w64devkit\bin\gcc.exe" (
 where gcc.exe >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] GCC compiler not found in tools\w64devkit or system PATH.
-    pause
+    if "%~1"=="" pause
     exit /b 1
 )
 
 where windres.exe >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] windres resource compiler not found.
-    pause
+    if "%~1"=="" pause
     exit /b 1
 )
 
 echo [0/3] Rebuilding core sidecar modules (bin\modules\...)...
 if not exist "bin\modules" mkdir "bin\modules" >nul 2>&1
+gcc.exe -m32 -O2 -s -shared -Wall -Werror=int-conversion -DZUCOMPLELUXE_VERSION="\"v0.7\"" -DTARGET_W=1200 -DTARGET_H=675 -o "bin\modules\zumadllchecker.dll" "src\zumadllchecker.dll.c" -static -lversion -luxtheme -ldwmapi -lgdi32 -luser32 -ladvapi32 -lshell32 -lkernel32 -Wl,--kill-at -Wl,--no-insert-timestamp -Wl,--enable-stdcall-fixup
+if errorlevel 1 (
+    echo [ERROR] Sidecar build failed: zumadllchecker.dll
+    if "%~1"=="" pause
+    exit /b 1
+)
 gcc.exe -m32 -O2 -s -shared -Wall -Werror=int-conversion -o "bin\modules\zumacplxcredit.dll" "src\zumacplxcredit.dll.c" -static -Wl,--kill-at -Wl,--no-insert-timestamp -Wl,--enable-stdcall-fixup
 if errorlevel 1 (
     echo [ERROR] Sidecar build failed: zumacplxcredit.dll

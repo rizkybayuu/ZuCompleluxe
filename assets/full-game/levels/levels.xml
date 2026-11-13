@@ -85,6 +85,32 @@
         <TreasurePoint x="74" y="86" dist1="35" />
         <TreasurePoint x="1133" y="83" dist1="35" />
     </Graphics>
+<Graphics id="tiltspiralc" image="tiltspiralc" curve="tiltspiralc" dispname="When Spirals Converge" gx="486" gy="346">
+        <Sprite pri="1" image="sprite1" x="0" y="0" />
+        <Sprite pri="2" image="sprite2" x="0" y="0" />
+        <Sprite pri="3" image="sprite3" x="0" y="0" />
+        <Sprite pri="10" image="overlay" x="0" y="0" blend="hard_light" />
+        <TreasurePoint x="1132" y="605" dist1="35" />
+        <TreasurePoint x="71" y="618" dist1="35" />
+        <TreasurePoint x="81" y="68" dist1="35" />
+    </Graphics>
+<Graphics id="underoverc" image="underoverc" curve="underoverc" dispname="Subterranean Slide" gx="614" gy="355">
+        <Sprite pri="1" image="sprite1" x="0" y="0" />
+        <Sprite pri="2" image="sprite2" x="0" y="0" />
+        <Sprite pri="3" image="sprite3" x="0" y="0" />
+        <Sprite pri="10" image="overlay" x="0" y="0" blend="hard_light" />
+        <TreasurePoint x="1132" y="605" dist1="35" />
+        <TreasurePoint x="86" y="608" dist1="35" />
+        <TreasurePoint x="79" y="68" dist1="35" />
+    </Graphics>
+<Graphics id="warshakc" image="warshakc" curve="warshakc" dispname="Complach" gx="586" gy="439">
+        <Sprite pri="1" image="sprite1" x="0" y="0" />
+        <Sprite pri="2" image="sprite2" x="0" y="0" />
+        <Sprite pri="10" image="overlay" x="0" y="0" blend="hard_light" />
+        <TreasurePoint x="147" y="196" dist1="35" />
+        <TreasurePoint x="1037" y="520" dist1="35" />
+        <TreasurePoint x="176" y="530" dist1="35" />
+    </Graphics>
 
 <Settings 
 	id="level1" 
@@ -98,6 +124,8 @@
 	firespeed="7.5"
 	repeat="50" 
 	/>
+	
+<Settings id="dmylvl" speed="1" start="35"  score="10" partime="60" repeat="100" />
 
 <Settings id="lvl11" speed=".5"  start="35"  score="1000" repeat="40"  reloaddelay="0" mergespeed=".05" repeat="50" partime="35" />
 <Settings id="lvl12" speed=".5"  start="35"  score="1000" repeat="40"  reloaddelay="0" mergespeed=".05" repeat="50" partime="45" />
@@ -291,37 +319,40 @@
 <Level graphics="turnaroundc" progression="zupath1-medium" />
 <Level graphics="longrangec" progression="zupath1-medium" />
 <Level graphics="tzompantli" progression="zupath3-medium" />
+<Level graphics="tiltspiralc" progression="zupath1-medium" />
+<Level graphics="underoverc" progression="zupath1-medium" />
+<Level graphics="warshakc" progression="zupath1-medium" />
 
 <StageProgression
     stage1 = "spiralc,clawc,riverbedc,targetglyphc,blackswirleyc,tzompantli"
     diffi1 = "lvl11,lvl12,lvl13,lvl14,lvl15,lvl16"
-	stage2 = "dummy"
-	diffi2 = "lvl21"
-	stage3 = "dummy"
+	stage2 = "tiltspiralc,underoverc,warshakc"
+	diffi2 = "lvl21,lvl22,lvl23"
+	stage3 = "dmylvl"
 	diffi3 = "lvl31"
 
 	stage4 = "spiralc,clawc,riverbedc,targetglyphc,blackswirleyc,turnaroundc"
 	diffi4 = "lvl41,lvl42,lvl43,lvl44,lvl45,lvl46"
-	stage5 = "dummy"
-	diffi5 = "lvl51"
-	stage6 = "dummy"
+	stage5 = "tiltspiralc,underoverc,warshakc"
+	diffi5 = "lvl51,lvl52,lvl53"
+	stage6 = "dmylvl"
 	diffi6 = "lvl61"
 
 	stage7 = "spiralc,clawc,riverbedc,targetglyphc,blackswirleyc,turnaroundc,longrangec"
 	diffi7 = "lvl71,lvl72,lvl73,lvl74,lvl75,lvl76,lvl77"
-	stage8 = "dummy"
-	diffi8 = "lvl81"
-	stage9 = "dummy"
+	stage8 = "tiltspiralc,underoverc,warshakc"
+	diffi8 = "lvl81,lvl82,lvl83"
+	stage9 = "dmylvl"
 	diffi9 = "lvl91"
 
 	stage10 = "spiralc,clawc,riverbedc,targetglyphc,blackswirleyc,turnaroundc,longrangec"
 	diffi10 = "lvl101,lvl102,lvl103,lvl104,lvl105,lvl106,lvl107"
-	stage11 = "dummy"
-	diffi11 = "lvl111"
-	stage12 = "dummy"
+	stage11 = "tiltspiralc,underoverc,warshakc"
+	diffi11 = "lvl111,lvl112,lvl113"
+	stage12 = "dmylvl"
 	diffi12 = "lvl121"
 
-	stage13 = "dummy"
+	stage13 = "dmylvl"
 	diffi13 = "lvl131"	
 	/>
 	

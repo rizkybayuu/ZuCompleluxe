@@ -75,7 +75,8 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Mandatory gatekeeper dialog executed prior to engine initialization.
   - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.7` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
   - Verifies the status of all 12 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`) with `Run` and `Quit` controls.
-- **1-Click Direct Installation Folder Patcher (`build_full.bat` & `build_lite.bat`)**:
+- **Legacy 1-Click Batch Patcher (`build_full.bat` & `build_lite.bat`) — *Deprecated***:
+  - *(Scheduled for removal in the next release in favor of standalone **`ZuCompleluxe.exe`** / **`ZuCompleluxe-lite.exe`** built via `build_app_full.bat` / `build_app_lite.bat`.)*
   - Opens a modern Windows Explorer folder selection dialog (`builder/select_folder.ps1`) featuring a custom **"Patch Folder"** button (or accepts a target directory via CLI `build_full.bat "<path>" /yes`).
   - **Universal Multi-Binary Adaptivity**:
     - **Adaptive Executable Discovery**: Scans target folder for Zuma Deluxe executables (`*.exe` >= 300 KB with PopCap/Zuma `.rsrc` VersionInfo / `.rdata` signatures) if `Zuma.exe` is renamed (e.g. `Zuma800x600.exe`), with interactive choice dialog for multiple candidates.
@@ -249,9 +250,13 @@ ZuCompleluxe/
 │   ├── zumadisplay.dll.c         # Display & window driver, F11 borderless fullscreen, GPU hardware cursor, outscreen border
 │   ├── zumareshandler.dll.c      # Resolution & viewport handler, screen repositioning, asset redirection
 │   ├── outscreen_data.h          # Embedded 160x160 brick texture for pillarbox/letterbox fill
-│   └── zumawebp_player.c / .h    # libwebp demuxer and frame timer
-├── build_full.bat                # 1-Click Direct Installation Folder Patcher & Builder (Full Edition)
-├── build_lite.bat                # 1-Click Direct Installation Folder Patcher & Builder (Lite Edition)
+│   ├── zumawebp_player.c / .h    # libwebp demuxer and frame timer
+│   └── app/                      # Standalone C99 Win32 / Clay UI patcher frontend sources
+├── res/                          # Application manifests, icons, embedded fonts & .rc resource scripts
+├── build_app_full.bat            # Standalone Native GUI App Builder (ZuCompleluxe.exe)
+├── build_app_lite.bat            # Standalone Native GUI App Builder (ZuCompleluxe-lite.exe)
+├── build_full.bat                # [DEPRECATED] Legacy CLI/Batch Patcher (Full Edition)
+├── build_lite.bat                # [DEPRECATED] Legacy CLI/Batch Patcher (Lite Edition)
 ├── .gitattributes                # Line ending normalizations (*.bat eol=crlf)
 ├── .gitignore                    # Git exclusion rules
 ├── LICENSE.md                    # Legal notices and MIT license
@@ -282,11 +287,15 @@ ZuCompleluxe/
 Ensure *Zuma Deluxe* (`Zuma.exe`) is completely closed and not running in the background.
 
 #### Step 2: Run the Patcher
-Navigate to your extracted patcher folder and double-click:
-- **`build_full.bat`** for the **Full Edition** (with 10-curve multi-path, 12-ball colors, and WebP animated background/sprite playback).
-- **`build_lite.bat`** for the **Lite Edition** (lightweight core engine with 6-ball colors, 3 curves, custom resolutions, and F11 borderless fullscreen).
+Navigate to your extracted patcher folder and launch:
+- **`ZuCompleluxe.exe`** for the **Full Edition** (or build from source via `build_app_full.bat`).
+- **`ZuCompleluxe-lite.exe`** for the **Lite Edition** (or build from source via `build_app_lite.bat`).
 
-*(Tip: If your Zuma Deluxe is installed under protected system paths like `C:\Program Files (x86)\...`, right-click the `.bat` file and select **"Run as administrator"**).*
+> [!WARNING]
+> **Deprecation Notice (`build_full.bat` & `build_lite.bat`):**  
+> The legacy Python/batch patcher scripts **`build_full.bat`** and **`build_lite.bat`** are now **Deprecated** and will likely be **removed in the next release**. Please use the standalone native GUI/CLI executables (**`ZuCompleluxe.exe`** / **`ZuCompleluxe-lite.exe`**) instead.
+
+*(Tip: If your Zuma Deluxe is installed under protected system paths like `C:\Program Files (x86)\...`, right-click the executable or `.bat` file and select **"Run as administrator"**).*
 
 #### Step 3: Select Your Zuma Deluxe Folder
 1. A Windows Explorer folder selection window will appear automatically.
@@ -337,8 +346,11 @@ ZuCompleluxe uses a strictly non-destructive **Single-Backup Architecture**. If 
 > The canonical resolution standard for ZuCompleluxe widescreen UI layout is **1200x675** (16:9).
 > In non-interactive mode (`--non-interactive` / `/yes` / `-y`), resolution flags (`-w 1200 -h 675` or `--res 1200x675`) are **strictly enforced** by the builder script to prevent silent regressions to vanilla 640x480.
 
+- **`build_full.bat` / `build_lite.bat` (Legacy CLI Batch Patcher) — *Deprecated***:
+  - Note that legacy batch scripts `build_full.bat` and `build_lite.bat` remain functional for automated/legacy builds in `v0.7`, though they are **Deprecated** and may be removed in the next version in favor of **`ZuCompleluxe.exe`** / **`ZuCompleluxe-lite.exe`**.
+
 ```cmd
-:: Official Full Edition Build Command
+:: Official Full Edition Build Command (Deprecated legacy batch interface)
 build_full.bat --dir "<ZumaDir>" --non-interactive -w 1200 -h 675
 ```
 

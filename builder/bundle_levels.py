@@ -10,7 +10,7 @@ import shutil
 from PIL import Image
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC_LEVELS_DIR = r"D:\Files\Project\Reverse Engineer\Zuma Compleluxe\levels"
+SRC_LEVELS_DIR = os.path.normpath(os.path.join(PROJECT_ROOT, "..", "Zuma Compleluxe", "levels"))
 DST_LEVELS_DIR = os.path.join(PROJECT_ROOT, "assets", "full-game", "levels")
 
 CUSTOM_LEVEL_NAMES = [
@@ -22,7 +22,10 @@ CUSTOM_LEVEL_NAMES = [
     "blackswirleyc",
     "turnaroundc",
     "longrangec",
-    "tzompantli"
+    "tzompantli",
+    "tiltspiralc",
+    "underoverc",
+    "warshakc"
 ]
 
 CUSTOM_THUMBNAILS = [
@@ -33,7 +36,10 @@ CUSTOM_THUMBNAILS = [
     "blackswirleyc.png",
     "turnaroundc.png",
     "longrangec.png",
-    "tzompantli.png"
+    "tzompantli.png",
+    "tiltspiralc.png",
+    "underoverc.png",
+    "warshakc.png"
 ]
 
 def main():

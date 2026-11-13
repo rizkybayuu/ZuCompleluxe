@@ -16,16 +16,18 @@ RC_LITE = os.path.join(PROJECT_ROOT, "res", "zucompleluxe_lite.rc")
 
 def get_level_assets():
     common_files = []
-    overlays = []
+    overlay_bases = set()
     for dirpath, _, filenames in os.walk(LEVELS_DIR):
         for f in filenames:
             full = os.path.join(dirpath, f)
             rel = os.path.relpath(full, LEVELS_DIR).replace('\\', '/')
             if rel.endswith("overlay.webp"):
-                overlays.append(rel[:-5]) # path without .webp
-            elif not rel.endswith("overlay.png"):
+                overlay_bases.add(rel[:-5]) # path without .webp
+            elif rel.endswith("overlay.png"):
+                overlay_bases.add(rel[:-4]) # path without .png
+            else:
                 common_files.append(rel)
-    return sorted(common_files), sorted(overlays)
+    return sorted(common_files), sorted(overlay_bases)
 
 def main():
     common_files, overlays = get_level_assets()
@@ -73,46 +75,47 @@ def main():
         f.write(rc_h_content)
     print(f"[OK] Updated {RC_H}")
 
-    # 2. Update res/zucompleluxe.rc
-    # Append level RCDATA definitions
-    rc_full_lines = ["\n/* Custom Level Assets (Full-Game Mode) */\n"]
-    for f in common_files:
-        rid, _ = id_map[f]
-        rc_full_lines.append(f'{rid} RCDATA "assets/full-game/levels/{f}"\n')
-    for ov in overlays:
-        rid, _ = id_map[ov]
-        rc_full_lines.append(f'{rid} RCDATA "assets/full-game/levels/{ov}.webp"\n')
+    # 2. Update res/zucompleluxe.rc (if present)
+    if os.path.exists(RC_FULL):
+        rc_full_lines = ["\n/* Custom Level Assets (Full-Game Mode) */\n"]
+        for f in common_files:
+            rid, _ = id_map[f]
+            rc_full_lines.append(f'{rid} RCDATA "assets/full-game/levels/{f}"\n')
+        for ov in overlays:
+            rid, _ = id_map[ov]
+            rc_full_lines.append(f'{rid} RCDATA "assets/full-game/levels/{ov}.webp"\n')
 
-    with open(RC_FULL, "r", encoding="utf-8") as f:
-        full_content = f.read()
-    if "/* Custom Level Assets" in full_content:
-        import re
-        full_content = re.sub(r'/\* Custom Level Assets.*', ''.join(rc_full_lines), full_content, flags=re.DOTALL)
-    else:
-        full_content += ''.join(rc_full_lines)
-    with open(RC_FULL, "w", encoding="utf-8") as f:
-        f.write(full_content)
-    print(f"[OK] Updated {RC_FULL}")
+        with open(RC_FULL, "r", encoding="utf-8") as f:
+            full_content = f.read()
+        if "/* Custom Level Assets" in full_content:
+            import re
+            full_content = re.sub(r'/\* Custom Level Assets.*', ''.join(rc_full_lines), full_content, flags=re.DOTALL)
+        else:
+            full_content += ''.join(rc_full_lines)
+        with open(RC_FULL, "w", encoding="utf-8") as f:
+            f.write(full_content)
+        print(f"[OK] Updated {RC_FULL}")
 
-    # 3. Update res/zucompleluxe_lite.rc
-    rc_lite_lines = ["\n/* Custom Level Assets (Full-Game Mode - Lite Edition with PNG overlays) */\n"]
-    for f in common_files:
-        rid, _ = id_map[f]
-        rc_lite_lines.append(f'{rid} RCDATA "assets/full-game/levels/{f}"\n')
-    for ov in overlays:
-        rid, _ = id_map[ov]
-        rc_lite_lines.append(f'{rid} RCDATA "assets/full-game/levels/{ov}.png"\n')
+    # 3. Update res/zucompleluxe_lite.rc (if present)
+    if os.path.exists(RC_LITE):
+        rc_lite_lines = ["\n/* Custom Level Assets (Full-Game Mode - Lite Edition with PNG overlays) */\n"]
+        for f in common_files:
+            rid, _ = id_map[f]
+            rc_lite_lines.append(f'{rid} RCDATA "assets/full-game/levels/{f}"\n')
+        for ov in overlays:
+            rid, _ = id_map[ov]
+            rc_lite_lines.append(f'{rid} RCDATA "assets/full-game/levels/{ov}.png"\n')
 
-    with open(RC_LITE, "r", encoding="utf-8") as f:
-        lite_content = f.read()
-    if "/* Custom Level Assets" in lite_content:
-        import re
-        lite_content = re.sub(r'/\* Custom Level Assets.*', ''.join(rc_lite_lines), lite_content, flags=re.DOTALL)
-    else:
-        lite_content += ''.join(rc_lite_lines)
-    with open(RC_LITE, "w", encoding="utf-8") as f:
-        f.write(lite_content)
-    print(f"[OK] Updated {RC_LITE}")
+        with open(RC_LITE, "r", encoding="utf-8") as f:
+            lite_content = f.read()
+        if "/* Custom Level Assets" in lite_content:
+            import re
+            lite_content = re.sub(r'/\* Custom Level Assets.*', ''.join(rc_lite_lines), lite_content, flags=re.DOTALL)
+        else:
+            lite_content += ''.join(rc_lite_lines)
+        with open(RC_LITE, "w", encoding="utf-8") as f:
+            f.write(lite_content)
+        print(f"[OK] Updated {RC_LITE}")
 
     # 4. Update src/app/zc_resource.c
     # Generate level manifest table and extraction function

@@ -858,7 +858,6 @@ static void auto_detect_zuma_dir(void) {
 
     // 4. Candidate installations
     const char *candidates[] = {
-        "D:\\Files\\Project\\Reverse Engineer\\Test Clean Game",
         "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Zuma Deluxe",
         "C:\\Program Files\\Steam\\steamapps\\common\\Zuma Deluxe",
         "D:\\SteamLibrary\\steamapps\\common\\Zuma Deluxe",
