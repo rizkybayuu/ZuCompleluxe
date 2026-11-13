@@ -8,7 +8,7 @@ import os
 import sys
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LEVELS_DIR = os.path.join(PROJECT_ROOT, "assets", "levels")
+LEVELS_DIR = os.path.join(PROJECT_ROOT, "assets", "full-game", "levels")
 RC_H = os.path.join(PROJECT_ROOT, "src", "app", "zc_resource.h")
 RC_C = os.path.join(PROJECT_ROOT, "src", "app", "zc_resource.c")
 RC_FULL = os.path.join(PROJECT_ROOT, "res", "zucompleluxe.rc")
@@ -78,10 +78,10 @@ def main():
     rc_full_lines = ["\n/* Custom Level Assets (Full-Game Mode) */\n"]
     for f in common_files:
         rid, _ = id_map[f]
-        rc_full_lines.append(f'{rid} RCDATA "assets/levels/{f}"\n')
+        rc_full_lines.append(f'{rid} RCDATA "assets/full-game/levels/{f}"\n')
     for ov in overlays:
         rid, _ = id_map[ov]
-        rc_full_lines.append(f'{rid} RCDATA "assets/levels/{ov}.webp"\n')
+        rc_full_lines.append(f'{rid} RCDATA "assets/full-game/levels/{ov}.webp"\n')
 
     with open(RC_FULL, "r", encoding="utf-8") as f:
         full_content = f.read()
@@ -98,10 +98,10 @@ def main():
     rc_lite_lines = ["\n/* Custom Level Assets (Full-Game Mode - Lite Edition with PNG overlays) */\n"]
     for f in common_files:
         rid, _ = id_map[f]
-        rc_lite_lines.append(f'{rid} RCDATA "assets/levels/{f}"\n')
+        rc_lite_lines.append(f'{rid} RCDATA "assets/full-game/levels/{f}"\n')
     for ov in overlays:
         rid, _ = id_map[ov]
-        rc_lite_lines.append(f'{rid} RCDATA "assets/levels/{ov}.png"\n')
+        rc_lite_lines.append(f'{rid} RCDATA "assets/full-game/levels/{ov}.png"\n')
 
     with open(RC_LITE, "r", encoding="utf-8") as f:
         lite_content = f.read()

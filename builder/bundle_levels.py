@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 bundle_levels.py - Bundles custom ZuCompleluxe levels from Zuma Compleluxe source
-into assets/levels/ with automatic .webp -> .png conversion for Lite Edition.
+into assets/full-game/levels/ with automatic .webp -> .png conversion for Lite Edition.
 """
 
 import os
@@ -11,7 +11,7 @@ from PIL import Image
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_LEVELS_DIR = r"D:\Files\Project\Reverse Engineer\Zuma Compleluxe\levels"
-DST_LEVELS_DIR = os.path.join(PROJECT_ROOT, "assets", "levels")
+DST_LEVELS_DIR = os.path.join(PROJECT_ROOT, "assets", "full-game", "levels")
 
 CUSTOM_LEVEL_NAMES = [
     "dummy",
@@ -92,7 +92,7 @@ def main():
             shutil.copy2(src_thumb, dst_thumb)
             print(f"[OK] Copied thumbnail {thumb}")
 
-    print("\n[SUCCESS] All custom levels bundled and pre-baked successfully into assets/levels/!")
+    print("\n[SUCCESS] All custom levels bundled and pre-baked successfully into assets/full-game/levels/!")
     return 0
 
 if __name__ == "__main__":
