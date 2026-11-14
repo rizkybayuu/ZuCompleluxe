@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Windows Defender Hardening & Credential Vault Migration (`zc_config.*`, `zc_update.c`, `CMakeLists.txt`, `build_app_*.bat`)**:
-  - Migrated Full Edition GitHub token persistence and local Git credential lookup from `-lcrypt32` DPAPI hex blobs and `git` subprocess calls to native Windows Credential Manager (`<wincred.h>` / `ADVAPI32`), plus browser Personal Access Token fallback when no `OAuthClientId` is configured.
+  - Migrated Full Edition GitHub session storage (`ZuCompleluxe/GitHubSession`) from `-lcrypt32` DPAPI hex blobs to native Windows Credential Manager (`<wincred.h>` / `ADVAPI32`), supporting Browser OAuth Device Flow and manual Personal Access Token input without referencing external Git credentials.
 - **Adaptive Distributor & `zumares.dll` / `GARR` Handling (`zc_site_resolver.c`, `zc_pe_stages.c`, `zc_pe_patcher.c`)**:
   - **Case A (`GARR` + `zumares.dll` on disk)**: Preserves `zumares.dll` import and `GARR [RWX]`, routing `.zldr` execution cleanly into the GameHouse wrapper.
   - **Case B (No `GARR` / PopCap / Steam / RealArcade builds)**: Injects `.zdata` + `.zldr` directly around the resolved entry point and chains straight to `OEP_CRT` with zero `zumares.dll` dependency.
@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - **Antivirus False-Positive Triggers (`res/*.rc`, `CMakeLists.txt`, `build_app_*.bat`)**:
   - Removed embedded retail template EXEs (`bin/Zuma_full.exe`, `bin/Zuma_lite.exe`) from `.rsrc`.
-  - Removed `-lcrypt32` dependency and external `git credential` process spawning in favor of native Windows Credential Manager APIs.
+  - Removed `-lcrypt32` dependency, external `git credential` process spawning, and external Git credential target lookups in favor of app-scoped `ZuCompleluxe/GitHubSession` storage via Windows Credential Manager.
   - Removed `-Wl,--no-insert-timestamp` from link steps so PE headers retain real build timestamps.
 
 ### Fixed
