@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Packed sidecar DLLs as deflate-compressed `.zdll` resources (`ZDLL` container) instead of raw executables in `.rsrc`, decompressed cleanly in memory at patch time, and stamped valid PE `TimeDateStamp` + `OptionalHeader.CheckSum` values onto built patcher executables.
 
 ### Changed
+- **Windows Defender Hardening & Credential Vault Migration (`zc_config.*`, `zc_update.c`, `CMakeLists.txt`, `build_app_*.bat`)**:
+  - Migrated Full Edition GitHub token persistence and local Git credential lookup from `-lcrypt32` DPAPI hex blobs and `git` subprocess calls to native Windows Credential Manager (`<wincred.h>` / `ADVAPI32`), plus browser Personal Access Token fallback when no `OAuthClientId` is configured.
 - **Adaptive Distributor & `zumares.dll` / `GARR` Handling (`zc_site_resolver.c`, `zc_pe_stages.c`, `zc_pe_patcher.c`)**:
   - **Case A (`GARR` + `zumares.dll` on disk)**: Preserves `zumares.dll` import and `GARR [RWX]`, routing `.zldr` execution cleanly into the GameHouse wrapper.
   - **Case B (No `GARR` / PopCap / Steam / RealArcade builds)**: Injects `.zdata` + `.zldr` directly around the resolved entry point and chains straight to `OEP_CRT` with zero `zumares.dll` dependency.
@@ -28,9 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Bumped version metadata to `v0.7.1` across `src/app/zc_update.h`, `src/zumadllchecker.dll.c`, `res/*.rc`, `res/*.manifest`, `CMakeLists.txt`, `cmake/sources.cmake`, `pyproject.toml`, `builder/__init__.py`, `build_app_full.bat`, `build_app_lite.bat`, `README.md`, and `CHANGELOG.md`.
 
 ### Removed
-- **Antivirus False-Positive Triggers (`zc_update.*`, `zc_config.*`, `zc_clay_ui.*`, `zc_menu.*`, `zc_main.c`, `res/*.rc`, `CMakeLists.txt`, `build_app_*.bat`)**:
+- **Antivirus False-Positive Triggers (`res/*.rc`, `CMakeLists.txt`, `build_app_*.bat`)**:
   - Removed embedded retail template EXEs (`bin/Zuma_full.exe`, `bin/Zuma_lite.exe`) from `.rsrc`.
-  - Removed `-lcrypt32` / Windows DPAPI encrypted token storage, GitHub OAuth sign-in flow, and `git credential fill` process invocation to eliminate Windows Defender Trojan false positives.
+  - Removed `-lcrypt32` dependency and external `git credential` process spawning in favor of native Windows Credential Manager APIs.
   - Removed `-Wl,--no-insert-timestamp` from link steps so PE headers retain real build timestamps.
 
 ### Fixed
