@@ -1,3 +1,3 @@
 """ZuCompleluxe Python build, PE patching, and asset preparation toolkit."""
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"

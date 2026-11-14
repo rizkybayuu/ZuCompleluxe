@@ -8,20 +8,19 @@
 105 RCDATA "res/fonts/JetBrainsMono-Regular.ttf"
 106 RCDATA "res/fonts/JetBrainsMono-Bold.ttf"
 
-2001 RCDATA "bin/modules/zumadllchecker.dll"
-2002 RCDATA "bin/modules/zumawebpbg.dll"
-2003 RCDATA "bin/modules/zumawebpsprite.dll"
-2004 RCDATA "bin/modules/zumaextrapath.dll"
-2005 RCDATA "bin/modules/zumaextracolor.dll"
-2006 RCDATA "bin/modules/zumacustommap.dll"
-2007 RCDATA "bin/modules/zumacplxcredit.dll"
-2008 RCDATA "bin/modules/zumatestingkit.dll"
-2009 RCDATA "bin/modules/zumadisplay.dll"
-2010 RCDATA "bin/modules/zumareshandler.dll"
-2011 RCDATA "bin/modules/zumapriolayer.dll"
-2012 RCDATA "bin/modules/zumapathattr.dll"
+2001 RCDATA ".build/packed_modules/zumadllchecker.zdll"
+2002 RCDATA ".build/packed_modules/zumawebpbg.zdll"
+2003 RCDATA ".build/packed_modules/zumawebpsprite.zdll"
+2004 RCDATA ".build/packed_modules/zumaextrapath.zdll"
+2005 RCDATA ".build/packed_modules/zumaextracolor.zdll"
+2006 RCDATA ".build/packed_modules/zumacustommap.zdll"
+2007 RCDATA ".build/packed_modules/zumacplxcredit.zdll"
+2008 RCDATA ".build/packed_modules/zumatestingkit.zdll"
+2009 RCDATA ".build/packed_modules/zumadisplay.zdll"
+2010 RCDATA ".build/packed_modules/zumareshandler.zdll"
+2011 RCDATA ".build/packed_modules/zumapriolayer.zdll"
+2012 RCDATA ".build/packed_modules/zumapathattr.zdll"
 
-2060 RCDATA "bin/Zuma_full.exe"
 2100 RCDATA "assets/patch-only/properties/layout.xml"
 
 /* Handcrafted Spheres & Media */
@@ -65,8 +64,8 @@
 2281 RCDATA "assets/patch-only/images/_menubar_tile_bottom_r.png"
 
 1 VERSIONINFO
-FILEVERSION 0,7,0,0
-PRODUCTVERSION 0,7,0,0
+FILEVERSION 0,7,1,0
+PRODUCTVERSION 0,7,1,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -79,12 +78,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Rizky Bayuu"
             VALUE "FileDescription", "ZuCompleluxe"
-            VALUE "FileVersion", "0.7.0.0"
+            VALUE "FileVersion", "0.7.1.0"
             VALUE "InternalName", "ZuCompleluxe"
             VALUE "LegalCopyright", "Copyright (C) 2026 Rizky Bayuu. MIT License."
             VALUE "OriginalFilename", "ZuCompleluxe.exe"
             VALUE "ProductName", "ZuCompleluxe"
-            VALUE "ProductVersion", "0.7.0.0"
+            VALUE "ProductVersion", "0.7.1.0"
         END
     END
     BLOCK "VarFileInfo"
