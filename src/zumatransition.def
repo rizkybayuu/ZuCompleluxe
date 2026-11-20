@@ -1,0 +1,3 @@
+EXPORTS
+    ZTR_IsActive
+    ZTR_IsTransitioning

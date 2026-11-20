@@ -1,0 +1,7 @@
+EXPORTS
+    ZWL_IsActive
+    ZWL_LoadImage
+    ZWL_ResolvePath
+    ZWL_QueryByImage
+    ZWL_Subscribe
+    ZWL_Unsubscribe

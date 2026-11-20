@@ -1,0 +1,3 @@
+EXPORTS
+    ZOV_IsActive
+    ZOV_DrawAttached

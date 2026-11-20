@@ -453,14 +453,14 @@ if not exist "!TARGET_ZUMA_DIR!\modules" (
 )
 
 REM =======================================================================
-REM [PRIORITY 4] Building Sidecar DLLs (Full: 12 Sidecars)
+REM [PRIORITY 4] Building Sidecar DLLs (Full: 14 Sidecars)
 REM =======================================================================
-for %%D in (zumadllchecker.dll zumawebpbg.dll zumawebpsprite.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriolayer.dll zumapathattr.dll) do (
+for %%D in (zumadllchecker.dll zumawebploader.dll zumawebpplayer.dll zumaoverlay.dll zumatransition.dll zumaextrapath.dll zumaextracolor.dll zumacustommap.dll zumacplxcredit.dll zumatestingkit.dll zumadisplay.dll zumareshandler.dll zumapriority.dll zumablends.dll zumapathattr.dll zumawebpbg.dll zumawebpsprite.dll zumapriolayer.dll) do (
     if exist "!TARGET_ZUMA_DIR!\%%D" del /f /q "!TARGET_ZUMA_DIR!\%%D" >nul 2>&1
 )
 
 echo -------------------------------------------------------
-echo  [FILE 1/12] Building zumadllchecker.dll - Module and Dependency Checker ...
+echo  [FILE 1/14] Building zumadllchecker.dll - Module and Dependency Checker ...
 echo -------------------------------------------------------
 set "OUT=zumadllchecker.dll"
 set "SRC=src\zumadllchecker.dll.c"
@@ -476,50 +476,85 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 2/12] Building zumawebpbg.dll - animated WebP background canvas ...
+echo  [FILE 2/14] Building zumawebploader.dll - Universal WebP Loader ...
 echo -------------------------------------------------------
 call builder\bootstrap.bat probe_webp
 
-set "OUT=zumawebpbg.dll"
-set "SRC=src\zumawebpbg.dll.c src\zumawebp_player.c"
-set "EXPORT=Anim_LoadImage"
-set "XFLAGS=!WEBP_CFLAGS!"
+set "OUT=zumawebploader.dll"
+set "SRC=src\zumawebploader.c src\zumawebp_player.c src\zumawebploader.def"
+set "EXPORT=ZWL_LoadImage"
+set "XFLAGS=-Isrc !WEBP_CFLAGS!"
 set "LIBS=!WEBP_LIBS!"
 if "!WEBP_OK!"=="1" (
     call builder\bootstrap.bat compile_dll
     if errorlevel 1 (
-        echo [WARNING] Compilation of zumawebpbg.dll failed, skipping optional sidecar...
-        set "DLL_STATUS_zumawebpbg.dll=failed"
+        echo [WARNING] Compilation of zumawebploader.dll failed, skipping optional sidecar...
+        set "DLL_STATUS_zumawebploader.dll=failed"
     )
 ) else (
-    echo [SKIP] zumawebpbg.dll omitted - compiler missing 32-bit libwebp development libraries.
-    set "DLL_STATUS_zumawebpbg.dll=skipped (no libwebp)"
+    echo [SKIP] zumawebploader.dll omitted - compiler missing 32-bit libwebp development libraries.
+    set "DLL_STATUS_zumawebploader.dll=skipped (no libwebp)"
 )
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 3/12] Building zumawebpsprite.dll - multi-layer animated sprite engine ...
+echo  [FILE 3/14] Building zumawebpplayer.dll - Universal Animated WebP Player ...
 echo -------------------------------------------------------
-set "OUT=zumawebpsprite.dll"
-set "SRC=src\zumawebpsprite.dll.c src\zumawebp_player.c"
-set "EXPORT=ZSP_AnimateSprites"
-set "XFLAGS=!WEBP_CFLAGS!"
+set "OUT=zumawebpplayer.dll"
+set "SRC=src\zumawebpplayer.c src\zumawebp_player.c src\zumawebpplayer.def"
+set "EXPORT=ZWP_PreDraw"
+set "XFLAGS=-Isrc !WEBP_CFLAGS!"
 set "LIBS=!WEBP_LIBS!"
 
 if "!WEBP_OK!"=="1" (
     call builder\bootstrap.bat compile_dll
     if errorlevel 1 (
-        echo [WARNING] Compilation of zumawebpsprite.dll failed, skipping optional sidecar...
-        set "DLL_STATUS_zumawebpsprite.dll=failed"
+        echo [WARNING] Compilation of zumawebpplayer.dll failed, skipping optional sidecar...
+        set "DLL_STATUS_zumawebpplayer.dll=failed"
     )
 ) else (
-    echo [SKIP] zumawebpsprite.dll omitted - compiler missing 32-bit libwebp development libraries.
-    set "DLL_STATUS_zumawebpsprite.dll=skipped (no libwebp)"
+    echo [SKIP] zumawebpplayer.dll omitted - compiler missing 32-bit libwebp development libraries.
+    set "DLL_STATUS_zumawebpplayer.dll=skipped (no libwebp)"
 )
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 4/12] Building zumaextrapath.dll - extra path sidecar ...
+echo  [FILE 4/15] Building zumaoverlay.dll - Stacked Overlay Engine ...
+echo -------------------------------------------------------
+set "OUT=zumaoverlay.dll"
+set "SRC=src\zumaoverlay.c src\zumaoverlay.def"
+set "EXPORT=ZOV_IsActive"
+set "XFLAGS=-Isrc"
+set "LIBS=-lm"
+call builder\bootstrap.bat compile_dll
+if errorlevel 1 (
+    echo [WARNING] Compilation of zumaoverlay.dll failed, skipping optional sidecar...
+    set "DLL_STATUS_zumaoverlay.dll=failed"
+)
+echo.
+
+echo -------------------------------------------------------
+echo  [FILE 5/15] Building zumatransition.dll - Hybrid WebP Transition Engine ...
+echo -------------------------------------------------------
+if "!HAS_WEBP!"=="1" (
+    set "OUT=zumatransition.dll"
+    set "SRC=src\zumatransition.c src\zumawebp_player.c src\zumatransition.def"
+    set "EXPORT=ZTR_IsActive"
+    set "XFLAGS=-Isrc !WEBP_INC_FLAG!"
+    set "LIBS=!WEBP_LIBS! -lm"
+    call builder\bootstrap.bat compile_dll
+    if errorlevel 1 (
+        echo [WARNING] Compilation of zumatransition.dll failed, skipping optional sidecar...
+        set "DLL_STATUS_zumatransition.dll=failed"
+    )
+) else (
+    echo [SKIP] zumatransition.dll omitted - compiler missing 32-bit libwebp development libraries.
+    set "DLL_STATUS_zumatransition.dll=skipped (no libwebp)"
+)
+echo.
+
+echo -------------------------------------------------------
+echo  [FILE 5/14] Building zumaextrapath.dll - extra path sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextrapath.dll"
 set "SRC=src\zumaextrapath.dll.c"
@@ -535,7 +570,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 5/12] Building zumaextracolor.dll - 12-color sidecar ...
+echo  [FILE 6/14] Building zumaextracolor.dll - 12-color sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumaextracolor.dll"
 set "SRC=src\zumaextracolor.dll.c"
@@ -551,7 +586,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 6/12] Building zumacustommap.dll - Gauntlet custom map sidecar ...
+echo  [FILE 7/14] Building zumacustommap.dll - Gauntlet custom map sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacustommap.dll"
 set "SRC=src\zumacustommap.dll.c"
@@ -567,7 +602,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 7/12] Building zumacplxcredit.dll - Developer Credits sidecar ...
+echo  [FILE 8/14] Building zumacplxcredit.dll - Developer Credits sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumacplxcredit.dll"
 set "SRC=src\zumacplxcredit.dll.c"
@@ -583,7 +618,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 8/12] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
+echo  [FILE 9/14] Building zumatestingkit.dll - Developer Testing Kit sidecar ...
 echo -------------------------------------------------------
 set "OUT=zumatestingkit.dll"
 set "SRC=src\zumatestingkit.dll.c"
@@ -599,7 +634,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 9/12] Building zumadisplay.dll - Display ^& Window Driver ...
+echo  [FILE 10/14] Building zumadisplay.dll - Display ^& Window Driver ...
 echo -------------------------------------------------------
 set "OUT=zumadisplay.dll"
 set "SRC=src\zumadisplay.dll.c"
@@ -615,7 +650,7 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 10/12] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
+echo  [FILE 11/14] Building zumareshandler.dll - Resolution ^& UI Layout Patcher ...
 echo -------------------------------------------------------
 set "OUT=zumareshandler.dll"
 set "SRC=src\zumareshandler.dll.c"
@@ -631,28 +666,44 @@ if errorlevel 1 (
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 11/12] Building zumapriolayer.dll - High-Priority Layer ^& Earthquake Engine ...
+echo  [FILE 12/14] Building zumapriority.dll - Priority 0..20 Layer ^& Bake Engine ...
 echo -------------------------------------------------------
-set "OUT=zumapriolayer.dll"
-set "SRC=src\zumapriolayer.c src\zumapriolayer.def"
-set "EXPORT=ZPL_Init"
-set "XFLAGS="
+set "OUT=zumapriority.dll"
+set "SRC=src\zumapriority.c src\zumapriority.def"
+set "EXPORT=ZPR_IsActive"
+set "XFLAGS=-Isrc"
 set "LIBS=-lm"
 call builder\bootstrap.bat compile_dll
 if errorlevel 1 (
-    echo [ERROR] zumapriolayer.dll build failed.
+    echo [ERROR] zumapriority.dll build failed.
     if "!NON_INTERACTIVE!"=="0" pause
     exit /b 1
 )
 echo.
 
 echo -------------------------------------------------------
-echo  [FILE 12/12] Building zumapathattr.dll - Curve Engine ^& Teleport Driver ...
+echo  [FILE 13/14] Building zumablends.dll - 33 Affinity Blend Modes Engine ...
+echo -------------------------------------------------------
+set "OUT=zumablends.dll"
+set "SRC=src\zumablends.c src\zumablends.def"
+set "EXPORT=ZBL_IsActive"
+set "XFLAGS=-Isrc"
+set "LIBS=-lm"
+call builder\bootstrap.bat compile_dll
+if errorlevel 1 (
+    echo [ERROR] zumablends.dll build failed.
+    if "!NON_INTERACTIVE!"=="0" pause
+    exit /b 1
+)
+echo.
+
+echo -------------------------------------------------------
+echo  [FILE 14/14] Building zumapathattr.dll - Curve Engine ^& Teleport Driver ...
 echo -------------------------------------------------------
 set "OUT=zumapathattr.dll"
 set "SRC=src\zumapathattr.dll.c src\zumapathattr.def"
 set "EXPORT=ZPA_IsActive"
-set "XFLAGS="
+set "XFLAGS=-Isrc"
 set "LIBS=-lm"
 call builder\bootstrap.bat compile_dll
 if errorlevel 1 (
@@ -744,8 +795,8 @@ if errorlevel 1 (
 )
 echo [OK] Developer Testing Kit support applied successfully.
 
-REM 9. High-Priority Sprite & Cutout Layer + Earthquake Bake Caves via .zprio and zumapriolayer.dll
-echo [PATCH 9/10] Applying High-Priority Layer ^& Earthquake Bake via .zprio and zumapriolayer.dll ...
+REM 9. Priority 0..20 Layer & Bake + 33 Affinity Blend Modes via .zprio, zumapriority.dll, and zumablends.dll
+echo [PATCH 9/10] Applying Priority Layer ^& Blend Modes via .zprio, zumapriority.dll ^& zumablends.dll ...
 "!PYTHON_BIN!" "builder\patch_priolayer.py" "!BUILD_TMP!\Zuma.exe" "!BUILD_TMP!\Zuma.exe" >"!PATCH_LOG!" 2>&1
 if errorlevel 1 (
     set "FAILED_PATCH_STEP=builder\patch_priolayer.py"

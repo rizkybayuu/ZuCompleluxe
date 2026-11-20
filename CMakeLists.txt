@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ZuCompleluxe
-    VERSION 0.7.1
+    VERSION 0.7.3
     DESCRIPTION "ZuCompleluxe - Reverse-Engineering & Standalone Patcher Framework for Zuma Deluxe"
     LANGUAGES C RC
 )
@@ -17,13 +17,13 @@ endif()
 option(ZUCOMPLELUXE_BUILD_SIDECARS "Build 32-bit sidecar DLL modules into bin/modules/" ON)
 set(ZUCOMPLELUXE_TARGET_W "1200" CACHE STRING "Default custom viewport width")
 set(ZUCOMPLELUXE_TARGET_H "675" CACHE STRING "Default custom viewport height")
-set(ZUCOMPLELUXE_VERSION_STR "v0.7.1" CACHE STRING "Embedded sidecar version string")
+set(ZUCOMPLELUXE_VERSION_STR "v0.7.3" CACHE STRING "Embedded sidecar version string")
 
 include(cmake/sources.cmake)
 
-# Allow windres/RC out-of-source builds to resolve relative res/, bin/, and assets/ paths.
+# Allow windres/RC out-of-source builds to resolve relative res/, bin/, .build/, and assets/ paths.
 if(MINGW)
-    string(APPEND CMAKE_RC_FLAGS " --include-dir=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+    string(APPEND CMAKE_RC_FLAGS " --include-dir=\"${CMAKE_CURRENT_SOURCE_DIR}\" --include-dir=\"${CMAKE_CURRENT_SOURCE_DIR}/.build\"")
 endif()
 
 set(ZC_CORE_SIDECAR_TARGETS "")
@@ -85,36 +85,53 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
         DEFS TARGET_W=${ZUCOMPLELUXE_TARGET_W} TARGET_H=${ZUCOMPLELUXE_TARGET_H}
         LIBS user32 gdi32
     )
-    zc_add_sidecar_dll(zumapriolayer "${ZC_MODULES_OUT}"
-        SOURCES src/zumapriolayer.c src/zumapriolayer.def
+    zc_add_sidecar_dll(zumapriority "${ZC_MODULES_OUT}"
+        SOURCES src/zumapriority.c src/zumapriority.def
         LIBS m
     )
+    target_include_directories(zumapriority PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumablends "${ZC_MODULES_OUT}"
+        SOURCES src/zumablends.c src/zumablends.def
+        LIBS m
+    )
+    target_include_directories(zumablends PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     zc_add_sidecar_dll(zumapathattr "${ZC_MODULES_OUT}"
         SOURCES src/zumapathattr.dll.c src/zumapathattr.def
         LIBS m
     )
+    target_include_directories(zumapathattr PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumaoverlay "${ZC_MODULES_OUT}"
+        SOURCES src/zumaoverlay.c src/zumaoverlay.def
+        LIBS m
+    )
+    target_include_directories(zumaoverlay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
     list(APPEND ZC_CORE_SIDECAR_TARGETS
         zumadllchecker zumaextrapath zumaextracolor zumacustommap
         zumacplxcredit zumatestingkit zumadisplay zumareshandler
-        zumapriolayer zumapathattr
+        zumapriority zumablends zumapathattr zumaoverlay
     )
 
     set(_LOCAL_WEBP_INC "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include")
     set(_LOCAL_WEBP_DEMUX "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdemux.a")
     set(_LOCAL_WEBP_DEC "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdecoder.a")
     if(EXISTS "${_LOCAL_WEBP_INC}/webp/demux.h" AND EXISTS "${_LOCAL_WEBP_DEMUX}" AND EXISTS "${_LOCAL_WEBP_DEC}")
-        zc_add_sidecar_dll(zumawebpbg "${ZC_MODULES_OUT}"
-            SOURCES src/zumawebpbg.dll.c src/zumawebp_player.c
-            LIBS "${_LOCAL_WEBP_DEMUX}" "${_LOCAL_WEBP_DEC}"
+        zc_add_sidecar_dll(zumawebploader "${ZC_MODULES_OUT}"
+            SOURCES src/zumawebploader.c src/zumawebp_player.c src/zumawebploader.def
+            LIBS "${_LOCAL_WEBP_DEMUX}" "${_LOCAL_WEBP_DEC}" m
         )
-        target_include_directories(zumawebpbg PRIVATE "${_LOCAL_WEBP_INC}")
-        zc_add_sidecar_dll(zumawebpsprite "${ZC_MODULES_OUT}"
-            SOURCES src/zumawebpsprite.dll.c src/zumawebp_player.c
-            LIBS "${_LOCAL_WEBP_DEMUX}" "${_LOCAL_WEBP_DEC}"
+        target_include_directories(zumawebploader PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${_LOCAL_WEBP_INC}")
+        zc_add_sidecar_dll(zumawebpplayer "${ZC_MODULES_OUT}"
+            SOURCES src/zumawebpplayer.c src/zumawebp_player.c src/zumawebpplayer.def
+            LIBS "${_LOCAL_WEBP_DEMUX}" "${_LOCAL_WEBP_DEC}" m
         )
-        target_include_directories(zumawebpsprite PRIVATE "${_LOCAL_WEBP_INC}")
-        list(APPEND ZC_CORE_SIDECAR_TARGETS zumawebpbg zumawebpsprite)
+        target_include_directories(zumawebpplayer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${_LOCAL_WEBP_INC}")
+        zc_add_sidecar_dll(zumatransition "${ZC_MODULES_OUT}"
+            SOURCES src/zumatransition.c src/zumawebp_player.c src/zumatransition.def
+            LIBS "${_LOCAL_WEBP_DEC}" m
+        )
+        target_include_directories(zumatransition PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${_LOCAL_WEBP_INC}")
+        list(APPEND ZC_CORE_SIDECAR_TARGETS zumawebploader zumawebpplayer zumatransition)
     else()
         find_library(WEBP_DEMUX_LIB NAMES webpdemux)
         find_library(WEBP_LIB NAMES webp)
@@ -124,20 +141,66 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
             if(SHARPYUV_LIB)
                 list(APPEND _WEBP_SYS_LIBS "${SHARPYUV_LIB}")
             endif()
-            zc_add_sidecar_dll(zumawebpbg "${ZC_MODULES_OUT}"
-                SOURCES src/zumawebpbg.dll.c src/zumawebp_player.c
+            zc_add_sidecar_dll(zumawebploader "${ZC_MODULES_OUT}"
+                SOURCES src/zumawebploader.c src/zumawebp_player.c src/zumawebploader.def
                 LIBS ${_WEBP_SYS_LIBS}
             )
-            zc_add_sidecar_dll(zumawebpsprite "${ZC_MODULES_OUT}"
-                SOURCES src/zumawebpsprite.dll.c src/zumawebp_player.c
+            target_include_directories(zumawebploader PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+            zc_add_sidecar_dll(zumawebpplayer "${ZC_MODULES_OUT}"
+                SOURCES src/zumawebpplayer.c src/zumawebp_player.c src/zumawebpplayer.def
                 LIBS ${_WEBP_SYS_LIBS}
             )
-            list(APPEND ZC_CORE_SIDECAR_TARGETS zumawebpbg zumawebpsprite)
+            target_include_directories(zumawebpplayer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+            zc_add_sidecar_dll(zumatransition "${ZC_MODULES_OUT}"
+                SOURCES src/zumatransition.c src/zumawebp_player.c src/zumatransition.def
+                LIBS ${_WEBP_SYS_LIBS}
+            )
+            target_include_directories(zumatransition PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+            list(APPEND ZC_CORE_SIDECAR_TARGETS zumawebploader zumawebpplayer zumatransition)
         else()
-            message(STATUS "32-bit libwebp dev libraries not found; skipping optional zumawebpbg/zumawebpsprite targets.")
+            message(STATUS "32-bit libwebp dev libraries not found; skipping optional zumawebploader/zumawebpplayer targets.")
         endif()
     endif()
 endif()
+
+set(_FG_GEN_SOURCES builder/zc_fullgame_gen.c)
+set(_FG_GEN_DEFS "")
+set(_FG_GEN_INCS "")
+set(_FG_GEN_LIBS z)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include/webp/demux.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdemux.a" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdecoder.a")
+    list(APPEND _FG_GEN_SOURCES src/zumawebp_player.c)
+    list(APPEND _FG_GEN_DEFS ZC_HAS_WEBP)
+    list(APPEND _FG_GEN_INCS "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include")
+    set(_FG_GEN_LIBS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdemux.a" "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdecoder.a" z)
+endif()
+add_executable(zc_fullgame_gen ${_FG_GEN_SOURCES})
+set_target_properties(zc_fullgame_gen PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+if(_FG_GEN_DEFS)
+    target_compile_definitions(zc_fullgame_gen PRIVATE ${_FG_GEN_DEFS})
+endif()
+if(_FG_GEN_INCS)
+    target_include_directories(zc_fullgame_gen PRIVATE ${_FG_GEN_INCS})
+endif()
+if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(zc_fullgame_gen PRIVATE -O2 -s -Wall -Wextra -Werror)
+    target_link_options(zc_fullgame_gen PRIVATE -s)
+endif()
+target_link_libraries(zc_fullgame_gen PRIVATE ${_FG_GEN_LIBS})
+
+set(ZC_FULLGAME_RC "${CMAKE_CURRENT_SOURCE_DIR}/.build/fullgame_full.rc")
+set(ZC_FULLGAME_INC "${CMAKE_CURRENT_SOURCE_DIR}/.build/zc_fullgame_full.inc")
+file(GLOB_RECURSE ZC_FULLGAME_ASSET_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/full-game/*")
+add_custom_command(
+    OUTPUT "${ZC_FULLGAME_RC}" "${ZC_FULLGAME_INC}"
+    COMMAND $<TARGET_FILE:zc_fullgame_gen> full
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS zc_fullgame_gen ${ZC_FULLGAME_ASSET_INPUTS}
+    COMMENT "Generating adaptive Full-Game manifest (.build/fullgame_full.rc, .build/zc_fullgame_full.inc)"
+    VERBATIM
+)
+add_custom_target(ZcFullGameGen DEPENDS "${ZC_FULLGAME_RC}" "${ZC_FULLGAME_INC}")
 
 add_executable(zc_zdll_pack builder/zc_zdll_pack.c)
 set_target_properties(zc_zdll_pack PROPERTIES
@@ -151,9 +214,9 @@ target_link_libraries(zc_zdll_pack PRIVATE z)
 
 set(ZC_PACKED_MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.build/packed_modules")
 set(ZC_FULL_PACK_MODULES
-    zumadllchecker zumawebpbg zumawebpsprite zumaextrapath zumaextracolor
+    zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextrapath zumaextracolor
     zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler
-    zumapriolayer zumapathattr
+    zumapriority zumablends zumapathattr
 )
 set(ZC_PACKED_ZDLL_OUTPUTS "")
 foreach(_mod IN LISTS ZC_FULL_PACK_MODULES)
@@ -186,8 +249,10 @@ add_executable(ZuCompleluxe WIN32
 )
 
 set_source_files_properties(res/zucompleluxe.rc PROPERTIES
-    OBJECT_DEPENDS "${ZC_PACKED_ZDLL_OUTPUTS}"
+    OBJECT_DEPENDS "${ZC_PACKED_ZDLL_OUTPUTS};${ZC_FULLGAME_RC};${ZC_FULLGAME_INC}"
 )
+
+target_include_directories(ZuCompleluxe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.build")
 
 set_target_properties(ZuCompleluxe PROPERTIES
     OUTPUT_NAME "ZuCompleluxe"
@@ -217,7 +282,7 @@ target_link_libraries(ZuCompleluxe PRIVATE
     advapi32
 )
 
-add_dependencies(ZuCompleluxe ZcPackZdlls ${ZC_CORE_SIDECAR_TARGETS})
+add_dependencies(ZuCompleluxe ZcPackZdlls ZcFullGameGen ${ZC_CORE_SIDECAR_TARGETS})
 
 add_custom_command(TARGET ZuCompleluxe POST_BUILD
     COMMAND $<TARGET_FILE:zc_zdll_pack> stamp $<TARGET_FILE:ZuCompleluxe>

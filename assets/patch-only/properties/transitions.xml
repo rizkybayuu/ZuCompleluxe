@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ZuCompleluxe Screen Transition Configuration (properties/transitions.xml)
+  Used by: modules/zumatransition.dll
+
+  Drives smooth animated WebP camera transitions between Zuma's 5 main UI panels:
+    - loading    (LoadingScreen  -> imagescustomres/loadingscreen.webp)
+    - mainmenu   (MainMenu       -> imagescustomres/mmscreen.webp)
+    - adventure  (AdventureScreen-> imagescustomres/advback.webp / advsky.webp)
+    - gauntlet   (GauntletScreen -> imagescustomres/gauntscreen.webp / gauntsky.webp)
+    - moregames  (MoreGamesScreen-> imagescustomres/moregamesscreen.webp)
+
+  If the configured .webp file does not exist on disk yet, zumatransition.dll
+  automatically falls back to Zuma's instant vanilla screen switch with zero delay.
+
+  Asset layout modes (mode="auto|packed|split|single"):
+    - packed : Single 150-frame .webp containing 5 slices of 30 frames each:
+               [0..29]   = checkpoint 0   -> lands on frame 30
+               [30..59]  = checkpoint 30  -> lands on frame 60
+               [60..89]  = checkpoint 60  -> lands on frame 90
+               [90..119] = checkpoint 90  -> lands on frame 120
+               [120..149]= checkpoint 120 -> lands on frame 0
+    - split  : Separate 30-frame files per checkpoint:
+               <stem>_000.webp, <stem>_030.webp, <stem>_060.webp,
+               <stem>_090.webp, <stem>_120.webp
+    - single : Single clip played from frame 0 regardless of source phase.
+    - auto   : Checks split (<stem>_CCC.webp) first, then packed (<stem>.webp).
+
+  Hybrid Time-Warp attributes:
+    - checkpoints : Checkpoint interval in frames (default: 30; 0 = no checkpoint sync)
+    - duration    : Transition clip length in frames per checkpoint (default: 30 = 1.0s @ 30fps)
+    - loop        : Global panel loop length in frames (default: 150 = 5.0s @ 30fps)
+    - fps         : Reference authoring framerate (default: 30)
+    - warp        : Smooth speed-bump curve during catch-up gap G + transition D:
+                      front_weighted (default, C2 smooth, tuned for Blender Quintic camera)
+                      quintic        (symmetric C2 smoothstep)
+                      hermite        (symmetric C1 cubic smoothstep, lowest peak speed)
+                      linear         (constant speed across G+D)
+    - adaptive    : Extra seconds per gap frame G (default: 0.01 -> 1.00s..1.29s;
+                    set 0.0 for strict 1.00s fixed duration)
+    - fade_ui_ms  : Cross-fade duration in ms for 2D UI buttons out/in (default: 120; 0 = cut)
+    - enabled     : 1 = active when asset exists, 0 = disabled
+-->
+<Transitions>
+    <!-- Loading Screen -> Main Menu (1-way) -->
+    <Transition
+        from="loading"
+        to="mainmenu"
+        src="imagescustomres/transitions/loading_to_mainmenu.webp"
+        mode="auto"
+        checkpoints="30"
+        duration="30"
+        loop="148"
+        fps="30"
+        warp="front_weighted"
+        adaptive="0.01"
+        fade_ui_ms="120"
+        enabled="1" />
+
+    <!-- Main Menu <-> Adventure Screen (2-way) -->
+    <Transition
+        from="mainmenu"
+        to="adventure"
+        src="imagescustomres/transitions/mainmenu_to_adventure.webp"
+        mode="auto"
+        checkpoints="30"
+        duration="30"
+        loop="150"
+        fps="30"
+        warp="front_weighted"
+        adaptive="0.01"
+        fade_ui_ms="120"
+        enabled="1" />
+    <Transition
+        from="adventure"
+        to="mainmenu"
+        src="imagescustomres/transitions/adventure_to_mainmenu.webp"
+        mode="auto"
+        checkpoints="30"
+        duration="30"
+        loop="150"
+        fps="30"
+        warp="front_weighted"
+        adaptive="0.01"
+        fade_ui_ms="120"
+        enabled="1" />
+
+    <!-- Main Menu <-> Gauntlet Screen (2-way) -->
+    <Transition
+        from="mainmenu"
+        to="gauntlet"
+        src="imagescustomres/transitions/mainmenu_to_gauntlet.webp"
+        mode="auto"
+        checkpoints="30"
+        duration="30"
+        loop="150"
+        fps="30"
+        warp="front_weighted"
+        adaptive="0.01"
+        fade_ui_ms="120"
+        enabled="1" />
+    <Transition
+        from="gauntlet"
+        to="mainmenu"
+        src="imagescustomres/transitions/gauntlet_to_mainmenu.webp"
+        mode="auto"
+        checkpoints="30"
+        duration="30"
+        loop="150"
+        fps="30"
+        warp="front_weighted"
+        adaptive="0.01"
+        fade_ui_ms="120"
+        enabled="1" />
+
+    <!-- Main Menu <-> More Games Screen (2-way) -->
+    <Transition
+        from="mainmenu"
+        to="moregames"
+        src="imagescustomres/transitions/mainmenu_to_moregames.webp"
+        mode="auto"
+        checkpoints="30"
+        duration="30"
+        loop="150"
+        fps="30"
+        warp="front_weighted"
+        adaptive="0.01"
+        fade_ui_ms="120"
+        enabled="1" />
+    <Transition
+        from="moregames"
+        to="mainmenu"
+        src="imagescustomres/transitions/moregames_to_mainmenu.webp"
+        mode="auto"
+        checkpoints="30"
+        duration="30"
+        loop="150"
+        fps="30"
+        warp="front_weighted"
+        adaptive="0.01"
+        fade_ui_ms="120"
+        enabled="1" />
+</Transitions>

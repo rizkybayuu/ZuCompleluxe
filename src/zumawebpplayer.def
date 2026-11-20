@@ -1,0 +1,8 @@
+EXPORTS
+    ZWP_IsActive
+    ZWP_PreDraw
+    ZWP_AnimateSprites
+    ZWP_NotifyDrawn
+    ZWP_GetSlotInfo
+    ZWP_SetSlotFrame
+    ZWP_SetSlotPaused
