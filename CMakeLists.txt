@@ -105,11 +105,22 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
         LIBS m
     )
     target_include_directories(zumaoverlay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumaextraoption "${ZC_MODULES_OUT}"
+        SOURCES src/zumaextraoption.c src/zumaextraoption.def
+        LIBS m
+    )
+    target_include_directories(zumaextraoption PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumablindcolor "${ZC_MODULES_OUT}"
+        SOURCES src/zumablindcolor.c src/zumablindcolor.def
+        LIBS m
+    )
+    target_include_directories(zumablindcolor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
     list(APPEND ZC_CORE_SIDECAR_TARGETS
         zumadllchecker zumaextrapath zumaextracolor zumacustommap
         zumacplxcredit zumatestingkit zumadisplay zumareshandler
         zumapriority zumablends zumapathattr zumaoverlay
+        zumaextraoption zumablindcolor
     )
 
     set(_LOCAL_WEBP_INC "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include")
@@ -216,7 +227,7 @@ set(ZC_PACKED_MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.build/packed_modules")
 set(ZC_FULL_PACK_MODULES
     zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextrapath zumaextracolor
     zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler
-    zumapriority zumablends zumapathattr
+    zumapriority zumablends zumapathattr zumaextraoption zumablindcolor
 )
 set(ZC_PACKED_ZDLL_OUTPUTS "")
 foreach(_mod IN LISTS ZC_FULL_PACK_MODULES)

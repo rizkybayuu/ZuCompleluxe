@@ -20,6 +20,8 @@ extern "C" {
 #endif
 
 int  ZWP_API __cdecl ZWP_IsActive(void);
+void ZWP_API __cdecl ZWP_SetGlobalEnabled(int enabled);
+int  ZWP_API __cdecl ZWP_IsGlobalEnabled(void);
 void ZWP_API __cdecl ZWP_PreDraw(void *level_ptr, void *dd_image);
 void ZWP_API __cdecl ZWP_AnimateSprites(void *level_ptr);
 void ZWP_API __cdecl ZWP_NotifyDrawn(void *dd_img);

@@ -1,5 +1,7 @@
 EXPORTS
     ZWP_IsActive
+    ZWP_SetGlobalEnabled
+    ZWP_IsGlobalEnabled
     ZWP_PreDraw
     ZWP_AnimateSprites
     ZWP_NotifyDrawn

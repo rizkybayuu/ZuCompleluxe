@@ -23,6 +23,8 @@
 2013 RCDATA ".build/packed_modules/zumaoverlay.zdll"
 2014 RCDATA ".build/packed_modules/zumablends.zdll"
 2015 RCDATA ".build/packed_modules/zumatransition.zdll"
+2016 RCDATA ".build/packed_modules/zumaextraoption.zdll"
+2017 RCDATA ".build/packed_modules/zumablindcolor.zdll"
 
 2100 RCDATA "assets/patch-only/properties/layout.xml"
 2101 RCDATA "assets/patch-only/properties/overlay.xml"
@@ -43,6 +45,9 @@
 2211 RCDATA "assets/patch-only/images/_helpfront_dev.gif"
 2212 RCDATA "assets/patch-only/images/tut_mouse_m.jpg"
 2213 RCDATA "assets/patch-only/images/outscreen.jpg"
+2216 RCDATA "assets/patch-only/images/_baSymbol.jpg"
+2217 RCDATA "assets/patch-only/images/_baDotSymbol.jpg"
+2218 RCDATA "assets/patch-only/images/zumacompleluxelogo.png"
 
 /* 22 Menubar Reconstruction Tiles */
 2260 RCDATA "assets/patch-only/images/menubar_bridge_a.png"

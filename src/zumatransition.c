@@ -764,9 +764,20 @@ static void execute_deferred_switch(void)
     g_suppress_mover = 0;
 }
 
+static int is_webp_globally_enabled(void)
+{
+    typedef int (__cdecl *ZwpIsGlobalEnabledFn)(void);
+    HMODULE hZwp = GetModuleHandleA("zumawebpplayer.dll");
+    if (!hZwp) return 1;
+    ZwpIsGlobalEnabledFn fn = (ZwpIsGlobalEnabledFn)(uintptr_t)GetProcAddress(hZwp, "ZWP_IsGlobalEnabled");
+    if (!fn) fn = (ZwpIsGlobalEnabledFn)(uintptr_t)GetProcAddress(hZwp, "ZWP_IsGlobalEnabled@0");
+    return fn ? (fn() != 0) : 1;
+}
+
 static int try_begin_transition(void *app, ZtrPanel to_panel, ZtrDeferredAction act, uint8_t arg1, uint8_t arg2)
 {
     if (!app || g_in_deferred_switch) return 0;
+    if (!is_webp_globally_enabled()) return 0;
 
     /* If we were only finishing the brief 2D UI fade-out dissolve, cancel it cleanly to accept new switch */
     if (g_tr.state == TR_FADE_OUT) {

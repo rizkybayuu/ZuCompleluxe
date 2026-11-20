@@ -46,6 +46,8 @@ set(ZC_SIDECAR_SHARED_HEADERS
     src/zrh_layout.h
     src/zuma_hook_util.h
     src/zumablends.h
+    src/zumablindcolor.h
+    src/zumaextraoption.h
     src/zumaoverlay.h
     src/zumapriority.h
     src/zumatransition.h

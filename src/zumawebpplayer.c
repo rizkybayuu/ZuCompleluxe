@@ -148,6 +148,7 @@ typedef struct AnimSlot {
     int         from_loader;
     int         hibernated;
     int         paused;
+    int         needs_frame0_reset;
     uint32_t    known_frames;
     unsigned    ticks;
 } AnimSlot;
@@ -269,6 +270,7 @@ static AnimSlot *upsert_slot_locked(void *dd_img, void *level_ptr, const char *p
         AnimSlot *s = &g_slots[idx];
         if (path && path[0] && _stricmp(s->path, path) != 0) {
             reset_slot(s);
+            s->needs_frame0_reset = 0;
             snprintf(s->path, sizeof(s->path), "%s", path);
             s->path[sizeof(s->path) - 1] = 0;
             s->dirty = 1;
@@ -363,6 +365,7 @@ static void invalidate_holemgr_slots_if_changed(void *level_ptr, const char *cur
                       g_slots[i].level_id, cur_level_id, level_ptr, g_slots[i].path);
                 reset_slot(&g_slots[i]);
                 g_slots[i].path[0] = 0;
+                g_slots[i].needs_frame0_reset = 0;
             }
             snprintf(g_slots[i].level_id, sizeof(g_slots[i].level_id), "%s", cur_level_id);
             g_slots[i].level_id[sizeof(g_slots[i].level_id) - 1] = 0;
@@ -441,6 +444,7 @@ static int tick_single_slot(AnimSlot *s, DWORD now)
     s->dirty = 0;
     s->last_blit_crc = calc_bits_crc(bits, w, h);
     zhu_img_bits_changed(s->dd_img);
+    s->needs_frame0_reset = (wp_current_frame(s->player) != 0) ? 1 : 0;
     s->ticks++;
     return 1;
 }
@@ -599,38 +603,140 @@ static void __attribute__((thiscall)) hk_DrawImageFXY(void *g, void *img, float 
     if (orig) orig(g, img, x, y);
 }
 
-static uint8_t __attribute__((thiscall)) hk_WidgetMgrDrawScreen(void *self)
+static volatile LONG s_global_enabled = 1;
+static int s_webp_conf_loaded = 0;
+
+static void load_initial_webp_conf(void)
 {
-    HMODULE hZwl = ensure_loader_subscribed();
-    if (hZwl && g_cs_init) {
+    if (s_webp_conf_loaded) return;
+    s_webp_conf_loaded = 1;
+    char conf_path[MAX_PATH] = {0};
+    DWORD n = GetModuleFileNameA(NULL, conf_path, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        char *sl = strrchr(conf_path, '\\');
+        if (sl && (size_t)(sl + 1 - conf_path) + sizeof("properties\\zucomplexconf.inf") <= MAX_PATH) {
+            strcpy(sl + 1, "properties\\zucomplexconf.inf");
+            int val = (GetPrivateProfileIntA("ExtraOptions", "AnimatedWebP", 1, conf_path) != 0) ? 1 : 0;
+            InterlockedExchange(&s_global_enabled, val);
+            logf_("Init AnimatedWebP=%d from %s", val, conf_path);
+        }
+    }
+}
+
+static void reset_slot_to_first_frame_locked(AnimSlot *s, DWORD now)
+{
+    if (!s || !s->dd_img || !s->path[0] || s->failed) return;
+    uint8_t *img = (uint8_t *)s->dd_img;
+    if (IsBadReadPtr(img, 0x20)) return;
+
+    int w = *(int *)(img + 0x04);
+    int h = *(int *)(img + 0x08);
+    uint32_t *bits = zhu_img_get_bits(img);
+    if (!bits || w <= 0 || h <= 0) return;
+    if (IsBadWritePtr(bits, (UINT_PTR)w * (UINT_PTR)h * 4u)) return;
+
+    if (s->player) {
+        if (wp_current_frame(s->player) != 0 || s->needs_frame0_reset || s->dirty || s->bits != bits) {
+            int r = wp_set_frame(s->player, 0, now, 0);
+            if (r >= 0) {
+                const uint32_t *src = wp_pixels(s->player);
+                if (src) {
+                    if (s->flatten) {
+                        blit_flat(bits, w, h, src, wp_width(s->player), wp_height(s->player));
+                    } else {
+                        blit_rgba(bits, w, h, src, wp_width(s->player), wp_height(s->player));
+                    }
+                    s->bits = bits;
+                    s->dirty = 0;
+                    s->last_blit_crc = calc_bits_crc(bits, w, h);
+                    zhu_img_bits_changed(s->dd_img);
+                }
+            }
+        }
+        s->needs_frame0_reset = 0;
+    } else if (s->needs_frame0_reset) {
+        int fw = 0, fh = 0;
+        uint32_t fc = 0;
+        uint32_t *pix = NULL;
+        if (wp_decode_first_frame(s->path, &fw, &fh, &fc, NULL, &pix) && pix && fw > 0 && fh > 0) {
+            if (s->flatten) {
+                blit_flat(bits, w, h, pix, fw, fh);
+            } else {
+                blit_rgba(bits, w, h, pix, fw, fh);
+            }
+            s->bits = bits;
+            s->dirty = 0;
+            s->last_blit_crc = calc_bits_crc(bits, w, h);
+            zhu_img_bits_changed(s->dd_img);
+            s->needs_frame0_reset = 0;
+        }
+        if (pix) free(pix);
+    }
+}
+
+void ZWP_API __cdecl ZWP_SetGlobalEnabled(int enabled)
+{
+    s_webp_conf_loaded = 1;
+    LONG val = enabled ? 1 : 0;
+    InterlockedExchange(&s_global_enabled, val);
+    if (!val && g_cs_init) {
         DWORD now = GetTickCount();
         if (!now) now = 1;
         EnterCriticalSection(&g_cs);
         for (int i = 0; i < g_slot_count; i++) {
-            AnimSlot *s = &g_slots[i];
-            if (!s->from_loader) continue;
-            if (s->paused) {
-                /* Externally driven (e.g. zumatransition.dll hybrid time-warp): do not auto-tick or hibernate */
-                continue;
+            reset_slot_to_first_frame_locked(&g_slots[i], now);
+            if (g_slots[i].player) {
+                reset_slot(&g_slots[i]);
             }
-            if (s->last_drawn_ms == 0) {
-                /* Preloaded off-screen image not yet drawn: keep hibernated (0 decoder RAM/CPU) */
-                if (s->player) {
+            g_slots[i].hibernated = 1;
+        }
+        LeaveCriticalSection(&g_cs);
+        logf_("AnimatedWebP disabled -> all WebP slots reset to frame 0 and hibernated");
+    } else if (val) {
+        logf_("AnimatedWebP enabled -> slots resumed on demand");
+    }
+}
+
+int ZWP_API __cdecl ZWP_IsGlobalEnabled(void)
+{
+    load_initial_webp_conf();
+    return (int)s_global_enabled;
+}
+
+static uint8_t __attribute__((thiscall)) hk_WidgetMgrDrawScreen(void *self)
+{
+    if (s_global_enabled) {
+        HMODULE hZwl = ensure_loader_subscribed();
+        if (hZwl && g_cs_init) {
+            DWORD now = GetTickCount();
+            if (!now) now = 1;
+            EnterCriticalSection(&g_cs);
+            for (int i = 0; i < g_slot_count; i++) {
+                AnimSlot *s = &g_slots[i];
+                if (!s->from_loader) continue;
+                if (s->paused) {
+                    /* Externally driven (e.g. zumatransition.dll hybrid time-warp): do not auto-tick or hibernate */
+                    continue;
+                }
+                if (s->last_drawn_ms == 0) {
+                    /* Preloaded off-screen image not yet drawn: keep hibernated (0 decoder RAM/CPU) */
+                    if (s->player) {
+                        reset_slot(s);
+                        s->hibernated = 1;
+                    }
+                    continue;
+                }
+                DWORD age = now - s->last_drawn_ms;
+                if (age <= 200u) {
+                    tick_single_slot(s, now);
+                } else if (s->player && age > 2500u) {
+                    logf_("Hibernating off-screen WebP: %s (img=%p)", s->path, s->dd_img);
                     reset_slot(s);
                     s->hibernated = 1;
                 }
-                continue;
             }
-            DWORD age = now - s->last_drawn_ms;
-            if (age <= 200u) {
-                tick_single_slot(s, now);
-            } else if (s->player && age > 2500u) {
-                logf_("Hibernating off-screen WebP: %s (img=%p)", s->path, s->dd_img);
-                reset_slot(s);
-                s->hibernated = 1;
-            }
+            LeaveCriticalSection(&g_cs);
         }
-        LeaveCriticalSection(&g_cs);
     }
 
     t_in_drawscreen++;
@@ -777,6 +883,7 @@ int ZWP_API __cdecl ZWP_SetSlotFrame(const char *stem, uint32_t frame_idx, int p
                             s->dirty = 0;
                             s->last_blit_crc = calc_bits_crc(bits, w, h);
                             zhu_img_bits_changed(s->dd_img);
+                            s->needs_frame0_reset = (wp_current_frame(s->player) != 0) ? 1 : 0;
                         }
                     }
                     s->last_drawn_ms = now;
@@ -814,6 +921,7 @@ int ZWP_API __cdecl ZWP_SetSlotPaused(const char *stem, int paused)
 
 void ZWP_API __cdecl ZWP_PreDraw(void *level_ptr, void *dd_image)
 {
+    if (!s_global_enabled) return;
     HMODULE hZwl = ensure_loader_subscribed();
     if (!hZwl || !dd_image || IsBadReadPtr(dd_image, 0x20)) return;
     ensure_cs();
@@ -879,6 +987,7 @@ void ZWP_API __cdecl ZWP_PreDraw(void *level_ptr, void *dd_image)
         if (idx >= 0) {
             reset_slot(&g_slots[idx]);
             g_slots[idx].path[0] = 0;
+            g_slots[idx].needs_frame0_reset = 0;
         }
         LeaveCriticalSection(&g_cs);
         return;
@@ -982,6 +1091,7 @@ static void animate_list(HMODULE hZwl, const uint8_t *head, int pri, void *level
 
 void ZWP_API __cdecl ZWP_AnimateSprites(void *level_ptr)
 {
+    if (!s_global_enabled) return;
     HMODULE hZwl = ensure_loader_subscribed();
     if (!hZwl || !level_ptr) return;
     ensure_cs();
@@ -1033,6 +1143,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID r)
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hinst);
         ensure_cs();
+        load_initial_webp_conf();
         void *p_ds = zhu_get_widgetmgr_drawscreen(logf_);
         if (p_ds) {
             zhu_install_trampoline(&s_hk_drawscreen, p_ds, 5,
