@@ -5,6 +5,7 @@
 > **Architecture:** 32-bit x86 Pure-C Dynamic PE Binary Patching + Modular Sidecar DLLs  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Developer:** [Rizky Bayuu](https://github.com/rizkybayuu)  
+> **Repositories:** [GitHub](https://github.com/rizkybayuu/ZuCompleluxe) | [GitLab](https://gitlab.com/rizkybayuu/ZuCompleluxe)  
 > **License:** [MIT License](LICENSE.md)  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
@@ -73,8 +74,8 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Dual segmented operational modes:
     - **Full-Game Mode**: Turnkey 1200x675 HD (16:9) modded experience featuring 15 reconstructed levels (`spiral`..`triangle`, Stages 1–12), Stage 1-6 signature level (`tzompantli`), `assets/full-game/imagescustomres/` custom UI & Main Menu overrides (`148`-frame `loadingscreen.webp`, `151`-frame `mmscreen.webp`, `transitions/loading_to_mainmenu_{000..120}.webp`, `mmbutton.png`, `mmbutton_trigger.jpg`, `mmmoregamesbutton.png` (`ABOUT`), `mmquitbutton.png`, `loaderbar.jpg`, `_loaderbar.jpg`), `assets/full-game/properties/layout.xml`, handcrafted 3D-shaded spheres, and adaptive **Option-A + 2-domain** non-destructive conflict & native-alpha underscore mask backups (`bak/<domain>/`, `bak/images/`, `bak/.fullgame_deployed`).
     - **Patch-Only Mode**: Customizable modding mode defaulting to 640x480 vanilla with selectable resolution presets, custom W x H inputs, sphere pipeline selection, and granular component toggles.
-  - **Preferences, Patch Presets & Auto-Updater**: Independent **Preferences** (theme, auto-update, console behavior, safeguards) and **Patch Presets** dialogs, plus one-click game folder restoration and full CLI headless automation (`--patch-only`, `--full-game`, `--dir`, `-y`, `--restore`, `--screenshot`).
-  - **Live Diagnostic Console & Active Game Safeguards**: Real-time game folder inspection and running `Zuma.exe` detection with a **`Quit Game`** control and safe Patch/Restore confirmation prompts.
+  - **Preferences, Patch Presets & Dual-Provider Auto-Updater**: Independent **Preferences** (theme, auto-update, console behavior, safeguards) and **Patch Presets** dialogs, dual-provider GitHub & GitLab Releases failover (`rizkybayuu/ZuCompleluxe`, supporting **Connect to GitHub...** and **Connect to GitLab...**), one-click game folder restoration, and full CLI headless automation (`--cli`, `--patch-only`, `--full-game`, `--dir`, `--exe`, `--comp-mask`, `--log-file`, `-y`, `--restore`, `--screenshot`).
+  - **Live Diagnostic Console, Active Game Safeguards & On-Demand UAC Elevation**: Starts normally as standard user (`asInvoker`, zero automatic UAC at startup); inspects folder/executable write permissions on protected paths (such as `C:\Program Files (x86)\...`), logs an `[ADMIN]` prompt in the Diagnostic Console and requests Windows UAC on demand when clicking **Patch**, **Restore**, or **Launch Game** (streaming elevated output live if approved, or reporting `Administrator privileges were not granted` if cancelled), plus real-time running `Zuma.exe` detection with a **`Quit Game`** control.
 
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization, powered by `nicbarker/clay` (`src/app/clay.h` v0.14) declarative flexbox auto-layout (`ZDC_BuildClayLayout`, `ZDC_RenderClayCommandsGdi`) with dynamic window height calculation (`656px` width fitting all 17 module rows — 15 gameplay + 2 `.zres` — cleanly inside their groupboxes with zero bottom-border clipping), uniform `92px` key-value label columns across `Game & Patch Information`, and word-wrapped descriptions and footer tips.
@@ -325,7 +326,7 @@ Navigate to your extracted patcher folder and launch:
 > **Deprecation Notice (`build_full.bat` & `build_lite.bat`):**  
 > The legacy Python/batch patcher scripts **`build_full.bat`** and **`build_lite.bat`** are now **Deprecated** and will likely be **removed in the next release**. Please use the standalone native GUI/CLI executables (**`ZuCompleluxe.exe`** / **`ZuCompleluxe-lite.exe`**) instead.
 
-*(Tip: If your Zuma Deluxe is installed under protected system paths like `C:\Program Files (x86)\...`, right-click the executable or `.bat` file and select **"Run as administrator"**).*
+*(Tip: `ZuCompleluxe.exe` starts without forcing UAC at startup (`asInvoker`). If your Zuma Deluxe is installed under protected system paths like `C:\Program Files (x86)\...`, you can either right-click and choose **"Run as administrator"** from the start, or run normally and click **Patch** / **Restore** / **Launch Game** — the Diagnostic Console will automatically prompt Windows UAC elevation on demand.)*
 
 #### Step 3: Select Your Zuma Deluxe Folder
 1. A Windows Explorer folder selection window will appear automatically.
@@ -434,6 +435,13 @@ build_lite.bat -d "C:\Games\Zuma Deluxe" -w 1280 -h 720 /yes
 | `--height <h>`| `-h <h>` | Target game height in pixels (minimum: `320`) | Required in non-interactive mode |
 | `--res <WxH>`  | | Combined resolution shortcut (e.g. `--res 1200x675`) | Required in non-interactive mode |
 | `--non-interactive` | `/yes`, `-y` | Run silently without any interactive prompts | Disabled |
+| `--cli` | `-c` | Enable headless CLI mode in standalone `ZuCompleluxe.exe` | GUI Mode |
+| `--restore` | | Restore original vanilla game executable and files (supports custom exe names) | Disabled |
+| `--full-game` | | Select Full-Game deployment mode (`ZuCompleluxe.exe`) | Configured default |
+| `--patch-only` | | Select Patch-Only deployment mode (`ZuCompleluxe.exe`) | Configured default |
+| `--exe <name>` | | Explicit target executable filename inside `--dir` | Auto-detected |
+| `--comp-mask <hex>` | | Hexadecimal 140-bit component toggle bitmask for Patch-Only automation | All enabled |
+| `--log-file <path>` | | Append clean diagnostic log output to a file (also used for live UAC streaming) | Console only |
 
 ---
 
@@ -444,9 +452,12 @@ build_lite.bat -d "C:\Games\Zuma Deluxe" -w 1280 -h 720 /yes
   - *Solution:* If you want to change resolutions or re-patch, copy the clean backup from `modules\bak\Zuma.exe` back to the root folder first, or delete the patched `Zuma.exe` and restore it from `modules\bak\`.
 - **Antivirus warning on `upx.exe`**:
   - `builder/.tools/upx.exe` is fetched directly from the official UPX GitHub repository with SHA-256 verification solely to decompress retail Zuma executables. Some antivirus software flags UPX with heuristic false positives. It is completely safe.
-- **Permission Denied / Access Denied when patching**:
-  - If your game is in `C:\Program Files (x86)\...`, Windows restricts write access to regular user accounts.
-  - *Solution:* Right-click `build_full.bat` or `build_lite.bat` and choose **"Run as administrator"**.
+- **Permission Denied / Access Denied when patching, restoring, or launching**:
+  - If your game is in `C:\Program Files`, `C:\Program Files (x86)`, or another NTFS-protected directory, Windows restricts write access for standard users.
+  - *Solutions:*
+    1. When clicking **Patch**, **Restore**, or **Launch Game** in `ZuCompleluxe.exe`, accept the on-demand Windows Administrator (UAC) prompt triggered by the Diagnostic Console (cancelling UAC aborts safely with an error).
+    2. Right-click `ZuCompleluxe.exe` (or legacy `build_full.bat`) and choose **"Run as administrator"** from the start.
+    3. Move your Zuma Deluxe folder outside `Program Files` to a user-writable folder (e.g., `D:\Games\Zuma Deluxe`).
 - **Can I run `build_full.bat` multiple times?**
   - Yes! Because the original vanilla executable is safely archived in `modules\bak\Zuma.exe`, the patcher always uses the clean backup as its source baseline whenever re-patching.
 
