@@ -2,9 +2,11 @@
 #include "zc_clay_ui.h"
 #include "zc_menu.h"
 #include "zc_update.h"
+#include "../zuma_conf_path.h"
 #include <shlobj.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
+#include <aclapi.h>
 #ifndef ZC_BUILD_LITE
 #include <wincred.h>
 #endif
@@ -215,6 +217,20 @@ static void get_legacy_config_ini_path(bool is_lite, char *out_path, size_t sz) 
     }
 }
 
+static bool test_file_writable(const char *file_path) {
+    if (!file_path || !file_path[0]) return false;
+    HANDLE hFile = CreateFileA(
+        file_path, GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL
+    );
+    if (hFile == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    CloseHandle(hFile);
+    return true;
+}
+
 static bool test_dir_writable(const char *dir_path) {
     CreateDirectoryA(dir_path, NULL);
     DWORD attr = GetFileAttributesA(dir_path);
@@ -247,8 +263,14 @@ void zc_config_get_file_path(bool is_lite, char *out_path, size_t sz) {
         char inf_candidate[MAX_PATH];
         snprintf(inf_candidate, sizeof(inf_candidate), "%s\\zucomplexconf.inf", prop_dir);
 
-        /* Use <exe_dir>\properties\zucomplexconf.inf if already present or directory is writable */
-        if (GetFileAttributesA(inf_candidate) != INVALID_FILE_ATTRIBUTES || test_dir_writable(prop_dir)) {
+        /* Use <exe_dir>\properties\zucomplexconf.inf only if writable by current token */
+        if (GetFileAttributesA(inf_candidate) != INVALID_FILE_ATTRIBUTES) {
+            if (test_file_writable(inf_candidate)) {
+                strncpy(out_path, inf_candidate, sz - 1);
+                out_path[sz - 1] = '\0';
+                return;
+            }
+        } else if (test_dir_writable(prop_dir)) {
             strncpy(out_path, inf_candidate, sz - 1);
             out_path[sz - 1] = '\0';
             return;
@@ -349,21 +371,68 @@ static void write_sidecars_section(const char *inf_path, const bool comp[ZC_COMP
     }
 }
 
-static void make_dir_conf_path(const char *zuma_dir, bool ensure_dir, char *out, size_t cap) {
-    if (!out || cap == 0) return;
-    out[0] = '\0';
-    if (!zuma_dir || !zuma_dir[0]) return;
-    char prop[MAX_PATH];
-    snprintf(prop, sizeof(prop), "%s\\properties", zuma_dir);
-    prop[sizeof(prop) - 1] = '\0';
-    if (ensure_dir) CreateDirectoryA(prop, NULL);
-    snprintf(out, cap, "%s\\zucomplexconf.inf", prop);
-    out[cap - 1] = '\0';
+static bool zc_grant_users_write_acl(const char *file_path) {
+    if (!file_path || !file_path[0]) return false;
+    if (GetFileAttributesA(file_path) == INVALID_FILE_ATTRIBUTES) return false;
+
+    SID_IDENTIFIER_AUTHORITY nt_auth = SECURITY_NT_AUTHORITY;
+    PSID pUsersSid = NULL;
+    if (!AllocateAndInitializeSid(&nt_auth, 2,
+                                  SECURITY_BUILTIN_DOMAIN_RID,
+                                  DOMAIN_ALIAS_RID_USERS,
+                                  0, 0, 0, 0, 0, 0, &pUsersSid)) {
+        return false;
+    }
+
+    PACL pOldDacl = NULL;
+    PSECURITY_DESCRIPTOR pSD = NULL;
+    DWORD res = GetNamedSecurityInfoA((LPSTR)file_path, SE_FILE_OBJECT,
+                                      DACL_SECURITY_INFORMATION,
+                                      NULL, NULL, &pOldDacl, NULL, &pSD);
+    if (res != ERROR_SUCCESS) {
+        FreeSid(pUsersSid);
+        return false;
+    }
+
+    EXPLICIT_ACCESSA ea;
+    memset(&ea, 0, sizeof(ea));
+    ea.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_WRITE;
+    ea.grfAccessMode = GRANT_ACCESS;
+    ea.grfInheritance = NO_INHERITANCE;
+    ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea.Trustee.TrusteeType = TRUSTEE_IS_ALIAS;
+    ea.Trustee.ptstrName = (LPSTR)pUsersSid;
+
+    PACL pNewDacl = NULL;
+    res = SetEntriesInAclA(1, &ea, pOldDacl, &pNewDacl);
+    if (res == ERROR_SUCCESS && pNewDacl) {
+        res = SetNamedSecurityInfoA((LPSTR)file_path, SE_FILE_OBJECT,
+                                    DACL_SECURITY_INFORMATION,
+                                    NULL, NULL, pNewDacl, NULL);
+        LocalFree(pNewDacl);
+    }
+    if (pSD) LocalFree(pSD);
+    FreeSid(pUsersSid);
+    return (res == ERROR_SUCCESS);
+}
+
+static void zc_modal_close_and_restore_owner(HWND hwnd_dlg) {
+    HWND owner = (hwnd_dlg && IsWindow(hwnd_dlg)) ? GetWindow(hwnd_dlg, GW_OWNER) : NULL;
+    if (owner && IsWindow(owner)) {
+        if (!IsWindowEnabled(owner)) {
+            EnableWindow(owner, TRUE);
+        }
+        SetForegroundWindow(owner);
+        SetActiveWindow(owner);
+    }
+    if (hwnd_dlg && IsWindow(hwnd_dlg)) {
+        DestroyWindow(hwnd_dlg);
+    }
 }
 
 void zc_config_pull_sidecars_from_dir(const char *zuma_dir) {
     char target_inf[MAX_PATH] = {0};
-    make_dir_conf_path(zuma_dir, false, target_inf, sizeof(target_inf));
+    zuma_conf_resolve_read_for_dir(zuma_dir, target_inf, sizeof(target_inf));
     if (target_inf[0] && GetFileAttributesA(target_inf) != INVALID_FILE_ATTRIBUTES) {
         read_sidecars_section(target_inf, g_ui_state.comp_checked);
         if (!g_ui_state.full_game_mode) {
@@ -375,10 +444,16 @@ void zc_config_pull_sidecars_from_dir(const char *zuma_dir) {
 void zc_config_push_sidecars_to_dir(const char *zuma_dir, const bool *comp_checked) {
     if (!zuma_dir || !zuma_dir[0] || !comp_checked) return;
     char target_inf[MAX_PATH] = {0};
-    make_dir_conf_path(zuma_dir, true, target_inf, sizeof(target_inf));
+    zuma_conf_resolve_write_for_dir(zuma_dir, target_inf, sizeof(target_inf));
     if (!target_inf[0]) return;
     write_sidecars_section(target_inf, comp_checked);
     WritePrivateProfileStringA(NULL, NULL, NULL, target_inf);
+
+    char primary_inf[MAX_PATH] = {0};
+    zuma_conf_make_primary_path(zuma_dir, 0, primary_inf, sizeof(primary_inf));
+    if (primary_inf[0] && _stricmp(target_inf, primary_inf) == 0) {
+        zc_grant_users_write_acl(primary_inf);
+    }
 }
 
 /* ========================================================================= */
@@ -589,10 +664,15 @@ void save_zc_config(bool is_lite) {
     write_sidecars_section(inf_path, g_ui_state.comp_checked);
     if (g_ui_state.is_valid_dir && g_ui_state.zuma_dir[0]) {
         char target_inf[MAX_PATH] = {0};
-        make_dir_conf_path(g_ui_state.zuma_dir, true, target_inf, sizeof(target_inf));
+        char primary_inf[MAX_PATH] = {0};
+        zuma_conf_resolve_write_for_dir(g_ui_state.zuma_dir, target_inf, sizeof(target_inf));
+        zuma_conf_make_primary_path(g_ui_state.zuma_dir, 0, primary_inf, sizeof(primary_inf));
         if (target_inf[0] && _stricmp(target_inf, inf_path) != 0) {
             write_sidecars_section(target_inf, g_ui_state.comp_checked);
             WritePrivateProfileStringA(NULL, NULL, NULL, target_inf);
+            if (primary_inf[0] && _stricmp(target_inf, primary_inf) == 0) {
+                zc_grant_users_write_acl(primary_inf);
+            }
         }
     }
 
@@ -1831,7 +1911,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
 
             if (h_id == PHIT_BTN_CLOSE) {
                 data->is_done = true;
-                DestroyWindow(hwnd);
+                zc_modal_close_and_restore_owner(hwnd);
                 return 0;
             }
             return 0;
@@ -1855,7 +1935,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
             }
             if (ch == 0x1B) { /* ESC */
                 data->is_done = true;
-                DestroyWindow(hwnd);
+                zc_modal_close_and_restore_owner(hwnd);
                 return 0;
             }
             if (ch == '\b') {
@@ -1887,7 +1967,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
             if (!data) break;
             if (wParam == VK_ESCAPE) {
                 data->is_done = true;
-                DestroyWindow(hwnd);
+                zc_modal_close_and_restore_owner(hwnd);
                 return 0;
             }
             if (data->focus_field != PREF_FOCUS_NONE) {
@@ -2196,7 +2276,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
 
         case WM_CLOSE:
             if (data) data->is_done = true;
-            DestroyWindow(hwnd);
+            zc_modal_close_and_restore_owner(hwnd);
             return 0;
 
         case WM_DESTROY:
@@ -2268,7 +2348,7 @@ void zc_show_presets_dialog(HWND parent_hwnd) {
     }
 
     if (hwnd_owner && IsWindow(hwnd_owner)) {
-        if (parent_was_enabled) EnableWindow(hwnd_owner, TRUE);
+        if (parent_was_enabled && !IsWindowEnabled(hwnd_owner)) EnableWindow(hwnd_owner, TRUE);
         SetForegroundWindow(hwnd_owner);
         SetFocus(hwnd_owner);
     }
@@ -2893,7 +2973,7 @@ static LRESULT CALLBACK SettingsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam,
             }
             if (id == ID_SET_BTN_CANCEL && code == BN_CLICKED) {
                 data->is_done = true;
-                DestroyWindow(hwnd);
+                zc_modal_close_and_restore_owner(hwnd);
                 return 0;
             }
             if (id == ID_SET_BTN_SAVE && code == BN_CLICKED) {
@@ -2915,7 +2995,7 @@ static LRESULT CALLBACK SettingsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam,
                 }
                 save_zc_config(g_ui_state.is_lite);
                 data->is_done = true;
-                DestroyWindow(hwnd);
+                zc_modal_close_and_restore_owner(hwnd);
                 return 0;
             }
             break;
@@ -3025,7 +3105,7 @@ static LRESULT CALLBACK SettingsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam,
 
         case WM_CLOSE:
             if (data) data->is_done = true;
-            DestroyWindow(hwnd);
+            zc_modal_close_and_restore_owner(hwnd);
             return 0;
 
         case WM_DESTROY:
@@ -3112,7 +3192,7 @@ void zc_show_preferences_dialog(HWND parent_hwnd) {
                 continue;
             }
             data.is_done = true;
-            DestroyWindow(hdlg);
+            zc_modal_close_and_restore_owner(hdlg);
             break;
         }
         if (data.is_done) break;
@@ -3121,7 +3201,7 @@ void zc_show_preferences_dialog(HWND parent_hwnd) {
     }
 
     if (hwnd_owner && IsWindow(hwnd_owner)) {
-        if (parent_was_enabled) EnableWindow(hwnd_owner, TRUE);
+        if (parent_was_enabled && !IsWindowEnabled(hwnd_owner)) EnableWindow(hwnd_owner, TRUE);
         SetForegroundWindow(hwnd_owner);
         SetFocus(hwnd_owner);
     }

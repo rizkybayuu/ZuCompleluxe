@@ -24,6 +24,7 @@
 #include "zumawebploader.h"
 #include "zumawebp_player.h"
 #include "zuma_hook_util.h"
+#include "zuma_conf_path.h"
 
 #define LEVEL_SPRITE_LAYERS 5
 #define RESOLVE_INTERVAL_MS 3000
@@ -611,15 +612,11 @@ static void load_initial_webp_conf(void)
     if (s_webp_conf_loaded) return;
     s_webp_conf_loaded = 1;
     char conf_path[MAX_PATH] = {0};
-    DWORD n = GetModuleFileNameA(NULL, conf_path, MAX_PATH);
-    if (n > 0 && n < MAX_PATH) {
-        char *sl = strrchr(conf_path, '\\');
-        if (sl && (size_t)(sl + 1 - conf_path) + sizeof("properties\\zucomplexconf.inf") <= MAX_PATH) {
-            strcpy(sl + 1, "properties\\zucomplexconf.inf");
-            int val = (GetPrivateProfileIntA("ExtraOptions", "AnimatedWebP", 1, conf_path) != 0) ? 1 : 0;
-            InterlockedExchange(&s_global_enabled, val);
-            logf_("Init AnimatedWebP=%d from %s", val, conf_path);
-        }
+    zuma_conf_resolve_read(conf_path, sizeof(conf_path));
+    if (conf_path[0]) {
+        int val = (GetPrivateProfileIntA("ExtraOptions", "AnimatedWebP", 1, conf_path) != 0) ? 1 : 0;
+        InterlockedExchange(&s_global_enabled, val);
+        logf_("Init AnimatedWebP=%d from %s", val, conf_path);
     }
 }
 
