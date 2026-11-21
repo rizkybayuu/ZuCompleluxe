@@ -334,7 +334,7 @@ static const struct {
     { 131, "zumablends.dll"      },
     { 133, "zumatransition.dll"  },
     { 135, "zumaextraoption.dll" },
-    { 136, "zumablindcolor.dll"  }
+    { 136, "zumacolorblind.dll"  }
 };
 
 static void read_sidecars_section(const char *inf_path, bool comp[ZC_COMP_COUNT]) {
@@ -345,6 +345,9 @@ static void read_sidecars_section(const char *inf_path, bool comp[ZC_COMP_COUNT]
         int idx = k_zc_sidecar_inf_map[i].comp_idx;
         if (idx < 0 || idx >= ZC_COMP_COUNT) continue;
         int val = (int)GetPrivateProfileIntA("Sidecars", k_zc_sidecar_inf_map[i].dll_name, -1, inf_path);
+        if (val == -1 && idx == 136) {
+            val = (int)GetPrivateProfileIntA("Sidecars", "zumablindcolor.dll", -1, inf_path);
+        }
         if (val == 0 || val == 1) {
             comp[idx] = (val != 0);
             changed = true;
@@ -369,6 +372,8 @@ static void write_sidecars_section(const char *inf_path, const bool comp[ZC_COMP
         WritePrivateProfileStringA("Sidecars", k_zc_sidecar_inf_map[i].dll_name,
                                    comp[idx] ? "1" : "0", inf_path);
     }
+    /* Migrate away from legacy typo key when saving */
+    WritePrivateProfileStringA("Sidecars", "zumablindcolor.dll", NULL, inf_path);
 }
 
 static bool zc_grant_users_write_acl(const char *file_path) {

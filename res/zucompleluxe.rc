@@ -24,7 +24,7 @@
 2014 RCDATA ".build/packed_modules/zumablends.zdll"
 2015 RCDATA ".build/packed_modules/zumatransition.zdll"
 2016 RCDATA ".build/packed_modules/zumaextraoption.zdll"
-2017 RCDATA ".build/packed_modules/zumablindcolor.zdll"
+2017 RCDATA ".build/packed_modules/zumacolorblind.zdll"
 
 2100 RCDATA "assets/patch-only/properties/layout.xml"
 2101 RCDATA "assets/patch-only/properties/overlay.xml"

@@ -112,9 +112,9 @@ if errorlevel 1 (
     if "%~1"=="" pause
     exit /b 1
 )
-gcc.exe -m32 -O2 -s -shared -Wall -Werror=int-conversion -Isrc -o "bin\modules\zumablindcolor.dll" "src\zumablindcolor.c" "src\zumablindcolor.def" -static -lm -Wl,--kill-at -Wl,--enable-stdcall-fixup
+gcc.exe -m32 -O2 -s -shared -Wall -Werror=int-conversion -Isrc -o "bin\modules\zumacolorblind.dll" "src\zumacolorblind.c" "src\zumacolorblind.def" -static -lm -Wl,--kill-at -Wl,--enable-stdcall-fixup
 if errorlevel 1 (
-    echo [ERROR] Sidecar build failed: zumablindcolor.dll
+    echo [ERROR] Sidecar build failed: zumacolorblind.dll
     if "%~1"=="" pause
     exit /b 1
 )
@@ -143,7 +143,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-for %%M in (zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextrapath zumaextracolor zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler zumapriority zumablends zumapathattr zumaextraoption zumablindcolor) do (
+for %%M in (zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextrapath zumaextracolor zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler zumapriority zumablends zumapathattr zumaextraoption zumacolorblind) do (
     .build\zc_zdll_pack.exe pack "bin\modules\%%M.dll" ".build\packed_modules\%%M.zdll"
     if errorlevel 1 (
         echo [ERROR] Failed to pack module: %%M.dll
