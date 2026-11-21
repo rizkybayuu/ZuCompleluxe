@@ -16,11 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added on-demand UAC elevation in the GUI (`zc_run_elevated_worker()`, `zc_tail_log_file()`, `ShellExecuteExA("runas")`) paired with CLI helper flags (`--log-file`, `--comp-mask`, `--exe`): when running as a standard user against any write-protected directory, clicking **Patch** or **Restore** prints an `[ADMIN]` status message in the Diagnostic Console, prompts Windows UAC without closing the window, streams elevated progress live into the Diagnostic Console if approved, or logs a clear `Administrator privileges were not granted (UAC cancelled)` failure if declined.
   - Upgraded **Launch Game** (`zc_ui_trigger_launch()`) to report exact executable names and Win32 error codes on failure, automatically prompting UAC elevation when launching from protected folders or when `ERROR_ELEVATION_REQUIRED` (`740`) / `ERROR_ACCESS_DENIED` (`5`) occurs, and logging an explicit denial error if cancelled.
 
-### Changed
-- **GitLab Primary Namespace Migration & Seamless Private-to-Public Auto-Update (`src/app/zc_update.{h,c}`, `src/zumacplxcredit.dll.c`)**:
-  - Migrated Full Edition GitLab endpoints and Credits links to the primary personal namespace `rizkybayuu/ZuCompleluxe`.
-  - Updated `UpdateCheckThreadProc()` to attempt anonymous public GitLab/GitHub release checks before prompting sign-in when repositories are private (allowing seamless auto-updates once Full Edition transitions to public), and guarded GitLab OAuth token refresh on active session presence (`used_gl_token[0]`).
-
 ### Fixed
 - **Protected-Folder `zucomplexconf.inf` Persistence (`src/zuma_conf_path.h`, `src/zumaextraoption.c`, `src/zumadllchecker.dll.c`, `src/zumablindcolor.c`, `src/zumawebpplayer.c`, `src/app/zc_config.c`)**:
   - Fixed in-game `OptionsDialog` toggles (`Animated WebP`, `Blindcolor Mode`) and `zumadllchecker.dll` sidecar states reverting inside UAC-protected paths such as `C:\Program Files (x86)\...` (where Windows `luafv.sys` exempts `.inf` files from VirtualStore redirection and non-elevated `WritePrivateProfileStringA` fails with `ERROR_ACCESS_DENIED`).
