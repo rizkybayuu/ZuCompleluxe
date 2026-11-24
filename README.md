@@ -199,6 +199,8 @@ ZuCompleluxe/
 │   ├── requirements.txt         # Pinned Python package dependencies for automated bootstrap
 │   ├── probe_compiler.py        # 32-bit compiler detector and runtime GUI dialog suppressor
 │   ├── prepare_embed.py         # Isolated-mode .pth patcher for embedded Python
+│   ├── gen_color_tables_h.py     # Header generator from color_tables.json
+│   ├── bundle_levels.py          # Full-Game custom levels & thumbnails bundler
 │   ├── color_tables.json        # Exact RGB palette lookup tables for 12-color GIF synthesis
 │   ├── customres_sigs.json      # Dynamic AOB signature definitions for custom resolution
 │   ├── ensure_unpacked.py       # Ephemeral UPX decompression baseline tool
@@ -220,6 +222,7 @@ ZuCompleluxe/
 │   ├── select_folder.ps1         # Modern Windows Explorer IFileOpenDialog folder picker
 │   ├── select_folder.py          # Tkinter folder picker fallback
 │   ├── site_resolver.py          # Dynamic AOB & Capstone structural site resolver
+│   ├── toolchain_util.py         # Universal toolchain manager & DLL compile helper
 │   ├── update_level_resources.py # Wrapper invoking zc_fullgame_gen for adaptive resource regeneration
 │   ├── verify_pe.py              # Automated PE security, section, and export audit
 │   ├── zc_fullgame_gen.c         # Adaptive pure-C assets/full-game/ scanner & Lite WebP->PNG converter
@@ -233,9 +236,10 @@ ZuCompleluxe/
 │   │       └── transitions.xml   # Hybrid WebP screen transition routes & time-warp curves
 │   └── full-game/                # Adaptive Turnkey Full-Game content (auto-scanned by domain)
 │       ├── imagescustomres/      # loadingscreen.webp (148f), mmscreen.webp (151f), transitions/, mmbutton.png, mmbutton_trigger.jpg, mmmoregamesbutton.png, mmquitbutton.png, loaderbar.jpg, _loaderbar.jpg
-│       ├── levels/               # 18 reconstructed levels + tzompantli + dummy, thumbnails & levels.xml
+│       ├── levels/               # 18 reconstructed levels + tzompantli + dummy, 19 perm_thumbnails & levels.xml
 │       └── properties/           # Full-Game layout.xml overrides (visible="false" for 2D elements & <CompositeButton>)
 ├── docs/                         # Reverse engineering audits, memory maps, and struct notes
+│   ├── achievement_system_roadmap.md # Achievement, reward & story integration roadmap (zumaachievement.dll)
 │   ├── blend_modes_specification.md # Complete mathematical & technical specification for 33 Affinity blend modes
 │   ├── cached_thumbnail_and_skull_rotation.md
 │   ├── credits_system.md
@@ -259,6 +263,7 @@ ZuCompleluxe/
 ├── cmake/                       # CMake module helpers
 │   └── sources.cmake            # Explicit C99 source and header manifest
 ├── src/                          # C source files for the 17 modular sidecar DLLs & standalone GUI app
+│   ├── zuma_conf_path.h          # Shared protected-folder zucomplexconf.inf resolver (%LOCALAPPDATA% fallback)
 │   ├── zuma_hook_util.h          # Shared AOB scanner, on-disk baseline fallback & trampoline utilities
 │   ├── zuma_rotator.h            # CPUID-dispatched SSE2 + fixed-point 2x2 bilinear rotated+scaled blitter
 │   ├── zumadllchecker.dll.c      # Mandatory pre-launch gatekeeper, PE metadata reader & dependency UI
@@ -279,7 +284,7 @@ ZuCompleluxe/
 │   ├── zumatestingkit.dll.c      # Virtual DevTester profile, Temple 5, MMB cheat & DevTester Guide
 │   ├── zumadisplay.dll.c         # Display & window driver, F11 borderless fullscreen, GPU hardware cursor, outscreen border
 │   ├── zumareshandler.dll.c      # Resolution & viewport handler, screen repositioning, asset redirection
-│   ├── zumapathattr.dll.c / .def # Curve Version 1 float32, ZPV1 trailer & explicit portal teleport driver
+│   ├── zumapathattr.dll.c / .def # Curve Version 1 float32, ZPV1 trailer, portal teleport & clump-aware rolling driver
 │   ├── outscreen_data.h          # Embedded 160x160 brick texture for pillarbox/letterbox fill
 │   ├── zumawebp_player.c / .h    # Streaming RIFF chunk indexer, async WebP decoder & double-buffered frame timer
 │   └── app/                      # Standalone C99 Win32 / Clay UI patcher frontend sources
