@@ -1,17 +1,17 @@
-# ZuCompleluxe (v0.7.3)
+# ZuCompleluxe (v0.7.4)
 
-> **Version:** 0.7.3  
+> **Version:** 0.7.4  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap / Steam / RealArcade / UPX PE Builds)  
 > **Architecture:** 32-bit x86 Pure-C Dynamic PE Binary Patching + Modular Sidecar DLLs  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Developer:** [Rizky Bayuu](https://github.com/rizkybayuu)  
 > **Repositories:** [GitHub](https://github.com/rizkybayuu/ZuCompleluxe) | [GitLab](https://gitlab.com/rizkybayuu/ZuCompleluxe)  
-> **License:** [MIT License](LICENSE.md)  
+> **License:** [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE.md) [GPLv3 License (with Interoperability Exception)](LICENSE.md)  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + x86 instruction analysis), automated asset synthesis, a mandatory pre-launch integrity gatekeeper (`zumadllchecker.dll`), and 16 modular, fully optional feature/display sidecar DLLs (17 total sidecars).
 
-This framework represents the foundational engine layer (**v0.7.3**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.7.4**) engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 > [!NOTE]
 > **Repository Status:**  
@@ -33,7 +33,7 @@ Modifications are isolated cleanly from vanilla game files:
 Unlike the 16 optional feature sidecars, `modules\zumadllchecker.dll` is a **strictly binding dependency**:
 - **Hard Gatekeeper Enforcement in `.zldr` (`0x0058C000`)**: Before loading any optional feature modules or executing game code, `.zldr` enforces `modules\zumadllchecker.dll`. If `zumadllchecker.dll` is missing or fails to load, `Zuma.exe` displays a modal error dialog and immediately terminates via `ExitProcess(1)`.
 - **Dynamic PE Version Metadata Extraction**: Reads `ProductName`, `CompanyName`, `FileVersion`, `SpecialBuild`, and `FileName` dynamically from `Zuma.exe`'s Win32 PE Version Resource (`VS_FIXEDFILEINFO` and `\VarFileInfo\Translation`) with zero hardcoded game strings.
-- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.7.3`), developer link (**Rizky Bayuu** -> `https://github.com/rizkybayuu`), license (`MIT License`), aspect ratio, resolution, and real-time presence checks for all 17 modules in `modules\` (with interactive `[Sidecars]` toggles synced 3-way with `ZuCompleluxe.exe` & `zumaextraoption.dll` via `properties/zucomplexconf.inf`), adapting automatically to Windows Light/Dark mode (`AppsUseLightTheme` + DWM Immersive Dark Mode).
+- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.7.4`), developer link (**Rizky Bayuu** -> `https://github.com/rizkybayuu`), license (`GPLv3 License`), aspect ratio, resolution, and real-time presence checks for all 17 modules in `modules\` (with interactive `[Sidecars]` toggles synced 3-way with `ZuCompleluxe.exe` & `zumaextraoption.dll` via `properties/zucomplexconf.inf`), adapting automatically to Windows Light/Dark mode (`AppsUseLightTheme` + DWM Immersive Dark Mode).
 
 ### 3. 100% Independent & Optional Feature Sidecars (Zero-Dependency Graceful Degradation)
 Every feature sidecar DLL in ZuCompleluxe is completely optional and independent:
@@ -72,14 +72,14 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
   - Typographic integration: embedded Atkinson Hyperlegible (regular/bold) for interface text and JetBrains Mono (regular/bold) for numeric inputs and diagnostic logs.
   - Native Windows DWM theming: automatic light/dark mode adaptation with Windows 11 rounded window corners (`DWMWCP_ROUNDSMALL`), border color synchronization, and owner-drawn menus matching ZuPather styling with 0px discrepancy.
   - Dual segmented operational modes:
-    - **Full-Game Mode**: Turnkey 1200x675 HD (16:9) modded experience featuring 15 reconstructed levels (`spiral`..`triangle`, Stages 1–12), Stage 1-6 signature level (`tzompantli`), `assets/full-game/imagescustomres/` custom UI & Main Menu overrides (`148`-frame `loadingscreen.webp`, `151`-frame `mmscreen.webp`, `transitions/loading_to_mainmenu_{000..120}.webp`, `mmbutton.png`, `mmbutton_trigger.jpg`, `mmmoregamesbutton.png` (`ABOUT`), `mmquitbutton.png`, `loaderbar.jpg`, `_loaderbar.jpg`), `assets/full-game/properties/layout.xml`, handcrafted 3D-shaded spheres, and adaptive **Option-A + 2-domain** non-destructive conflict & native-alpha underscore mask backups (`bak/<domain>/`, `bak/images/`, `bak/.fullgame_deployed`).
+    - **Full-Game Mode**: Turnkey 1200x675 HD (16:9) modded experience featuring 18 reconstructed levels (`spiral`..`tunnellevel`, Stages 1–12), Stage 1-6 signature level (`tzompantli`), `assets/full-game/imagescustomres/` custom UI & Main Menu overrides (`148`-frame `loadingscreen.webp`, `151`-frame `mmscreen.webp`, `transitions/loading_to_mainmenu_{000..120}.webp`, `mmbutton.png`, `mmbutton_trigger.jpg`, `mmmoregamesbutton.png` (`ABOUT`), `mmquitbutton.png`, `loaderbar.jpg`, `_loaderbar.jpg`), `assets/full-game/properties/layout.xml`, handcrafted 3D-shaded spheres, and adaptive **Option-A + 2-domain** non-destructive conflict & native-alpha underscore mask backups (`bak/<domain>/`, `bak/images/`, `bak/.fullgame_deployed`).
     - **Patch-Only Mode**: Customizable modding mode defaulting to 640x480 vanilla with selectable resolution presets, custom W x H inputs, sphere pipeline selection, and granular component toggles.
   - **Preferences, Patch Presets & Dual-Provider Auto-Updater**: Independent **Preferences** (theme, auto-update, console behavior, safeguards) and **Patch Presets** dialogs, dual-provider GitHub & GitLab Releases failover (`rizkybayuu/ZuCompleluxe`, supporting **Connect to GitHub...** and **Connect to GitLab...**), one-click game folder restoration, and full CLI headless automation (`--cli`, `--patch-only`, `--full-game`, `--dir`, `--exe`, `--comp-mask`, `--log-file`, `-y`, `--restore`, `--screenshot`).
   - **Live Diagnostic Console, Active Game Safeguards & On-Demand UAC Elevation**: Starts normally as standard user (`asInvoker`, zero automatic UAC at startup); inspects folder/executable write permissions on protected paths (such as `C:\Program Files (x86)\...`), logs an `[ADMIN]` prompt in the Diagnostic Console and requests Windows UAC on demand when clicking **Patch**, **Restore**, or **Launch Game** (streaming elevated output live if approved, or reporting `Administrator privileges were not granted` if cancelled), plus real-time running `Zuma.exe` detection with a **`Quit Game`** control.
 
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization, powered by `nicbarker/clay` (`src/app/clay.h` v0.14) declarative flexbox auto-layout (`ZDC_BuildClayLayout`, `ZDC_RenderClayCommandsGdi`) with dynamic window height calculation (`656px` width fitting all 17 module rows — 15 gameplay + 2 `.zres` — cleanly inside their groupboxes with zero bottom-border clipping), uniform `92px` key-value label columns across `Game & Patch Information`, and word-wrapped descriptions and footer tips.
-  - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.7.3` metadata, `MIT License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
+  - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.7.4` metadata, `GPLv3 License` notice, and an interactive hyperlink to [Rizky Bayuu](https://github.com/rizkybayuu).
   - Verifies the status of all 17 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`), exports `ZDC_IsModuleEnabled`, and shares `[Sidecars]` + `CompMask` 3-way with `ZuCompleluxe.exe` & `zumaextraoption.dll` in `properties/zucomplexconf.inf`.
 - **Adaptive 3-D Visual Acceleration & Extended In-Game Options (`zumaextraoption.dll`, `src/zuma_rotator.h`)**:
   - Upgrades PopCap's legacy `"3-D Hardware Acceleration"` option (ID 4) to adaptive **`"3-D Visual Acceleration"`** (`[ExtraOptions] Visual3D=1` default ON): keeps DirectDraw safely in fast 32-bit/16-bit system RAM canvas (`mIs3D=0`) — eliminating Direct3D 7 `Test3D` >4 GB VRAM overflows, single-pixel alpha errors, `HKLM` permission failures, and WDDM lock stalls — while hooking `DDImage::BltRotated`, `MemoryImage::BltRotated`, `SexyAppBase::Is3DAccelerated` (caller-scoped), and `Gun::DrawScaled` with a CPUID-dispatched **SSE2 + pre-SSE2 scalar fixed-point 2x2 bilinear renderer** (supporting RGBA colorize tinting, `DRAWMODE_ADDITIVE` glow, rolling 50-frame balls, ball/coin shadows, powerup glow, bomb float coords, explosion rotation, skull rotation, spinning menu sunbursts, floating text filtering, and scaled+rotated frog zoom).
@@ -99,7 +99,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 - **Gauntlet Custom Map Subsystem (`zumacustommap.dll` & `.zcm`)**:
   - Automatically discovers custom maps defined in `levels/levels.xml` outside of Adventure `StageProgression` (up to 256 custom maps) and adds them to the Gauntlet carousel.
   - Supports custom `<Gauntlet>` XML tags and preserves natural 4-tier rank progression (7 stages -> Eagle, 14 -> Jaguar, 21 -> Sun God).
-  - Enforces a 3-tier Gauntlet thumbnail lookup priority (`levels/perm_thumbnails/` -> `levels/zupather_thumbnails/` -> `levels/cached_thumbnails/`) via `hk_GetLevelThumbnail` in `zumareshandler.dll`, enhances `hk_cached_thumbnail_scale` with priority-aware `<Sprite>` / `<Cutout>` (`pri=0..9`) and rotated skull compositing, and bundles 16 pre-rendered `320x240` full-composite `.jpg` thumbnails under `assets/full-game/levels/perm_thumbnails/`.
+  - Enforces a 3-tier Gauntlet thumbnail lookup priority (`levels/perm_thumbnails/` -> `levels/zupather_thumbnails/` -> `levels/cached_thumbnails/`) via `hk_GetLevelThumbnail` in `zumareshandler.dll`, enhances `hk_cached_thumbnail_scale` with priority-aware `<Sprite>` / `<Cutout>` (`pri=0..9`) and rotated skull compositing, and bundles 19 pre-rendered `320x240` full-composite `.jpg` thumbnails under `assets/full-game/levels/perm_thumbnails/`.
 - **Developer Testing Kit (`zumatestingkit.dll` & `.ztk`)**:
   - Activated exclusively when `zumatest.log` exists in the game folder; completely inert during normal play.
   - Injects a zero-disk-pollution virtual user profile **`DevTester`** directly beneath `(CREATE A NEW USER)` in `UserDialog`, rendered in glowing neon cyan-blue (`0x00E5FF`) alongside `"Welcome to Zuma, DevTester!"` on the Main Menu.
@@ -233,7 +233,7 @@ ZuCompleluxe/
 │   │       └── transitions.xml   # Hybrid WebP screen transition routes & time-warp curves
 │   └── full-game/                # Adaptive Turnkey Full-Game content (auto-scanned by domain)
 │       ├── imagescustomres/      # loadingscreen.webp (148f), mmscreen.webp (151f), transitions/, mmbutton.png, mmbutton_trigger.jpg, mmmoregamesbutton.png, mmquitbutton.png, loaderbar.jpg, _loaderbar.jpg
-│       ├── levels/               # 15 reconstructed levels + tzompantli + dummy, thumbnails & levels.xml
+│       ├── levels/               # 18 reconstructed levels + tzompantli + dummy, thumbnails & levels.xml
 │       └── properties/           # Full-Game layout.xml overrides (visible="false" for 2D elements & <CompositeButton>)
 ├── docs/                         # Reverse engineering audits, memory maps, and struct notes
 │   ├── blend_modes_specification.md # Complete mathematical & technical specification for 33 Affinity blend modes
@@ -292,7 +292,7 @@ ZuCompleluxe/
 ├── pyproject.toml                # PEP 621 / setuptools Python packaging & dependency manifest
 ├── .gitattributes                # Line ending normalizations (*.bat eol=crlf)
 ├── .gitignore                    # Git exclusion rules
-├── LICENSE.md                    # Legal notices and MIT license
+├── LICENSE.md                    # Legal notices, GPLv3 license & interop exception
 ├── CHANGELOG.md                  # Version release history
 └── README.md                     # Project documentation
 ```
@@ -314,7 +314,7 @@ ZuCompleluxe/
 
 > [!IMPORTANT]
 > **Do NOT extract the patcher files directly into your Zuma Deluxe folder!**  
-> Extract the downloaded release archive (`ZuCompleluxe-v0.7.3-windows.zip`) into its own separate folder (e.g. `Downloads\ZuCompleluxe\` or `Desktop\ZuCompleluxe\`). The patcher will safely inject the necessary modules, assets, and code caves into your target game directory.
+> Extract the downloaded release archive (`ZuCompleluxe-v0.7.4-windows.zip`) into its own separate folder (e.g. `Downloads\ZuCompleluxe\` or `Desktop\ZuCompleluxe\`). The patcher will safely inject the necessary modules, assets, and code caves into your target game directory.
 
 #### Step 1: Close the Game
 Ensure *Zuma Deluxe* (`Zuma.exe`) is completely closed and not running in the background.
@@ -356,7 +356,7 @@ The builder pipeline automatically handles the entire installation process:
 1. Open your *Zuma Deluxe* game folder.
 2. Launch **`Zuma.exe`**.
 3. **The ZuCompleluxe Pre-Launch Gatekeeper** (`zumadllchecker.dll`) dialog will appear:
-   - It displays detected game metadata, patch version (`ZuCompleluxe v0.7.3`), and the real-time presence of all 17 modules in `modules\`.
+   - It displays detected game metadata, patch version (`ZuCompleluxe v0.7.4`), and the real-time presence of all 17 modules in `modules\`.
    - Click **Run** to start the game!
 
 ---
@@ -408,7 +408,7 @@ Direct script execution (`python builder/verify_pe.py ...`, etc.) remains fully 
 > In non-interactive mode (`--non-interactive` / `/yes` / `-y`), resolution flags (`-w 1200 -h 675` or `--res 1200x675`) are **strictly enforced** by the builder script to prevent silent regressions to vanilla 640x480.
 
 - **`build_full.bat` / `build_lite.bat` (Legacy CLI Batch Patcher) — *Deprecated***:
-  - Note that legacy batch scripts `build_full.bat` and `build_lite.bat` remain functional for automated/legacy builds in `v0.7.3`, though they are **Deprecated** and may be removed in the next version in favor of **`ZuCompleluxe.exe`** / **`ZuCompleluxe-lite.exe`**.
+  - Note that legacy batch scripts `build_full.bat` and `build_lite.bat` remain functional for automated/legacy builds in `v0.7.4`, though they are **Deprecated** and may be removed in the next version in favor of **`ZuCompleluxe.exe`** / **`ZuCompleluxe-lite.exe`**.
 
 ```cmd
 :: Official Full Edition Build Command (Deprecated legacy batch interface)
@@ -578,8 +578,8 @@ GARR       0x00589000   0x00001000     0x000719   0xE0000060   [RWX/RX] GameHous
 - **Trademarks & Copyrights**: *Zuma* and *Zuma Deluxe* are registered trademarks and copyrights of **PopCap Games, Inc.** (a subsidiary of **Electronic Arts Inc.**). The retail edition analyzed in this project originates from the **GameHouse, Inc.** distribution channel.
 - **Non-Commercial Research**: This repository is an independent reverse engineering and software preservation project conducted strictly for educational and interoperability purposes under statutory exemptions (e.g., 17 U.S.C. Section 1201(f)). It is not affiliated with or endorsed by PopCap Games, Electronic Arts, or GameHouse.
 - **No Assets Distributed**: This repository does not distribute any proprietary game assets (such as `.pak` archives, audio tracks, or retail executables). Users must legally own an authentic retail copy of *Zuma Deluxe* (v1.0.0.1) to apply the patches.
-- **Source License**: All original code, scripts in `builder/`, and sidecar libraries in this repository are authored by [Rizky Bayuu](https://github.com/rizkybayuu) and licensed under the [MIT License](LICENSE.md).
+- **Source License**: All original code, scripts in `builder/`, and sidecar libraries in this repository are authored by [Rizky Bayuu](https://github.com/rizkybayuu) and contributors and licensed under the **GNU General Public License Version 3 (GPLv3)** with an **Additional Permission under GPLv3 Section 7 for Non-Commercial Runtime Interoperability** (automatically revoked upon commercial or closed-source bundling); see [LICENSE.md](LICENSE.md) for full terms and third-party notices.
 - **Official Collaboration & Extra Spheres Credits**:
   - **Collaborator**: Special thanks to **JCB** (also known as **Jacob** / [JCB Game Studios](https://www.youtube.com/channel/UCBM_XH5JYb8zZi8RMLl6ysg) on YouTube, [JCBGameStudios](https://github.com/JCBGameStudios) on GitHub) for collaborating with the project and creating the official handcrafted 6 extra sphere assets (Black, Cream, Cyan, Navy, Orange, Brown) specifically designed for *Zuma Compleluxe*.
   - *Note on GitHub availability*: The developer's GitHub profile may return HTTP 404 for public visitors due to regional/sanctions restrictions affecting developers in the Russian Federation, but Jacob actively collaborates on project repositories and accepts private repository collaboration invitations.
-  - *Asset Licensing*: By mutual agreement between Jacob and Rizky Bayuu, the extra sphere assets follow the project's non-commercial MIT License / open collaboration policy.
+  - *Asset Licensing*: By mutual agreement between Jacob and Rizky Bayuu, the extra sphere assets remain contributor IP and follow the project's strict non-commercial community license and Third-Party IP Disclaimer in [LICENSE.md](LICENSE.md).
