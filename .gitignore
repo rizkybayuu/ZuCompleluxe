@@ -53,7 +53,7 @@ bass.dll.c
 zumares.dll.c
 
 # Local tool cache (auto-downloaded compilers, UPX, etc.)
-tools/
+/tools/
 .tools/
 builder/.tools/
 
