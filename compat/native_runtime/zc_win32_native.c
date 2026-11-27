@@ -1,4 +1,5 @@
 #include "zc_win32_native.h"
+#include "zc_aot_loader.h"
 #include "zc_arm64_jit.h"
 #include "zc_x86_patch_exec.h"
 #include "../common/zc_platform.h"
@@ -313,16 +314,22 @@ static const char *strip_win_drive_prefix(const char *win_path) {
 static int resolve_ini_path(const ZcWin32Native *s, const char *win_ini,
                             char *out_abs, size_t cap) {
     if (!win_ini || !win_ini[0]) {
-        snprintf(out_abs, cap, "%s/properties/zucomplexconf.inf", s->game_root);
+        if (zc_vfs_resolve_file(s->game_root, "properties/zucomplexconf.ini", out_abs, cap)) return 1;
+        snprintf(out_abs, cap, "%s/properties/zucomplexconf.ini", s->game_root);
         return 1;
     }
     const char *rel = strip_win_drive_prefix(win_ini);
-    if (zc_vfs_resolve_file(s->game_root, rel, out_abs, cap)) return 1;
     const char *base = extract_basename_ptr(rel);
-    if (strcasecmp(base, "zucomplexconf.inf") == 0) {
-        snprintf(out_abs, cap, "%s/properties/zucomplexconf.inf", s->game_root);
+    if (strcasecmp(base, "zucomplexconf.ini") == 0 || strcasecmp(base, "zucomplexconf.inf") == 0) {
+        if (zc_vfs_resolve_file(s->game_root, "properties/zucomplexconf.ini", out_abs, cap)) return 1;
+        if (s->reg_ini_path[0]) {
+            snprintf(out_abs, cap, "%s", s->reg_ini_path);
+            return 1;
+        }
+        snprintf(out_abs, cap, "%s/properties/zucomplexconf.ini", s->game_root);
         return 1;
     }
+    if (zc_vfs_resolve_file(s->game_root, rel, out_abs, cap)) return 1;
     snprintf(out_abs, cap, "%s/%s", s->game_root, rel);
     for (char *p = out_abs; *p; ++p) if (*p == '\\') *p = '/';
     return 0;
@@ -518,6 +525,9 @@ static uint32_t sh_GetModuleHandleA(ZcWin32Native *s, ZcCpu *c, const uint32_t *
     uint32_t vh = find_virtual_dll_handle(name);
     if (vh) return vh;
     const char *base = extract_basename_ptr(name);
+    if (strcasecmp(base, "zumaerrorreport.dll") == 0 && s->error_reporter_enabled) {
+        return 0x13000000u;
+    }
     pthread_mutex_lock(&s->api_mtx);
     for (uint32_t i = 0; i < s->loaded_dll_count; ++i) {
         if (strcasecmp(s->loaded_dlls[i].module_name, base) == 0) {
@@ -538,6 +548,9 @@ static uint32_t sh_GetModuleHandleW(ZcWin32Native *s, ZcCpu *c, const uint32_t *
     uint32_t vh = find_virtual_dll_handle(name);
     if (vh) return vh;
     const char *base = extract_basename_ptr(name);
+    if (strcasecmp(base, "zumaerrorreport.dll") == 0 && s->error_reporter_enabled) {
+        return 0x13000000u;
+    }
     pthread_mutex_lock(&s->api_mtx);
     for (uint32_t i = 0; i < s->loaded_dll_count; ++i) {
         if (strcasecmp(s->loaded_dlls[i].module_name, base) == 0) {
@@ -574,16 +587,21 @@ static uint32_t sh_LoadLibraryA(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, u
 
     const char *base = extract_basename_ptr(name);
 
-    /* Respect sidecar enable/disable toggle in properties/zucomplexconf.inf */
+    /* Respect sidecar enable/disable toggle in properties/zucomplexconf.ini */
     if (strncasecmp(base, "zuma", 4) == 0 &&
         strcasecmp(base, "zumadllchecker.dll") != 0 &&
         strcasecmp(base, "zumares.dll") != 0) {
         char inf_path[1024], val_s[32];
-        resolve_ini_path(s, "properties\\zucomplexconf.inf", inf_path, sizeof(inf_path));
+        resolve_ini_path(s, "properties\\zucomplexconf.ini", inf_path, sizeof(inf_path));
         if (ini_read_key(inf_path, "Sidecars", base, val_s, sizeof(val_s)) && atoi(val_s) == 0) {
-            ZC_LOGI(TAG, "LoadLibraryA(\"%s\") skipped (disabled in zucomplexconf.inf)", base);
+            ZC_LOGI(TAG, "LoadLibraryA(\"%s\") skipped (disabled in zucomplexconf.ini)", base);
             return 0;
         }
+    }
+    if (strcasecmp(base, "zumaerrorreport.dll") == 0) {
+        s->error_reporter_enabled = 1;
+        ZC_LOGI(TAG, "LoadLibraryA(\"zumaerrorreport.dll\") -> handled natively by host Error Reporter");
+        return 0x13000000u;
     }
 
     pthread_mutex_lock(&s->api_mtx);
@@ -1554,8 +1572,30 @@ static uint32_t sh_WritePrivateProfileStringA(ZcWin32Native *s, ZcCpu *c, const 
 }
 
 /* =========================================================================
- * Persistent Registry Emulation (<game_root>/zuma_android_reg.ini)
+ * Persistent Registry & Options Emulation (<game_root>/properties/zucomplexconf.ini)
  * ========================================================================= */
+
+static int reg_is_known_dword_key(const char *name) {
+    static const char *const k_dw[] = {
+        "ScreenMode", "CustomCursors", "MusicVolume", "SfxVolume", "Muted",
+        "WaitForVSync", "InProgress", "ITSuccess", "TimesPlayed", "TimesExecuted",
+        "LastVerCheckQueryTime", "Version", "MinVidMemory", "RecVidMemory"
+    };
+    if (!name || !name[0]) return 0;
+    for (size_t i = 0; i < sizeof(k_dw) / sizeof(k_dw[0]); ++i) {
+        if (strcasecmp(name, k_dw[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+static int reg_is_known_str_key(const char *name) {
+    static const char *const k_sz[] = { "CurUser", "FailureReason", "Warning" };
+    if (!name || !name[0]) return 0;
+    for (size_t i = 0; i < sizeof(k_sz) / sizeof(k_sz[0]); ++i) {
+        if (strcasecmp(name, k_sz[i]) == 0) return 1;
+    }
+    return 0;
+}
 
 static void reg_normalize_key(const char *parent_sub, const char *sub, char *out, size_t cap) {
     char tmp[256] = {0};
@@ -1571,6 +1611,7 @@ static void reg_normalize_key(const char *parent_sub, const char *sub, char *out
         char ch = tmp[j];
         if (ch == '/') ch = '\\';
         if (i == 0 && ch == '\\') continue;
+        if (i > 0 && ch == '\\' && out[i - 1] == '\\') continue;
         out[i++] = ch;
     }
     while (i > 0 && out[i - 1] == '\\') --i;
@@ -1578,7 +1619,105 @@ static void reg_normalize_key(const char *parent_sub, const char *sub, char *out
 }
 
 static void reg_make_section(const char *subkey, char *out, size_t cap) {
+    if (subkey && subkey[0]) {
+        const char *hit = strcasestr(subkey, "PopCap\\");
+        if (hit) {
+            const char *after = hit + 7; /* skip "PopCap\" */
+            const char *slash = strchr(after, '\\');
+            if (!slash || !slash[1]) {
+                snprintf(out, cap, "GameOptions");
+            } else {
+                char sub[128] = {0};
+                size_t si = 0;
+                for (const char *p = slash + 1; *p && si + 1 < sizeof(sub); ++p) {
+                    sub[si++] = (*p == '\\') ? ':' : *p;
+                }
+                sub[si] = '\0';
+                snprintf(out, cap, "GameOptions:%s", sub);
+            }
+            return;
+        }
+    }
     snprintf(out, cap, "REG:%s", (subkey && subkey[0]) ? subkey : "ROOT");
+}
+
+static void migrate_legacy_game_configs(const char *game_root, const char *conf_ini) {
+    if (!game_root || !game_root[0] || !conf_ini || !conf_ini[0]) return;
+
+    struct stat st_ini;
+    if (stat(conf_ini, &st_ini) != 0) {
+        char leg_inf[1024] = {0};
+        if (zc_vfs_resolve_file(game_root, "properties/zucomplexconf.inf", leg_inf, sizeof(leg_inf))) {
+            if (rename(leg_inf, conf_ini) == 0) {
+                ZC_LOGI(TAG, "Migrated %s -> %s", leg_inf, conf_ini);
+            }
+        }
+    }
+
+    char leg_reg[1024] = {0};
+    int has_reg = zc_vfs_resolve_file(game_root, "zuma_android_reg.ini", leg_reg, sizeof(leg_reg));
+    if (!has_reg) {
+        snprintf(leg_reg, sizeof(leg_reg), "%s/zuma_android_reg.ini", game_root);
+        struct stat st_r;
+        has_reg = (stat(leg_reg, &st_r) == 0 && S_ISREG(st_r.st_mode));
+    }
+    if (!has_reg) return;
+
+    FILE *fp = fopen(leg_reg, "r");
+    if (!fp) return;
+    char cur_sec[300] = {0};
+    char line[1024];
+    int migrated_any = 0;
+    while (fgets(line, sizeof(line), fp)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == ' ' || line[len - 1] == '\t')) {
+            line[--len] = '\0';
+        }
+        char *p = line;
+        while (*p == ' ' || *p == '\t') ++p;
+        if (!*p || *p == ';' || *p == '#') continue;
+        if (p[0] == '[') {
+            char *rb = strchr(p + 1, ']');
+            if (rb) {
+                *rb = '\0';
+                char *sec_raw = p + 1;
+                if (strncasecmp(sec_raw, "REG:", 4) == 0) sec_raw += 4;
+                reg_make_section(sec_raw, cur_sec, sizeof(cur_sec));
+            }
+            continue;
+        }
+        if (!cur_sec[0]) continue;
+        char *eq = strchr(p, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char *k = p, *v = eq + 1;
+        char *kend = eq - 1;
+        while (kend >= k && (*kend == ' ' || *kend == '\t')) *kend-- = '\0';
+        while (*v == ' ' || *v == '\t') ++v;
+        if (!k[0]) continue;
+
+        char existing[64];
+        if (ini_read_key(conf_ini, cur_sec, k, existing, sizeof(existing))) {
+            migrated_any = 1;
+            continue;
+        }
+
+        char enc[1024];
+        if (strncmp(v, "D:", 2) == 0 && reg_is_known_dword_key(k)) {
+            uint32_t dv = (uint32_t)strtoul(v + 2, NULL, 16);
+            snprintf(enc, sizeof(enc), "%u", (unsigned)dv);
+        } else if (strncmp(v, "S:", 2) == 0 && reg_is_known_str_key(k)) {
+            snprintf(enc, sizeof(enc), "%s", v + 2);
+        } else {
+            snprintf(enc, sizeof(enc), "%s", v);
+        }
+        if (ini_write_or_delete_key(conf_ini, cur_sec, k, enc)) migrated_any = 1;
+    }
+    fclose(fp);
+    if (migrated_any) {
+        unlink(leg_reg);
+        ZC_LOGI(TAG, "Migrated %s into %s", leg_reg, conf_ini);
+    }
 }
 
 static void reg_parent_prefix(ZcWin32Native *s, uint32_t hkey, char *out, size_t cap) {
@@ -1625,6 +1764,7 @@ static uint32_t sh_RegQueryValueExA(ZcWin32Native *s, ZcCpu *c, const uint32_t *
     char vname[128] = {0};
     if (val_va) n_rd_cstr(s, val_va, vname, sizeof(vname));
 
+#ifdef __ANDROID__
     /* ScreenMode is ALWAYS locked to Fullscreen (DWORD 1) on Android */
     if (strcasecmp(vname, "ScreenMode") == 0) {
         if (type_va) n_wr32(s, type_va, 4u); /* REG_DWORD */
@@ -1638,6 +1778,7 @@ static uint32_t sh_RegQueryValueExA(ZcWin32Native *s, ZcCpu *c, const uint32_t *
         }
         return 0u;
     }
+#endif
 
     char sub[256] = {0}, sec[300] = {0}, raw[1024] = {0};
     reg_parent_prefix(s, hk, sub, sizeof(sub));
@@ -1645,6 +1786,22 @@ static uint32_t sh_RegQueryValueExA(ZcWin32Native *s, ZcCpu *c, const uint32_t *
     pthread_mutex_lock(&s->api_mtx);
     int found = (s->reg_ini_path[0] && ini_read_key(s->reg_ini_path, sec, vname, raw, sizeof(raw)));
     pthread_mutex_unlock(&s->api_mtx);
+
+#ifndef __ANDROID__
+    if ((s->initial_fullscreen || !found) && strcasecmp(vname, "ScreenMode") == 0) {
+        uint32_t dv = s->initial_fullscreen ? 1u : 0u;
+        if (type_va) n_wr32(s, type_va, 4u);
+        if (cb_va) {
+            uint32_t cap = n_rd32(s, cb_va);
+            n_wr32(s, cb_va, 4u);
+            if (data_va && cap >= 4u) n_wr32(s, data_va, dv);
+            else if (data_va && cap < 4u) return 234u;
+        } else if (data_va) {
+            n_wr32(s, data_va, dv);
+        }
+        return 0u;
+    }
+#endif
 
     if (!found) return 2u; /* ERROR_FILE_NOT_FOUND */
 
@@ -1675,6 +1832,16 @@ static uint32_t sh_RegQueryValueExA(ZcWin32Native *s, ZcCpu *c, const uint32_t *
             n_wr_bytes(s, data_va, tmp, copy_n);
         }
         return 0u;
+    } else if (strncmp(raw, "S:", 2) != 0 && reg_is_known_dword_key(vname)) {
+        uint32_t dv = (uint32_t)strtoul(raw, NULL, 0);
+        if (type_va) n_wr32(s, type_va, 4u);
+        uint32_t cap = cb_va ? n_rd32(s, cb_va) : 4u;
+        if (cb_va) n_wr32(s, cb_va, 4u);
+        if (data_va) {
+            if (cap < 4u) return 234u;
+            n_wr32(s, data_va, dv);
+        }
+        return 0u;
     } else {
         const char *str = (strncmp(raw, "S:", 2) == 0) ? (raw + 2) : raw;
         uint32_t slen = (uint32_t)strlen(str) + 1u;
@@ -1695,16 +1862,34 @@ static uint32_t sh_RegSetValueExA(ZcWin32Native *s, ZcCpu *c, const uint32_t *a,
     char vname[128] = {0}, sub[256] = {0}, sec[300] = {0}, encoded[1024] = {0};
     if (val_va) n_rd_cstr(s, val_va, vname, sizeof(vname));
 
+#ifdef __ANDROID__
+    /* Android stays Fullscreen without overwriting PC ScreenMode in shared zucomplexconf.ini */
     if (strcasecmp(vname, "ScreenMode") == 0) {
-        snprintf(encoded, sizeof(encoded), "D:00000001");
-    } else if (dwType == 4u && data_va && cbData >= 4u) {
-        snprintf(encoded, sizeof(encoded), "D:%08x", n_rd32(s, data_va));
+        return 0u;
+    }
+#endif
+    if (dwType == 4u && data_va && cbData >= 4u) {
+        uint32_t dv = n_rd32(s, data_va);
+#ifndef __ANDROID__
+        if (strcasecmp(vname, "ScreenMode") == 0) {
+            int fs = (dv != 0u) ? 1 : 0;
+            pthread_mutex_lock(&s->api_mtx);
+            if (fs != s->guest_fullscreen) {
+                s->guest_fullscreen = fs;
+                s->guest_fullscreen_gen++;
+            }
+            pthread_mutex_unlock(&s->api_mtx);
+        }
+#endif
+        if (reg_is_known_dword_key(vname)) snprintf(encoded, sizeof(encoded), "%u", (unsigned)dv);
+        else snprintf(encoded, sizeof(encoded), "D:%08x", dv);
     } else if ((dwType == 1u || dwType == 2u) && data_va && cbData > 0u) {
         char sbuf[512] = {0};
         uint32_t n = (cbData < sizeof(sbuf) - 1u) ? cbData : (uint32_t)(sizeof(sbuf) - 1u);
         n_rd_bytes(s, data_va, sbuf, n);
         sbuf[n] = '\0';
-        snprintf(encoded, sizeof(encoded), "S:%s", sbuf);
+        if (reg_is_known_str_key(vname)) snprintf(encoded, sizeof(encoded), "%s", sbuf);
+        else snprintf(encoded, sizeof(encoded), "S:%s", sbuf);
     } else if (data_va && cbData > 0u) {
         uint8_t bbuf[256];
         uint32_t n = (cbData < sizeof(bbuf)) ? cbData : (uint32_t)sizeof(bbuf);
@@ -2873,8 +3058,53 @@ static uint32_t sh_msvcrt_fread(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, u
     ZcNativeHandleEntry *e = lookup_handle_nolock(a[3]);
     FILE *fp = (e && e->kind == ZC_NHK_FILE) ? e->fp : NULL;
     pthread_mutex_unlock(&s->api_mtx);
-    if (!fp || a[1] == 0 || a[2] == 0 || !va_ok(s, a[0], a[1] * a[2])) return 0;
+    uint64_t total = (uint64_t)a[1] * (uint64_t)a[2];
+    if (!fp || a[1] == 0 || a[2] == 0 || total > 0x20000000ULL || !va_ok(s, a[0], (uint32_t)total)) return 0;
     return (uint32_t)fread(arena_ptr(s, a[0]), a[1], a[2], fp);
+}
+static uint32_t sh_msvcrt_fwrite(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
+    (void)c; (void)r;
+    if (a[1] == 0 || a[2] == 0) return 0;
+    uint64_t total = (uint64_t)a[1] * (uint64_t)a[2];
+    if (total > 0x20000000ULL || !va_ok(s, a[0], (uint32_t)total)) return 0;
+    if (s->msvcrt_iob_va && a[3] >= s->msvcrt_iob_va && a[3] < s->msvcrt_iob_va + 0x100u) {
+        return a[2];
+    }
+    pthread_mutex_lock(&s->api_mtx);
+    ZcNativeHandleEntry *e = lookup_handle_nolock(a[3]);
+    FILE *fp = (e && e->kind == ZC_NHK_FILE) ? e->fp : NULL;
+    pthread_mutex_unlock(&s->api_mtx);
+    if (!fp) return 0;
+    return (uint32_t)fwrite(arena_ptr(s, a[0]), a[1], a[2], fp);
+}
+static uint32_t sh_msvcrt_fgets(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
+    (void)c; (void)r;
+    int32_t n = (int32_t)a[1];
+    if (n <= 0 || !a[0] || !va_ok(s, a[0], (uint32_t)n)) return 0;
+    pthread_mutex_lock(&s->api_mtx);
+    ZcNativeHandleEntry *e = lookup_handle_nolock(a[2]);
+    FILE *fp = (e && e->kind == ZC_NHK_FILE) ? e->fp : NULL;
+    pthread_mutex_unlock(&s->api_mtx);
+    if (!fp) return 0;
+    if ((uint32_t)n > 65536u) n = 65536;
+    char stack_buf[4096];
+    char *heap_buf = NULL;
+    char *tmp = stack_buf;
+    if ((size_t)n > sizeof(stack_buf)) {
+        heap_buf = (char *)malloc((size_t)n);
+        if (!heap_buf) return 0;
+        tmp = heap_buf;
+    }
+    char *got = fgets(tmp, (int)n, fp);
+    uint32_t ret = 0u;
+    if (got) {
+        size_t len = strlen(tmp);
+        if (len >= (size_t)n) len = (size_t)n - 1u;
+        n_wr_bytes(s, a[0], tmp, len + 1u);
+        ret = a[0];
+    }
+    free(heap_buf);
+    return ret;
 }
 static uint32_t sh_msvcrt_fclose(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
     (void)c; (void)r;
@@ -2912,6 +3142,16 @@ static uint32_t sh_msvcrt_atoi(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, ui
 }
 static uint32_t sh_msvcrt_tolower(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
     (void)s; (void)c; (void)r; return (uint32_t)tolower((int)(a[0] & 0xFFu));
+}
+static uint32_t sh_msvcrt_islower(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
+    (void)s; (void)c; (void)r; return islower((int)(a[0] & 0xFFu)) ? 1u : 0u;
+}
+static uint32_t sh_msvcrt_isupper(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
+    (void)s; (void)c; (void)r; return isupper((int)(a[0] & 0xFFu)) ? 1u : 0u;
+}
+static uint32_t sh_gdi32_SetDIBitsToDevice(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
+    (void)s; (void)c; (void)r;
+    return a[8]; /* cLines */
 }
 static uint32_t sh_msvcrt_isspace(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
     (void)s; (void)c; (void)r; return (uint32_t)isspace((int)(a[0] & 0xFFu));
@@ -3103,6 +3343,9 @@ static uint32_t sh_VirtualProtect(ZcWin32Native *s, ZcCpu *c, const uint32_t *a,
 }
 static uint32_t sh_FlushInstructionCache(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
     (void)s; (void)c; (void)r;
+    if (a[2] > 0 && a[1] < 0x7F000000u) {
+        zc_aot_loader_invalidate_range(a[1], a[2]);
+    }
     zc_jit_invalidate_range(a[1], a[2]);
     return 1u;
 }
@@ -3195,12 +3438,133 @@ static uint32_t sh_ZumaRes_DoMessage(ZcWin32Native *s, ZcCpu *c, const uint32_t 
 }
 
 /* ---- USER32 / Windowing ---- */
+static int n_strcasestr_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return 0;
+    size_t nlen = strlen(needle);
+    for (size_t i = 0; hay[i]; ++i) {
+        size_t j = 0;
+        while (j < nlen && hay[i + j]) {
+            char a = hay[i + j];
+            char b = needle[j];
+            if (a >= 'A' && a <= 'Z') a += ('a' - 'A');
+            if (b >= 'A' && b <= 'Z') b += ('a' - 'A');
+            if (a != b) break;
+            ++j;
+        }
+        if (j == nlen) return 1;
+    }
+    return 0;
+}
+
+void zc_win32_native_record_crash(ZcWin32Native *s, ZcCpu *c,
+                                  const char *title, const char *summary, const char *details) {
+    if (!s) return;
+    const char *ttl = (title && title[0]) ? title : "Fatal Error";
+    const char *sum = (summary && summary[0]) ? summary : "An unexpected error occurred.";
+    const char *det = (details && details[0]) ? details : "";
+
+    snprintf(s->crash_title, sizeof(s->crash_title), "%s", ttl);
+    snprintf(s->crash_summary, sizeof(s->crash_summary), "%s", sum);
+
+    if (s->game_root[0]) {
+        snprintf(s->crash_path, sizeof(s->crash_path), "%s/crash.txt", s->game_root);
+    } else {
+        snprintf(s->crash_path, sizeof(s->crash_path), "crash.txt");
+    }
+
+#ifdef __ANDROID__
+    const char *plat = "Android (Native ARM64/x86_64 Runner)";
+#else
+    const char *plat = "Linux (Native x86_64 Runner)";
+#endif
+
+    size_t pos = 0;
+    size_t cap = sizeof(s->crash_text);
+    pos += (size_t)snprintf(s->crash_text + pos, (pos < cap) ? (cap - pos) : 0,
+        "Zuma Deluxe - Fatal Error Report\n"
+        "Platform: %s\n"
+        "Error: %s\n"
+        "Summary: %s\n",
+        plat, s->crash_title, s->crash_summary);
+    if (det[0] && pos < cap) {
+        pos += (size_t)snprintf(s->crash_text + pos, cap - pos, "Details: %s\n", det);
+    }
+    if (c && pos < cap) {
+        uint32_t eflags = 0x00000202u
+                        | (c->cf ? 0x0001u : 0u)
+                        | (c->pf ? 0x0004u : 0u)
+                        | (c->af ? 0x0010u : 0u)
+                        | (c->zf ? 0x0040u : 0u)
+                        | (c->sf ? 0x0080u : 0u)
+                        | (c->df ? 0x0400u : 0u)
+                        | (c->of ? 0x0800u : 0u);
+        pos += (size_t)snprintf(s->crash_text + pos, cap - pos,
+            "\nGuest CPU State:\n"
+            "  EIP=%08X  ESP=%08X  EBP=%08X  EFlags=%08X\n"
+            "  EAX=%08X  EBX=%08X  ECX=%08X  EDX=%08X\n"
+            "  ESI=%08X  EDI=%08X\n",
+            c->eip, c->esp, c->ebp, eflags,
+            c->eax, c->ebx, c->ecx, c->edx, c->esi, c->edi);
+    }
+    if (pos < cap) {
+        pos += (size_t)snprintf(s->crash_text + pos, cap - pos,
+            "\nRuntime Stats:\n"
+            "  Frames Presented: %llu\n"
+            "  Total API Calls:  %llu\n"
+            "  Last Halt Reason: %s\n"
+            "  Loaded DLLs (%u):\n",
+            (unsigned long long)s->frames_presented,
+            (unsigned long long)s->stats.total_api_calls,
+            s->stats.last_halt_reason[0] ? s->stats.last_halt_reason : "(none)",
+            s->loaded_dll_count);
+    }
+    for (uint32_t i = 0; i < s->loaded_dll_count && pos < cap; ++i) {
+        pos += (size_t)snprintf(s->crash_text + pos, cap - pos,
+                                "    - %s (base=0x%08X)\n",
+                                s->loaded_dlls[i].module_name, s->loaded_dlls[i].image_base);
+    }
+    if (s->missing_api_count > 0 && pos < cap) {
+        pos += (size_t)snprintf(s->crash_text + pos, cap - pos,
+                                "\nMissing APIs (%u):\n", s->missing_api_count);
+        for (uint32_t i = 0; i < s->missing_api_count && i < 12 && pos < cap; ++i) {
+            pos += (size_t)snprintf(s->crash_text + pos, cap - pos,
+                                    "    - %s\n", s->missing_apis[i]);
+        }
+    }
+
+    FILE *fp = fopen(s->crash_path, "wb");
+    if (fp) {
+        fwrite(s->crash_text, 1, strlen(s->crash_text), fp);
+        fclose(fp);
+    }
+    s->crash_pending = 1;
+    ZC_LOGE(TAG, "Crash recorded -> %s (%s: %s)", s->crash_path, s->crash_title, s->crash_summary);
+}
+
 static uint32_t sh_MessageBoxA(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
-    (void)c; (void)r;
-    char text[256], cap[128];
+    (void)r;
+    char text[1024], cap[128];
     n_rd_cstr(s, a[1], text, sizeof(text));
     n_rd_cstr(s, a[2], cap, sizeof(cap));
-    ZC_LOGI(TAG, "MessageBoxA(\"%s\", \"%s\")", cap, text);
+    ZC_LOGI(TAG, "MessageBoxA(\"%s\", \"%s\", flags=0x%X)", cap, text, a[3]);
+    int is_fatal = ((a[3] & 0xF0u) == 0x10u) ||
+                   n_strcasestr_ci(cap, "Fatal") ||
+                   n_strcasestr_ci(cap, "Error") ||
+                   n_strcasestr_ci(cap, "Exception") ||
+                   n_strcasestr_ci(text, "Fatal") ||
+                   n_strcasestr_ci(text, "Exception") ||
+                   n_strcasestr_ci(text, "Failed to");
+    if (is_fatal) {
+        const char *ttl = cap[0] ? cap : "Fatal Error";
+        const char *msg = text[0] ? text : "Application reported a fatal error.";
+        snprintf(s->stats.last_halt_reason, sizeof(s->stats.last_halt_reason),
+                 "%s: %s", ttl, msg);
+        zc_win32_native_record_crash(s, c, ttl, msg, "Intercepted Zuma.exe MessageBoxA fatal error.");
+        s->stats.exit_requested = 1;
+        s->stats.exit_code = 1;
+        if (c) c->stop_flag = 1;
+        zc_win32_native_signal_stop(s);
+    }
     return 1u;
 }
 static uint32_t find_wndproc_for_class(const ZcWin32Native *s, const char *cls_name) {
@@ -3250,6 +3614,13 @@ static uint32_t sh_CreateWindowExA(ZcWin32Native *s, ZcCpu *c, const uint32_t *a
             s->mode_w = a[6];
             s->mode_h = a[7];
         }
+#ifndef __ANDROID__
+        int want_fs = ((a[3] & 0x00C00000u) == 0u) ? 1 : 0;
+        if (want_fs != s->guest_fullscreen) {
+            s->guest_fullscreen = want_fs;
+            s->guest_fullscreen_gen++;
+        }
+#endif
     }
     pthread_mutex_unlock(&s->api_mtx);
     s->stats.winmain_reached = 1;
@@ -3284,7 +3655,19 @@ static uint32_t sh_SetWindowLongA(ZcWin32Native *s, ZcCpu *c, const uint32_t *a,
     switch ((int32_t)a[1]) {
         case -4:  old = e->val; e->val = a[2]; if (a[0] == s->main_hwnd) s->main_wndproc = a[2]; break;
         case -21: old = e->userdata; e->userdata = a[2]; break;
-        case -16: old = e->style; e->style = a[2]; break;
+        case -16:
+            old = e->style;
+            e->style = a[2];
+#ifndef __ANDROID__
+            if (a[0] == s->main_hwnd) {
+                int want_fs = ((a[2] & 0x00C00000u) == 0u) ? 1 : 0;
+                if (want_fs != s->guest_fullscreen) {
+                    s->guest_fullscreen = want_fs;
+                    s->guest_fullscreen_gen++;
+                }
+            }
+#endif
+            break;
         case -20: old = e->exstyle; e->exstyle = a[2]; break;
         case -12: old = e->ctrl_id; e->ctrl_id = a[2]; break;
         case -6:  old = s->main_image.image_base ? s->main_image.image_base : 0x00400000u; break;
@@ -3702,6 +4085,9 @@ static uint32_t sh_GetSystemMetrics(ZcWin32Native *s, ZcCpu *c, const uint32_t *
     (void)c; (void)r;
     if (a[0] == 0) return s->mode_w ? s->mode_w : 640u;
     if (a[0] == 1) return s->mode_h ? s->mode_h : 480u;
+#ifndef __ANDROID__
+    if (a[0] == 16 || a[0] == 17) return 4096u;
+#endif
     return 0u;
 }
 static uint32_t sh_GetDeviceCaps(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
@@ -4559,6 +4945,25 @@ static uint32_t sh_BASS_MusicPlay(ZcWin32Native *s, ZcCpu *c, const uint32_t *a,
     }
     return 1u;
 }
+static uint32_t sh_BASS_StreamPlay(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
+    (void)c; (void)r;
+    uint32_t h = a[0];
+    int flush = (a[1] != 0u) ? 1 : 0;
+    uint32_t flags = a[2];
+    int loop = (flags & 4u) ? 1 : 0;
+    if (h >= 0x5001u && h < 0x5021u) {
+        uint32_t bit = 1u << (h - 0x5001u);
+        s->bass_active_mask |= bit;
+        s->bass_paused_mask &= ~bit;
+    }
+    if (s->audio_cb.on_music_play_ex) {
+        s->audio_cb.on_music_play_ex(h, flush ? 0 : -1, 0, loop, 1, flush, s->audio_cb.user_data);
+    }
+    return 1u;
+}
+static uint32_t sh_BASS_GetVersion(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
+    (void)s; (void)c; (void)a; (void)r; return 0x00080001u; /* BASS 1.8 per .bass.dll.c */
+}
 static uint32_t sh_BASS_MusicPlayEx(ZcWin32Native *s, ZcCpu *c, const uint32_t *a, uint32_t r) {
     (void)c; (void)r;
     uint32_t h     = a[0];
@@ -4972,12 +5377,16 @@ static void register_known_apis(ZcWin32Native *s) {
     register_stub(s, "MSVCRT.DLL", "vfprintf", 0, 0xFFFFu, sh_msvcrt_vfprintf);
     register_stub(s, "MSVCRT.DLL", "fopen", 0, 0xFFFFu, sh_msvcrt_fopen);
     register_stub(s, "MSVCRT.DLL", "fread", 0, 0xFFFFu, sh_msvcrt_fread);
+    register_stub(s, "MSVCRT.DLL", "fwrite", 0, 0xFFFFu, sh_msvcrt_fwrite);
+    register_stub(s, "MSVCRT.DLL", "fgets", 0, 0xFFFFu, sh_msvcrt_fgets);
     register_stub(s, "MSVCRT.DLL", "fclose", 0, 0xFFFFu, sh_msvcrt_fclose);
     register_stub(s, "MSVCRT.DLL", "fflush", 0, 0xFFFFu, sh_msvcrt_fflush);
     register_stub(s, "MSVCRT.DLL", "fseek", 0, 0xFFFFu, sh_msvcrt_fseek);
     register_stub(s, "MSVCRT.DLL", "ftell", 0, 0xFFFFu, sh_msvcrt_ftell);
     register_stub(s, "MSVCRT.DLL", "atoi", 0, 0xFFFFu, sh_msvcrt_atoi);
     register_stub(s, "MSVCRT.DLL", "tolower", 0, 0xFFFFu, sh_msvcrt_tolower);
+    register_stub(s, "MSVCRT.DLL", "islower", 0, 0xFFFFu, sh_msvcrt_islower);
+    register_stub(s, "MSVCRT.DLL", "isupper", 0, 0xFFFFu, sh_msvcrt_isupper);
     register_stub(s, "MSVCRT.DLL", "isspace", 0, 0xFFFFu, sh_msvcrt_isspace);
     register_stub(s, "MSVCRT.DLL", "isxdigit", 0, 0xFFFFu, sh_msvcrt_isxdigit);
     register_stub(s, "MSVCRT.DLL", "strtol", 0, 0xFFFFu, sh_msvcrt_strtol);
@@ -5145,6 +5554,7 @@ static void register_known_apis(ZcWin32Native *s) {
     register_stub(s, "GDI32.DLL", "LineTo", 0, 3, sh_ReturnOne);
     register_stub(s, "GDI32.DLL", "Rectangle", 0, 5, sh_ReturnOne);
     register_stub(s, "GDI32.DLL", "RoundRect", 0, 7, sh_ReturnOne);
+    register_stub(s, "GDI32.DLL", "SetDIBitsToDevice", 0, 12, sh_gdi32_SetDIBitsToDevice);
     register_stub(s, "ADVAPI32.DLL", "RegOpenKeyExA", 0, 5, sh_RegOpenKeyExA);
     register_stub(s, "ADVAPI32.DLL", "RegCreateKeyExA", 0, 9, sh_RegCreateKeyExA);
     register_stub(s, "ADVAPI32.DLL", "RegQueryValueExA", 0, 6, sh_RegQueryValueExA);
@@ -5186,7 +5596,7 @@ static void register_known_apis(ZcWin32Native *s) {
     register_stub(s, "BASS.DLL", "BASS_MusicPlay", 0, 1, sh_BASS_MusicPlay);
     register_stub(s, "BASS.DLL", "BASS_MusicPlayEx", 0, 4, sh_BASS_MusicPlayEx);
     register_stub(s, "BASS.DLL", "BASS_StreamCreateFile", 0, 5, sh_BASS_MusicLoad);
-    register_stub(s, "BASS.DLL", "BASS_StreamPlay", 0, 3, sh_BASS_MusicPlay);
+    register_stub(s, "BASS.DLL", "BASS_StreamPlay", 0, 3, sh_BASS_StreamPlay);
     register_stub(s, "BASS.DLL", "BASS_StreamFree", 0, 1, sh_BASS_MusicFree);
     register_stub(s, "BASS.DLL", "BASS_ChannelStop", 0, 1, sh_BASS_ChannelStop);
     register_stub(s, "BASS.DLL", "BASS_ChannelPause", 0, 1, sh_BASS_ChannelPause);
@@ -5194,6 +5604,11 @@ static void register_known_apis(ZcWin32Native *s) {
     register_stub(s, "BASS.DLL", "BASS_ChannelSetAttributes", 0, 4, sh_BASS_ChannelSetAttributes);
     register_stub(s, "BASS.DLL", "BASS_ChannelSetPosition", 0, 2, sh_BASS_ChannelSetPosition);
     register_stub(s, "BASS.DLL", "BASS_ChannelIsActive", 0, 1, sh_BASS_ChannelIsActive);
+    register_stub(s, "BASS.DLL", "BASS_GetVersion", 0, 0, sh_BASS_GetVersion);
+    register_stub(s, "BASS.DLL", "BASS_ErrorGetCode", 0, 0, sh_ReturnZero);
+    register_stub(s, "BASS.DLL", "BASS_MusicSetAmplify", 0, 2, sh_ReturnOne);
+    register_stub(s, "BASS.DLL", "BASS_MusicSetPanSep", 0, 2, sh_ReturnOne);
+    register_stub(s, "BASS.DLL", "BASS_SetLogCurves", 0, 2, sh_ReturnOne);
 }
 
 /* =========================================================================
@@ -5264,7 +5679,18 @@ int zc_win32_native_init(ZcWin32Native *s, const char *game_root, int trace_call
     s->cmdline_va = n_wr_static_cstr(s, "\"C:\\Games\\Zuma\\Zuma.exe\"");
     s->modpath_va = n_wr_static_cstr(s, "C:\\Games\\Zuma\\Zuma.exe");
     if (s->game_root[0]) {
-        snprintf(s->reg_ini_path, sizeof(s->reg_ini_path), "%s/zuma_android_reg.ini", s->game_root);
+        char prop_dir[1024] = {0};
+        if (!zc_vfs_resolve_dir(s->game_root, "properties", prop_dir, sizeof(prop_dir))) {
+            snprintf(prop_dir, sizeof(prop_dir), "%s/properties", s->game_root);
+            mkdir(prop_dir, 0755);
+        }
+        if (zc_vfs_resolve_file(s->game_root, "properties/zucomplexconf.ini",
+                                s->reg_ini_path, sizeof(s->reg_ini_path))) {
+            /* resolved case-insensitively */
+        } else {
+            snprintf(s->reg_ini_path, sizeof(s->reg_ini_path), "%s/zucomplexconf.ini", prop_dir);
+        }
+        migrate_legacy_game_configs(s->game_root, s->reg_ini_path);
     }
     const char env_ansi[] = "PATH=C:\\Windows\0OS=Windows_NT\0ZUMA_NO_CHECKER=1\0";
     s->env_ansi_va = n_wr_static_bytes(s, env_ansi, sizeof(env_ansi));
@@ -5698,6 +6124,58 @@ int zc_win32_native_copy_cursor(ZcWin32Native *s, int *out_mode, int *out_w, int
     if (out_hot_x) *out_hot_x = hx;
     if (out_hot_y) *out_hot_y = hy;
     return count;
+}
+
+void zc_win32_native_set_initial_fullscreen(ZcWin32Native *s, int is_fs) {
+    if (!s) return;
+    pthread_mutex_lock(&s->api_mtx);
+    int fs = is_fs ? 1 : 0;
+    s->initial_fullscreen = fs;
+    s->guest_fullscreen = fs;
+    pthread_mutex_unlock(&s->api_mtx);
+}
+
+int zc_win32_native_poll_fullscreen(ZcWin32Native *s, uint32_t *io_gen, int *out_fs) {
+    if (!s || !io_gen) return 0;
+    int changed = 0;
+    pthread_mutex_lock(&s->api_mtx);
+#ifndef __ANDROID__
+    if (s->main_hwnd != 0u && s->frames_presented > 0u &&
+        s->zuma_app_ptr_va != 0u && va_ok(s, s->zuma_app_ptr_va, 4u)) {
+        uint32_t app_va = zc_rd32(s->arena.base, s->zuma_app_ptr_va);
+        if (app_va != 0u && va_ok(s, app_va, 0x300u)) {
+            uint8_t is_win = s->arena.base[app_va + 0x2F2u];
+            if (is_win <= 1u) {
+                int app_fs = (is_win == 0u) ? 1 : 0;
+                if (app_fs != s->guest_fullscreen) {
+                    s->guest_fullscreen = app_fs;
+                    s->guest_fullscreen_gen++;
+                }
+            }
+        }
+    }
+#endif
+    if (s->guest_fullscreen_gen != *io_gen) {
+        *io_gen = s->guest_fullscreen_gen;
+        if (out_fs) *out_fs = s->guest_fullscreen;
+        changed = 1;
+    }
+    pthread_mutex_unlock(&s->api_mtx);
+    return changed;
+}
+
+void zc_win32_native_set_guest_fullscreen(ZcWin32Native *s, int is_fs) {
+    if (!s) return;
+    int fs = is_fs ? 1 : 0;
+    pthread_mutex_lock(&s->api_mtx);
+    s->guest_fullscreen = fs;
+    if (s->zuma_app_ptr_va != 0u && va_ok(s, s->zuma_app_ptr_va, 4u)) {
+        uint32_t app_va = zc_rd32(s->arena.base, s->zuma_app_ptr_va);
+        if (app_va != 0u && va_ok(s, app_va, 0x300u)) {
+            s->arena.base[app_va + 0x2F2u] = fs ? 0u : 1u;
+        }
+    }
+    pthread_mutex_unlock(&s->api_mtx);
 }
 
 void zc_win32_native_dump_summary(const ZcWin32Native *s) {

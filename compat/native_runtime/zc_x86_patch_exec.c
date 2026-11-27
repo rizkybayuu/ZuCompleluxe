@@ -1,5 +1,5 @@
 #include "zc_x86_patch_exec.h"
-#include "zc_arm64_jit.h"
+#include "zc_aot_loader.h"
 #include "zc_x86_ops.h"
 #include "../common/zc_platform.h"
 
@@ -1817,7 +1817,7 @@ void zc_call_va(ZcCpu *c, uint32_t target_va, uint32_t expected_ret_va, uint32_t
             continue;
         }
 
-        if (zc_jit_run(c, 0u, expected_ret_va, min_unwind_esp) > 0) {
+        if (zc_aot_run(c, 0u, expected_ret_va, min_unwind_esp) > 0) {
             continue;
         }
 
@@ -1885,7 +1885,7 @@ int zc_native_exec_until_sentinel(ZcCpu *c, uint32_t start_va, uint64_t max_insn
 
         uint64_t rem = (max_insns > 0u) ? (max_insns - (c->insns_executed - base_insns)) : 0u;
         if (max_insns > 0u && c->insns_executed - base_insns >= max_insns) return 0;
-        if (zc_jit_run(c, rem, 0xFFFFFFFFu, 0xFFFFFFFFu) > 0) {
+        if (zc_aot_run(c, rem, 0xFFFFFFFFu, 0xFFFFFFFFu) > 0) {
             if (max_insns > 0u && (c->insns_executed - base_insns) >= max_insns) return 0;
             continue;
         }

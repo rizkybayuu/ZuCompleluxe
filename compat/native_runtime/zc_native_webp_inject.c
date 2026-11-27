@@ -751,21 +751,44 @@ void zc_native_webp_on_dll_loaded(ZcWin32Native *shim, const ZcNativePeImage *im
                 0xFF, 0x77, 0xFC, 0x55, 0x89, 0xE5, 0x57, 0x56,
                 0x53, 0x83, 0xEC, 0x7C, 0x89, 0x55, 0xE0
             };
+            uint32_t fn_va = 0u;
             for (size_t i = 0; i + sizeof(sig_canvas) <= sz; ++i) {
                 if (code[i] == 0x57u && memcmp(code + i, sig_canvas, sizeof(sig_canvas)) == 0) {
-                    uint32_t fn_va = sec->va + (uint32_t)i;
-                    if (is_player) {
-                        g_player_hooks.decode_canvas_va = fn_va;
-                        zc_aot_register_native_hook(fn_va, hook_decode_canvas_player);
-                    } else {
-                        g_trans_hooks.decode_canvas_va = fn_va;
-                        zc_aot_register_native_hook(fn_va, hook_decode_canvas_trans);
-                    }
-                    ZC_LOGI(TAG, "Injected native ARM64 WebP canvas compositor @ 0x%08x (%s)",
-                            fn_va, img->module_name);
-                    found_canvas_fn = 1;
+                    fn_va = sec->va + (uint32_t)i;
                     break;
                 }
+            }
+            if (fn_va == 0u) {
+                /* GCC 15 i686 (-m32 -O2 without -mstackrealign on decode_frame_onto_work):
+                 * 85 c0 0f 84 ?? ?? 00 00 55 57 56 89 d6 53 89 c3 83 ec ?? 8b 40 0c 39 c2 */
+                for (size_t i = 0; i + 24u <= sz; ++i) {
+                    if (code[i] == 0x85u && code[i + 1] == 0xC0u &&
+                        code[i + 2] == 0x0Fu && code[i + 3] == 0x84u &&
+                        code[i + 6] == 0x00u && code[i + 7] == 0x00u &&
+                        code[i + 8] == 0x55u && code[i + 9] == 0x57u &&
+                        code[i + 10] == 0x56u && code[i + 11] == 0x89u &&
+                        code[i + 12] == 0xD6u && code[i + 13] == 0x53u &&
+                        code[i + 14] == 0x89u && code[i + 15] == 0xC3u &&
+                        code[i + 16] == 0x83u && code[i + 17] == 0xECu &&
+                        code[i + 19] == 0x8Bu && code[i + 20] == 0x40u &&
+                        code[i + 21] == 0x0Cu && code[i + 22] == 0x39u &&
+                        code[i + 23] == 0xC2u) {
+                        fn_va = sec->va + (uint32_t)i;
+                        break;
+                    }
+                }
+            }
+            if (fn_va != 0u) {
+                if (is_player) {
+                    g_player_hooks.decode_canvas_va = fn_va;
+                    zc_aot_register_native_hook(fn_va, hook_decode_canvas_player);
+                } else {
+                    g_trans_hooks.decode_canvas_va = fn_va;
+                    zc_aot_register_native_hook(fn_va, hook_decode_canvas_trans);
+                }
+                ZC_LOGI(TAG, "Injected native ARM64 WebP canvas compositor @ 0x%08x (%s)",
+                        fn_va, img->module_name);
+                found_canvas_fn = 1;
             }
         }
     }

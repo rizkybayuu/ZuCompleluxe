@@ -4,8 +4,6 @@
 #include "zc_update.h"
 #include "../zuma_conf_path.h"
 #include <shlobj.h>
-#include <dwmapi.h>
-#include <uxtheme.h>
 #include <aclapi.h>
 #ifndef ZC_BUILD_LITE
 #include <wincred.h>
@@ -136,7 +134,94 @@ typedef enum {
 typedef PreferredAppMode(WINAPI *pfnSetPreferredAppMode)(PreferredAppMode appMode);
 typedef void(WINAPI *pfnFlushMenuThemes)(void);
 
+static void zc_get_os_version(DWORD *out_maj, DWORD *out_min, DWORD *out_bld) {
+    static LONG s_init = 0;
+    static DWORD s_maj = 5, s_min = 1, s_bld = 2600;
+    if (InterlockedCompareExchange(&s_init, 1, 0) == 0) {
+        HMODULE hNtdll = GetModuleHandleA("ntdll.dll");
+        if (hNtdll) {
+            typedef struct {
+                ULONG dwOSVersionInfoSize;
+                ULONG dwMajorVersion;
+                ULONG dwMinorVersion;
+                ULONG dwBuildNumber;
+                ULONG dwPlatformId;
+                WCHAR szCSDVersion[128];
+            } ZC_RTL_OSVERSIONINFOW;
+            typedef LONG (WINAPI *pfnRtlGetVersion)(ZC_RTL_OSVERSIONINFOW *);
+            pfnRtlGetVersion pRtlGetVersion = (pfnRtlGetVersion)(void*)GetProcAddress(hNtdll, "RtlGetVersion");
+            if (pRtlGetVersion) {
+                ZC_RTL_OSVERSIONINFOW vi;
+                memset(&vi, 0, sizeof(vi));
+                vi.dwOSVersionInfoSize = sizeof(vi);
+                if (pRtlGetVersion(&vi) == 0) {
+                    s_maj = vi.dwMajorVersion;
+                    s_min = vi.dwMinorVersion;
+                    s_bld = vi.dwBuildNumber;
+                }
+            }
+        }
+        InterlockedExchange(&s_init, 2);
+    } else {
+        while (s_init == 1) Sleep(0);
+    }
+    if (out_maj) *out_maj = s_maj;
+    if (out_min) *out_min = s_min;
+    if (out_bld) *out_bld = s_bld;
+}
+
+bool zc_is_win10_dark_mode_supported(void) {
+    DWORD maj = 0, min = 0, bld = 0;
+    zc_get_os_version(&maj, &min, &bld);
+    (void)min;
+    return (maj > 10 || (maj == 10 && bld >= 18362));
+}
+
+bool zc_is_win11_or_later(void) {
+    DWORD maj = 0, min = 0, bld = 0;
+    zc_get_os_version(&maj, &min, &bld);
+    (void)min;
+    return (maj > 10 || (maj == 10 && bld >= 22000));
+}
+
+HRESULT zc_dwm_set_window_attribute(HWND hwnd, DWORD attr, LPCVOID val, DWORD cb) {
+    typedef HRESULT (WINAPI *pfnDwmSetWindowAttribute)(HWND, DWORD, LPCVOID, DWORD);
+    static LONG s_loaded = 0;
+    static pfnDwmSetWindowAttribute pFn = NULL;
+    if (InterlockedCompareExchange(&s_loaded, 1, 0) == 0) {
+        HMODULE hDwm = GetModuleHandleA("dwmapi.dll");
+        if (!hDwm) hDwm = LoadLibraryA("dwmapi.dll");
+        if (hDwm) {
+            pFn = (pfnDwmSetWindowAttribute)(void*)GetProcAddress(hDwm, "DwmSetWindowAttribute");
+        }
+        InterlockedExchange(&s_loaded, 2);
+    } else {
+        while (s_loaded == 1) Sleep(0);
+    }
+    if (!pFn) return E_NOTIMPL;
+    return pFn(hwnd, attr, val, cb);
+}
+
+HRESULT zc_uxtheme_set_window_theme(HWND hwnd, LPCWSTR subapp, LPCWSTR subid) {
+    typedef HRESULT (WINAPI *pfnSetWindowTheme)(HWND, LPCWSTR, LPCWSTR);
+    static LONG s_loaded = 0;
+    static pfnSetWindowTheme pFn = NULL;
+    if (InterlockedCompareExchange(&s_loaded, 1, 0) == 0) {
+        HMODULE hUx = GetModuleHandleA("uxtheme.dll");
+        if (!hUx) hUx = LoadLibraryA("uxtheme.dll");
+        if (hUx) {
+            pFn = (pfnSetWindowTheme)(void*)GetProcAddress(hUx, "SetWindowTheme");
+        }
+        InterlockedExchange(&s_loaded, 2);
+    } else {
+        while (s_loaded == 1) Sleep(0);
+    }
+    if (!pFn) return E_NOTIMPL;
+    return pFn(hwnd, subapp, subid);
+}
+
 bool is_system_dark_mode(void) {
+    if (!zc_is_win10_dark_mode_supported()) return false;
     HKEY hKey;
     DWORD value = 1;
     DWORD size = sizeof(value);
@@ -149,19 +234,23 @@ bool is_system_dark_mode(void) {
 
 void update_window_theme_attributes(HWND hwnd, bool is_dark) {
     if (!hwnd || !IsWindow(hwnd)) return;
+    zc_apply_menu_bar_theme(hwnd);
+    if (!zc_is_win10_dark_mode_supported()) return;
     static bool s_updating_attr = false;
     if (s_updating_attr) return;
     s_updating_attr = true;
 
     BOOL dwm_dark = is_dark ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dwm_dark, sizeof(dwm_dark));
-    DwmSetWindowAttribute(hwnd, 19 /* DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 */, &dwm_dark, sizeof(dwm_dark));
+    zc_dwm_set_window_attribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dwm_dark, sizeof(dwm_dark));
+    zc_dwm_set_window_attribute(hwnd, 19 /* DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 */, &dwm_dark, sizeof(dwm_dark));
 
-    /* Small clean rounded corners and borders (Exact parity with ZuPather) */
-    COLORREF border_col = is_dark ? RGB(55, 65, 82) : RGB(180, 190, 205);
-    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border_col, sizeof(border_col));
-    DWORD corner_pref = 3; /* DWMWCP_ROUNDSMALL */
-    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner_pref, sizeof(corner_pref));
+    /* Small clean rounded corners and borders (Windows 11+) */
+    if (zc_is_win11_or_later()) {
+        COLORREF border_col = is_dark ? RGB(55, 65, 82) : RGB(180, 190, 205);
+        zc_dwm_set_window_attribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border_col, sizeof(border_col));
+        DWORD corner_pref = 3; /* DWMWCP_ROUNDSMALL */
+        zc_dwm_set_window_attribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner_pref, sizeof(corner_pref));
+    }
 
     HMODULE hUxTheme = GetModuleHandleA("uxtheme.dll");
     if (!hUxTheme) hUxTheme = LoadLibraryA("uxtheme.dll");
@@ -188,9 +277,13 @@ void update_window_theme_attributes(HWND hwnd, bool is_dark) {
 
 void apply_control_dark_mode(HWND hwnd_ctrl, bool is_dark) {
     if (!hwnd_ctrl || !IsWindow(hwnd_ctrl)) return;
+    if (!zc_is_win10_dark_mode_supported()) {
+        zc_uxtheme_set_window_theme(hwnd_ctrl, L"Explorer", NULL);
+        return;
+    }
     BOOL dwm_dark = is_dark ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd_ctrl, 20, &dwm_dark, sizeof(dwm_dark));
-    DwmSetWindowAttribute(hwnd_ctrl, 19, &dwm_dark, sizeof(dwm_dark));
+    zc_dwm_set_window_attribute(hwnd_ctrl, 20, &dwm_dark, sizeof(dwm_dark));
+    zc_dwm_set_window_attribute(hwnd_ctrl, 19, &dwm_dark, sizeof(dwm_dark));
 
     HMODULE hUxTheme = GetModuleHandleA("uxtheme.dll");
     if (!hUxTheme) hUxTheme = LoadLibraryA("uxtheme.dll");
@@ -201,11 +294,11 @@ void apply_control_dark_mode(HWND hwnd_ctrl, bool is_dark) {
             pAllowDarkModeForWindow(hwnd_ctrl, dwm_dark);
         }
     }
-    SetWindowTheme(hwnd_ctrl, is_dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
+    zc_uxtheme_set_window_theme(hwnd_ctrl, is_dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
 }
 
 /* ========================================================================= */
-/* Path Resolution: properties/zucomplexconf.inf + Legacy INI Migration      */
+/* Path Resolution: properties/zucomplexconf.ini + Legacy Migration          */
 /* ========================================================================= */
 static void get_legacy_config_ini_path(bool is_lite, char *out_path, size_t sz) {
     char appdata[MAX_PATH];
@@ -261,9 +354,22 @@ void zc_config_get_file_path(bool is_lite, char *out_path, size_t sz) {
         snprintf(prop_dir, sizeof(prop_dir), "%s\\properties", exe_dir);
 
         char inf_candidate[MAX_PATH];
-        snprintf(inf_candidate, sizeof(inf_candidate), "%s\\zucomplexconf.inf", prop_dir);
+        snprintf(inf_candidate, sizeof(inf_candidate), "%s\\zucomplexconf.ini", prop_dir);
 
-        /* Use <exe_dir>\properties\zucomplexconf.inf only if writable by current token */
+        if (GetFileAttributesA(inf_candidate) == INVALID_FILE_ATTRIBUTES) {
+            char legacy_inf[MAX_PATH];
+            snprintf(legacy_inf, sizeof(legacy_inf), "%s\\zucomplexconf.inf", prop_dir);
+            if (GetFileAttributesA(legacy_inf) != INVALID_FILE_ATTRIBUTES &&
+                (test_dir_writable(prop_dir) || test_file_writable(legacy_inf))) {
+                if (CopyFileA(legacy_inf, inf_candidate, FALSE)) {
+                    SetFileAttributesA(inf_candidate, FILE_ATTRIBUTE_NORMAL);
+                    WritePrivateProfileStringA(NULL, NULL, NULL, inf_candidate);
+                    DeleteFileA(legacy_inf);
+                }
+            }
+        }
+
+        /* Use <exe_dir>\properties\zucomplexconf.ini only if writable by current token */
         if (GetFileAttributesA(inf_candidate) != INVALID_FILE_ATTRIBUTES) {
             if (test_file_writable(inf_candidate)) {
                 strncpy(out_path, inf_candidate, sz - 1);
@@ -277,7 +383,7 @@ void zc_config_get_file_path(bool is_lite, char *out_path, size_t sz) {
         }
     }
 
-    /* Read-only install fallback: %APPDATA%\ZuCompleluxe[-lite]\properties\zucomplexconf.inf */
+    /* Read-only install fallback: %APPDATA%\ZuCompleluxe[-lite]\properties\zucomplexconf.ini */
     char appdata[MAX_PATH] = {0};
     const char *folder_name = is_lite ? "ZuCompleluxe-lite" : "ZuCompleluxe";
     if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata))) {
@@ -286,9 +392,10 @@ void zc_config_get_file_path(bool is_lite, char *out_path, size_t sz) {
         CreateDirectoryA(app_sub, NULL);
         snprintf(prop_sub, sizeof(prop_sub), "%s\\properties", app_sub);
         CreateDirectoryA(prop_sub, NULL);
-        snprintf(out_path, sz, "%s\\zucomplexconf.inf", prop_sub);
+        snprintf(out_path, sz, "%s\\zucomplexconf.ini", prop_sub);
+        zuma_conf_migrate_legacy_inf(out_path);
     } else {
-        snprintf(out_path, sz, "properties\\zucomplexconf.inf");
+        snprintf(out_path, sz, "properties\\zucomplexconf.ini");
     }
 }
 
@@ -334,7 +441,8 @@ static const struct {
     { 131, "zumablends.dll"      },
     { 133, "zumatransition.dll"  },
     { 135, "zumaextraoption.dll" },
-    { 136, "zumacolorblind.dll"  }
+    { 136, "zumacolorblind.dll"  },
+    { 140, "zumaerrorreport.dll" }
 };
 
 static void read_sidecars_section(const char *inf_path, bool comp[ZC_COMP_COUNT]) {
@@ -462,23 +570,29 @@ void zc_config_push_sidecars_to_dir(const char *zuma_dir, const bool *comp_check
 }
 
 /* ========================================================================= */
-/* Load & Save Configuration (properties/zucomplexconf.inf)                  */
+/* Load & Save Configuration (properties/zucomplexconf.ini)                  */
 /* ========================================================================= */
 void load_zc_config(bool is_lite) {
     char inf_path[MAX_PATH] = {0};
     zc_config_get_file_path(is_lite, inf_path, sizeof(inf_path));
 
-    /* If properties/zucomplexconf.inf does not exist yet, fall back to legacy AppData INI once */
+    /* If properties/zucomplexconf.ini does not exist yet, check legacy .inf then AppData config.ini */
     char read_path[MAX_PATH] = {0};
     if (GetFileAttributesA(inf_path) != INVALID_FILE_ATTRIBUTES) {
         strncpy(read_path, inf_path, sizeof(read_path) - 1);
     } else {
-        char legacy_path[MAX_PATH] = {0};
-        get_legacy_config_ini_path(is_lite, legacy_path, sizeof(legacy_path));
-        if (legacy_path[0] && GetFileAttributesA(legacy_path) != INVALID_FILE_ATTRIBUTES) {
-            strncpy(read_path, legacy_path, sizeof(read_path) - 1);
+        char sibling_inf[MAX_PATH] = {0};
+        if (zuma_conf_make_legacy_inf_sibling(inf_path, sibling_inf, sizeof(sibling_inf)) &&
+            GetFileAttributesA(sibling_inf) != INVALID_FILE_ATTRIBUTES) {
+            strncpy(read_path, sibling_inf, sizeof(read_path) - 1);
         } else {
-            strncpy(read_path, inf_path, sizeof(read_path) - 1);
+            char legacy_path[MAX_PATH] = {0};
+            get_legacy_config_ini_path(is_lite, legacy_path, sizeof(legacy_path));
+            if (legacy_path[0] && GetFileAttributesA(legacy_path) != INVALID_FILE_ATTRIBUTES) {
+                strncpy(read_path, legacy_path, sizeof(read_path) - 1);
+            } else {
+                strncpy(read_path, inf_path, sizeof(read_path) - 1);
+            }
         }
     }
 
@@ -1333,10 +1447,8 @@ static PrefHitId pref_hit_test(const PrefModalData *data, const ZCClayPresetsLay
         if (PtInRect(&r->rc_res[2], pt)) return PHIT_RES_CUSTOM;
         if (PtInRect(&r->rc_edit_w, pt)) return PHIT_EDIT_W;
         if (PtInRect(&r->rc_edit_h, pt)) return PHIT_EDIT_H;
-        if (!g_ui_state.is_lite) {
-            if (PtInRect(&r->rc_sph[0], pt)) return PHIT_SPH_OFFICIAL;
-            if (PtInRect(&r->rc_sph[1], pt)) return PHIT_SPH_LEGACY;
-        }
+        if (PtInRect(&r->rc_sph[0], pt)) return PHIT_SPH_OFFICIAL;
+        if (PtInRect(&r->rc_sph[1], pt)) return PHIT_SPH_LEGACY;
     }
 
     if (PtInRect(&r->rc_btn_sync_main, pt)) return PHIT_BTN_LOAD_MAIN;
@@ -1547,7 +1659,7 @@ static bool pref_save_draft_to_selected(PrefModalData *data, HWND hwnd) {
     snprintf(data->name_buf, sizeof(data->name_buf), "%s", clean);
     data->dirty = false;
     save_zc_config(g_ui_state.is_lite);
-    snprintf(data->footer_note, sizeof(data->footer_note), "Saved \"%s\" to properties\\zucomplexconf.inf", clean);
+    snprintf(data->footer_note, sizeof(data->footer_note), "Saved \"%s\" to properties\\zucomplexconf.ini", clean);
     return true;
 }
 
@@ -1574,7 +1686,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
             ZCClayPresetsLayout pr_rects;
             presets_compute_layout(&rc, &pr_rects);
             pref_ensure_sel_visible(data, &pr_rects);
-            snprintf(data->footer_note, sizeof(data->footer_note), "Config: properties\\zucomplexconf.inf");
+            snprintf(data->footer_note, sizeof(data->footer_note), "Config: properties/zucomplexconf.ini");
             return 0;
         }
 
@@ -1763,7 +1875,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
                     InvalidateRect(hwnd, NULL, FALSE);
                     return 0;
                 }
-                if ((h_id == PHIT_SPH_OFFICIAL || h_id == PHIT_SPH_LEGACY) && !g_ui_state.is_lite) {
+                if (h_id == PHIT_SPH_OFFICIAL || h_id == PHIT_SPH_LEGACY) {
                     bool off = (h_id == PHIT_SPH_OFFICIAL);
                     if (data->draft.official_spheres != off) {
                         data->draft.official_spheres = off;
@@ -1898,7 +2010,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
                     snprintf(deleted_name, sizeof(deleted_name), "%s", g_zc_presets[data->selected_idx].name);
                     char msg_txt[256];
                     snprintf(msg_txt, sizeof(msg_txt),
-                             "Delete saved preset \"%s\" from properties/zucomplexconf.inf?", deleted_name);
+                             "Delete saved preset \"%s\" from properties/zucomplexconf.ini?", deleted_name);
                     if (zc_show_safeguard_confirm_dialog(hwnd, ZC_SAFE_DELETE_PRESET,
                                                          "Delete Preset", "Delete Saved Preset?", msg_txt)) {
                         zc_preset_delete(data->selected_idx);
@@ -2219,9 +2331,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
             SelectObject(mem, hf_reg);
             SetTextColor(mem, th->text_secondary);
             DrawTextA(mem, "Ball Spheres:", -1, &r.rc_lbl_sph, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-            if (g_ui_state.is_lite) {
-                pref_draw_pill(mem, r.rc_sph_lite, "Lite: 6 Vanilla Spheres", false, false, true, is_dark, th, hf_bold, hf_reg);
-            } else {
+            {
                 bool off_sph = data ? data->draft.official_spheres : true;
                 pref_draw_pill(mem, r.rc_sph[0], "Official", off_sph,
                                data && data->hovered_hit == PHIT_SPH_OFFICIAL, full_mode, is_dark, th, hf_bold, hf_reg);
@@ -2263,7 +2373,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
             /* Footer */
             SelectObject(mem, hf_reg);
             SetTextColor(mem, th->text_dim);
-            DrawTextA(mem, (data && data->footer_note[0]) ? data->footer_note : "Config: properties\\zucomplexconf.inf",
+            DrawTextA(mem, (data && data->footer_note[0]) ? data->footer_note : "Config: properties/zucomplexconf.ini",
                       -1, &r.rc_footer_txt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
             pref_draw_action_btn(mem, r.rc_btn_close, "Close", 0,

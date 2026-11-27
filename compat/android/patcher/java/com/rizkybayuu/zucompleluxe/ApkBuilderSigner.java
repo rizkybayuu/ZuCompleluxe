@@ -137,10 +137,22 @@ public final class ApkBuilderSigner {
                                     String launchConfigText, String appLabel,
                                     String packageName, File keyDir,
                                     File outApkFile) throws Exception {
+        buildAndSign(templateApkIn, iconPngFile, launchConfigText,
+                appLabel, packageName, null, null, keyDir, outApkFile);
+    }
+
+    public static void buildAndSign(InputStream templateApkIn, File iconPngFile,
+                                    String launchConfigText, String appLabel,
+                                    String packageName, String targetAbi,
+                                    File aotElfFile, File keyDir,
+                                    File outApkFile) throws Exception {
         String cleanLabel = normalizeAppName(appLabel);
         String cleanPkg = (packageName != null && !packageName.trim().isEmpty())
                 ? packageName.trim()
                 : derivePackageName(cleanLabel);
+        String cleanAbi = (targetAbi != null && !targetAbi.trim().isEmpty())
+                ? targetAbi.trim()
+                : null;
         byte[] iconBytes = readFileBytes(iconPngFile);
         byte[] fgIconBytes = padPngForAdaptiveForeground(iconBytes);
         byte[] cfgBytes = launchConfigText.getBytes(StandardCharsets.UTF_8);
@@ -149,6 +161,7 @@ public final class ApkBuilderSigner {
         boolean replacedIcon = false;
         boolean replacedFgIcon = false;
         boolean replacedConfig = false;
+        String aotEntryName = (cleanAbi != null) ? ("lib/" + cleanAbi + "/libzuma_aot.so") : null;
 
         try (ZipInputStream zis = new ZipInputStream(templateApkIn)) {
             ZipEntry ze;
@@ -156,6 +169,12 @@ public final class ApkBuilderSigner {
                 if (ze.isDirectory()) continue;
                 String name = ze.getName();
                 if (name.startsWith("META-INF/")) continue;
+                if (cleanAbi != null && name.startsWith("lib/") && !name.startsWith("lib/" + cleanAbi + "/")) {
+                    continue;
+                }
+                if (aotEntryName != null && aotEntryName.equals(name)) {
+                    continue;
+                }
 
                 byte[] data;
                 boolean storeAligned = false;
@@ -193,6 +212,9 @@ public final class ApkBuilderSigner {
         }
         if (!replacedConfig) {
             records.add(new ZipRecord("assets/zc_launch_config.txt", cfgBytes, false));
+        }
+        if (aotEntryName != null && aotElfFile != null && aotElfFile.isFile()) {
+            records.add(new ZipRecord(aotEntryName, readFileBytes(aotElfFile), false));
         }
 
         BuiltZip zip = buildCleanZip(records);

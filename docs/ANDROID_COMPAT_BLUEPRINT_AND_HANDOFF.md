@@ -1,8 +1,8 @@
 # ZuCompleluxe Android Native Compatibility Blueprint & PC Handoff Guide
 
-> **Branch:** `v0.8-android` (Tag: `v0.8-android-blueprint`)  
+> **Branch:** `v0.8-android`  
 > **Base Commit:** `v0.7.4` (`9d6eaa6`, leaving `main` and Windows `src/` 100% untouched)  
-> **Status:** Working prototype / engineering blueprint built on Android 15 (aarch64 / Termux) for continuation and cross-device hardening on PC.
+> **Status:** Multi-ABI (`arm64-v8a` + `x86_64`) **Ahead-of-Time (AOT) ELF Binary Translator** implemented, Termux dependencies eliminated, and end-to-end verified in VML on **Android 15 (API 35)** and **Android 10 (API 29)**.
 
 ---
 
@@ -24,7 +24,7 @@ This document provides complete technical context for continuing the **ZuComplel
 Instead, it mirrors the Windows patching workflow natively on Android (`arm64-v8a`):
 
 1. **No PopCap IP inside APKs:** Neither the Patcher APKs (`ZuCompleluxe.apk` / `ZuCompleluxe-lite.apk`) nor `runner_template.apk` distribute PopCap executables, images, audio, or hardcoded retail addresses.
-2. **Real `Zuma.exe` + 17 Sidecar DLL Execution:** The Patcher APK patches the user's legally owned `Zuma.exe` on-device and deploys the C sidecar DLLs (`17` in Full, `11` in Lite). The Runner APK then loads the user's patched `Zuma.exe` and `modules/*.dll` into a flat 2 GB virtual arena, resolves hooks dynamically at runtime, and translates x86-32 machine code on the fly via an embedded ARM64 JIT + interpreter fallback (`libzumarunner.so`).
+2. **Real `Zuma.exe` + 17 Sidecar DLL Execution:** The Patcher APK patches the user's legally owned `Zuma.exe` on-device and deploys the C sidecar DLLs (`17` in Full, `13` in Lite: unlocks `zumaextracolor.dll` & `zumaextrapath.dll` while omitting WebP/overlay/transition modules). The Runner APK then loads the user's patched `Zuma.exe` and `modules/*.dll` into a flat 2 GB virtual arena, resolves hooks dynamically at runtime, and executes via native AOT ELF64 (`libzuma_aot.so`, `0 runtime JIT / 0 RWX`) + x86-32 interpreter fallback (`libzumarunner.so`).
 3. **100% Authentic Visual & Gameplay Parity:** DirectDraw stays in 32-bit/16-bit system memory (`mIs3D=0`), preserving `ZuCompleluxe`'s rotated/scaled bilinear pipeline, **33 Affinity blend modes** (`zumablends.dll`), layered compositing (`zumapriority.dll`), animated WebP backgrounds/transitions, 12-ball color pipeline (`zumaextracolor.dll`), and multi-path curves (`zumaextrapath.dll`), accelerated directly via ARM64/NEON, `libwebpdecoder`, `libjpeg`, `libpng16`, and `libopenmpt` + AAudio.
 
 ---
@@ -33,7 +33,7 @@ Instead, it mirrors the Windows patching workflow natively on Android (`arm64-v8
 
 ### A. Shared Cross-Platform Core (`compat/common/`)
 - `compat/common/zc_platform.h`: Platform logging and compatibility macros.
-- `compat/common/zc_edition_caps.h`: Compile-time Full (`ZUCOMPLELUXE_EDITION_LITE=0`, 17 DLLs) vs Lite (`ZUCOMPLELUXE_EDITION_LITE=1`, 11 DLLs) capability gates.
+- `compat/common/zc_edition_caps.h`: Compile-time Full (`ZUCOMPLELUXE_EDITION_LITE=0`, 17 DLLs) vs Lite (`ZUCOMPLELUXE_EDITION_LITE=1`, 13 DLLs, WebP disabled) capability gates.
 - `compat/common/zc_vfs.{h,c}`: Case-insensitive virtual filesystem resolving Windows backslash paths (case-folded segments) onto POSIX/Android storage.
 - `compat/common/zc_curv.{h,c}`: Shared curve/math helpers.
 - `compat/common/zc_ico_extract.{h,c}`: Extracts `RT_ICON` / `RT_GROUP_ICON` RGBA icons directly from retail `Zuma.exe` PE `.rsrc` sections for standalone Runner APK generation.
@@ -103,27 +103,21 @@ When refactoring or extending `compat/` on PC, preserve these exact invariants v
 
 ---
 
-## 5. Cross-Device Hardening Roadmap for PC Antigravity
+## 5. PC AOT Translation, Multi-ABI & Cross-Device Hardening Status
 
-While the APK is self-contained on modern `arm64-v8a` Android 10–15 devices with internal storage, audit on Termux surfaced **6 high-priority improvements** best completed with full PC Android NDK / CMake / CI tooling:
+Completed on PC workstation (WSL 2 + Android NDK r27c + SDK Build-Tools 35.0.1):
 
-1. **Replace Termux-Copied Third-Party `.so` Libraries with Clean NDK CMake Builds**
-   - Currently `build_android.sh` copies `libopenmpt`, `libwebpdecoder`, `libjpeg`, `libpng16`, `libgif`, `libmpg123`, `libogg`, `libvorbis`, `libvorbisfile`, `libz.so.1`, and `libc++_shared.so` from `/data/data/com.termux/files/usr/lib`. Even with `RPATH` stripped, `.rodata` in several of those prebuilts retains literal `/data/data/com.termux/files/usr/lib` strings and targets API 24+.
-   - *PC Action:* Compile all third-party libraries cleanly from source with the official Android NDK + CMake.
-2. **Fix `dlopen` Paths in `zc_native_blitter_inject.c` (Remove Termux Fallback Strings)**
-   - Lines ~3095 (`libjpeg.so`) and ~3709 (`libpng16.so`) still contain fallback `dlopen("/data/data/com.termux/files/usr/lib/...")` instead of receiving `nativeLibraryDir` + preloading `libz1.so` like `zc_audio_openmpt.c`.
-   - *PC Action:* Pass `native_lib_dir` via `zc_native_runner_init()`/`zc_win32_native` and remove all `/data/data/com.termux/...` strings.
-3. **Lower `minSdkVersion` from Android 8.0 (API 26) to Android 5.0–7.0 (API 21–24) for Older Phones**
-   - Almost all Java UI code already guards modern APIs (`SDK_INT >= 23`, `>= 24`, `>= 26`, `>= 30`, `>= 31`). The blocker for pre-Android 8.0 devices is static linking against `/system/lib64/libaaudio.so` (introduced in API 26) and lack of `READ/WRITE_EXTERNAL_STORAGE` runtime prompt for Android 6.0–10.0 (`API 23–29`).
-   - *PC Action:*
-     - Load AAudio via `dlopen("libaaudio.so")` on API 26+ (trying `LOW_LATENCY`, falling back to `AAUDIO_PERFORMANCE_MODE_NONE` for buggy HALs) and implement an **OpenSL ES (`libOpenSLES.so`)** mixer backend for API 21–25.
-     - Add `requestPermissions()` for `READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE` on API 23–29.
-     - Rebuild third-party `.so` dependencies against NDK API 21 (or 24).
-4. **Evaluate Multi-ABI Support (`armeabi-v7a` / `x86_64`)**
-   - `x86_64` (tablets/Chromebooks/emulators) can reuse the 2 GB flat arena with either a compact x86-64 JIT/32-bit thunking or direct hardware execution.
-   - 32-bit `armeabi-v7a` (very old low-end phones) cannot `mmap` a contiguous 2 GB arena inside a 3 GB 32-bit process VA space; supporting it would require replacing the flat arena with a software page table / relocated base + adding an ARM32/Thumb-2 JIT backend.
-5. **External MicroSD Storage Access Framework (SAF) Resolution**
-   - `PatcherActivity.java` and `ZumaRunnerActivity.java` currently resolve `primary:` SAF tree URIs to `/storage/emulated/0/...`. Add mapping for secondary UUID volumes (`XXXX-XXXX:` -> `/storage/XXXX-XXXX/...`).
-6. **W^X-Strict JIT (`mprotect` / Dual-Mapping) & Release Keystore**
-   - Add an optional non-RWX JIT emission mode (`PROT_READ|PROT_WRITE` during compile -> `PROT_READ|PROT_EXEC` via `mprotect`, or dual `memfd` mapping) for strict security-hardened Android kernels.
-   - Sign public distributable APKs with a permanent private release keystore rather than the local `debug.keystore`.
+1. **Ahead-of-Time (AOT) Binary Translator (`libzuma_aot.so`) — Zero Runtime JIT / Zero RWX:**
+   - Replaced the runtime RWX JIT with an offline/patch-time AOT compiler embedded inside the Patcher (`zc_elf_emit.{h,c}`, `zc_aot_compiler.{h,c}`, `zc_arm64_emit.{h,c}`, `zc_x86_64_emit.{h,c}`, `zc_aot_bundle.h`, `zc_aot_emit_common.h`).
+   - During APK generation in `PatcherActivity` / `ApkBuilderSigner`, the patched `Zuma.exe` x86-32 machine code is statically translated into a **16 KB page-aligned (`0x4000`) W^X ELF64 shared library (`lib/<abi>/libzuma_aot.so`)** and packaged directly inside the signed Runner APK.
+   - At runtime, `zc_aot_loader.{h,c}` verifies SHA-256 + target architecture, registers all AOT blocks in `g_zc_jit_pages`, and executes via `zc_aot_run()` with `zc_arm64_jit.c` runtime RWX JIT disabled (`zc_jit_init` returns `-1`, `0 runtime JIT / 0 RWX`).
+2. **Clean NDK Multi-ABI Third-Party `.so` Libraries & Zero Termux Strings (`compat/android/build_android_pc.sh`):**
+   - Built clean unversioned-SONAME, `PT_LOAD` `0x4000`-aligned third-party shared libraries for both **`arm64-v8a`** (ARM64 phones) and **`x86_64`** (Android emulators / VML) with Android NDK r27c (`libjpeg.so`, `libpng16.so`, `libgif.so`, `libwebp.so`, `libwebpdecoder.so`, `libsharpyuv.so`, `libogg.so`, `libvorbis.so`, `libvorbisenc.so`, `libvorbisfile.so`, `libmpg123.so`, `libopenmpt.so`, `libc++_shared.so`).
+   - Added `zc_native_blitter_set_native_lib_dir()` and removed all `/data/data/com.termux/...` fallback paths and `libz1.so` preload hacks from `zc_native_blitter_inject.c`, `zc_audio_openmpt.c`, `zc_native_runner.c`, and `zuma_runner_jni.c`.
+3. **Android 8–10 (`API 26–29`) Storage & Legacy External Storage Support:**
+   - Added `android:requestLegacyExternalStorage="true"` to both `patcher/AndroidManifest.xml` and `runner/AndroidManifest.xml`, and runtime `READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE` checks + `requestPermissions()` in `ZumaRunnerActivity.java` and `PatcherActivity.java`.
+   - End-to-end verified in VML on **Android 15 (API 35)** (`SURVIVAL` `RAB 1` live gameplay + OpenMPT AAudio) and **Android 10 (API 29)** (`COMPLELUXE` Full-Game load + `76285/76305` AOT blocks + Affinity blend engine).
+4. **Remaining Future Work:**
+   - Pre-Android 8.0 (`API 21–25`) OpenSL ES audio fallback.
+   - Secondary MicroSD SAF UUID volume resolution (`XXXX-XXXX:`).
+   - Permanent release keystore signing for public distribution.

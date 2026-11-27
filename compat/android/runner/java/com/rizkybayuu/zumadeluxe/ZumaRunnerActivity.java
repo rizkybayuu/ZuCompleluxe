@@ -2,15 +2,20 @@ package com.rizkybayuu.zumadeluxe;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -22,7 +27,10 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -33,6 +41,7 @@ import android.view.PointerIcon;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.Display;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -41,6 +50,7 @@ import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -52,6 +62,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.RandomAccessFile;
+import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -64,9 +75,10 @@ import java.util.Map;
 
 public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callback {
     private static final int ZRES_MAGIC = 0x53455A52; /* 'RZES' little-endian */
-    private static final int GAMEPLAY_MODULE_COUNT = 15;
+    private static final int GAMEPLAY_MODULE_COUNT = 16;
     private static final String ZUCOMPLELUXE_VERSION = "v0.8";
     private static final String GITHUB_URL = "https://github.com/rizkybayuu";
+    private static final String GITLAB_URL = "https://gitlab.com/rizkybayuu";
 
     /* Pointer actions matching zuma_runner_jni.c */
     private static final int ACT_MOVE   = 0;
@@ -85,9 +97,13 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
     private static final long BACK_EXIT_WINDOW_MS = 2000L;
     private static final int  MAX_TRACKED_PTRS   = 10;
     private static final int  REQ_PICK_GAME_DIR  = 2001;
+    private static final int  REQ_STORAGE_PERM   = 2002;
     private static final String PREFS_NAME         = "zc_runner_prefs";
     private static final String KEY_LAST_DEF_DIR   = "last_default_game_dir";
     private static final String KEY_CUSTOM_DIR     = "custom_game_dir";
+    public static final String EXTRA_GAME_DIR      = "zc_game_dir";
+    public static final String EXTRA_MODE          = "zc_mode";
+    public static final String EXTRA_EDITION       = "zc_edition";
 
     private static final class ModuleDep {
         final String filename;
@@ -111,6 +127,7 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
     private SurfaceView surfaceView;
     private TextView statusOverlay;
     private View checkerOverlay;
+    private View errorOverlay = null;
     private ModuleDep[] currentModules = null;
     private String currentModulesDir = "";
     private Handler uiHandler;
@@ -182,13 +199,14 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             new ModuleDep("zumawebpplayer.dll",  "Universal Animated WebP Engine",         false, true),
             new ModuleDep("zumaoverlay.dll",     "Stacked Overlay Engine (_overlay..N)",   false, true),
             new ModuleDep("zumatransition.dll",  "Hybrid WebP Screen Transition Engine",   false, true),
-            new ModuleDep("zumaextrapath.dll",   "Multi-Path Curve Engine (4-10)",         false, true),
-            new ModuleDep("zumaextracolor.dll",  "12-Ball Color Pipeline Engine",          false, true),
+            new ModuleDep("zumaextrapath.dll",   "Multi-Path Curve Engine (4-10)",         false, false),
+            new ModuleDep("zumaextracolor.dll",  "12-Ball Color Pipeline Engine",          false, false),
             new ModuleDep("zumapriority.dll",    "Priority 0..20 Layer & Bake Engine",     false, false),
             new ModuleDep("zumablends.dll",      "33 Affinity Blend Modes Engine",         false, false),
             new ModuleDep("zumapathattr.dll",    "Curve Engine & Teleport Driver",         false, false),
             new ModuleDep("zumaextraoption.dll", "Adaptive 3-D Visual & Extended Options", false, false),
             new ModuleDep("zumacolorblind.dll",  "Colorblind Symbol Overlay Engine",       false, false),
+            new ModuleDep("zumaerrorreport.dll", "Modern Clay Error & Crash Reporter",     false, false),
             new ModuleDep("zumadisplay.dll",     "Display & Window Driver (F11/DD)",       false, false),
             new ModuleDep("zumareshandler.dll",  "Resolution & UI Layout Patcher",         false, false)
         };
@@ -754,6 +772,14 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
                 if (quitting) return;
                 if (nativeStarted) {
                     if (ZumaNativeBridge.nativeHasExited()) {
+                        if (ZumaNativeBridge.nativeHasCrashReport()) {
+                            statusOverlay.setVisibility(View.GONE);
+                            showErrorReportDialog(
+                                    ZumaNativeBridge.nativeGetCrashTitle(),
+                                    ZumaNativeBridge.nativeGetCrashPath(),
+                                    ZumaNativeBridge.nativeGetCrashText());
+                            return;
+                        }
                         if (ZumaNativeBridge.nativeIsCleanExit()) {
                             quitAppCompletely();
                             return;
@@ -813,7 +839,13 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private boolean hasStoragePermission() {
-        return (Build.VERSION.SDK_INT < 30) || Environment.isExternalStorageManager();
+        if (Build.VERSION.SDK_INT >= 30) {
+            return Environment.isExternalStorageManager();
+        }
+        return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED
+            && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     private boolean hasValidZumaFolder() {
@@ -894,6 +926,29 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             }
         } catch (Exception ignored) {
         }
+        File dynamicCfg = new File(getFilesDir(), "zc_launch_config.txt");
+        if (dynamicCfg.isFile()) {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(dynamicCfg), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    int eq = line.indexOf('=');
+                    if (eq > 0) {
+                        cfg.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        Intent launchIntent = getIntent();
+        if (launchIntent != null) {
+            String igd = launchIntent.getStringExtra(EXTRA_GAME_DIR);
+            if (igd != null && !igd.trim().isEmpty()) cfg.put("game_dir", igd.trim());
+            String imd = launchIntent.getStringExtra(EXTRA_MODE);
+            if (imd != null && !imd.trim().isEmpty()) cfg.put("mode", imd.trim());
+            String ied = launchIntent.getStringExtra(EXTRA_EDITION);
+            if (ied != null && !ied.trim().isEmpty()) cfg.put("edition", ied.trim());
+        }
         if (cfg.containsKey("game_dir") && !cfg.get("game_dir").isEmpty()) {
             defaultGameDir = cfg.get("game_dir");
         }
@@ -903,7 +958,7 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             if (ext != null) ext.mkdirs();
             defaultGameDir = (ext != null) ? ext.getAbsolutePath() : "";
         }
-        if ("lite".equalsIgnoreCase(cfg.get("edition"))) {
+        if ("lite".equalsIgnoreCase(cfg.get("edition")) || getPackageName().endsWith(".lite")) {
             editionLite = 1;
         }
         if ("patch_only".equalsIgnoreCase(cfg.get("mode"))) {
@@ -1232,8 +1287,17 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             props = new File(root, "properties");
             if (ensureParent && !props.exists()) props.mkdirs();
         }
-        File inf = resolveChildCaseInsensitive(props, "zucomplexconf.inf");
-        return (inf != null) ? inf : new File(props, "zucomplexconf.inf");
+        File ini = resolveChildCaseInsensitive(props, "zucomplexconf.ini");
+        if (ini != null) return ini;
+        File targetIni = new File(props, "zucomplexconf.ini");
+        File legacyInf = resolveChildCaseInsensitive(props, "zucomplexconf.inf");
+        if (legacyInf != null && legacyInf.isFile()) {
+            if (legacyInf.renameTo(targetIni)) {
+                return targetIni;
+            }
+            return legacyInf;
+        }
+        return targetIni;
     }
 
     private void loadSidecarStates(ModuleDep[] modules) {
@@ -1290,6 +1354,43 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
+    private static int compMaskIdxForDll(String filename) {
+        if (filename == null) return -1;
+        if ("zumadllchecker.dll".equalsIgnoreCase(filename)) return 0;
+        if ("zumaextracolor.dll".equalsIgnoreCase(filename)) return 1;
+        if ("zumaextrapath.dll".equalsIgnoreCase(filename)) return 2;
+        if ("zumapriority.dll".equalsIgnoreCase(filename)) return 3;
+        if ("zumacustommap.dll".equalsIgnoreCase(filename)) return 4;
+        if ("zumacplxcredit.dll".equalsIgnoreCase(filename)) return 5;
+        if ("zumatestingkit.dll".equalsIgnoreCase(filename)) return 6;
+        if ("zumadisplay.dll".equalsIgnoreCase(filename)) return 7;
+        if ("zumareshandler.dll".equalsIgnoreCase(filename)) return 8;
+        if ("zumapathattr.dll".equalsIgnoreCase(filename)) return 9;
+        if ("zumawebploader.dll".equalsIgnoreCase(filename)) return 10;
+        if ("zumawebpplayer.dll".equalsIgnoreCase(filename)) return 11;
+        if ("zumaoverlay.dll".equalsIgnoreCase(filename)) return 130;
+        if ("zumablends.dll".equalsIgnoreCase(filename)) return 131;
+        if ("zumatransition.dll".equalsIgnoreCase(filename)) return 133;
+        if ("zumaextraoption.dll".equalsIgnoreCase(filename)) return 135;
+        if ("zumacolorblind.dll".equalsIgnoreCase(filename)) return 136;
+        if ("zumaerrorreport.dll".equalsIgnoreCase(filename)) return 140;
+        return -1;
+    }
+
+    private String updateCompMaskValue(String oldMask, ModuleDep[] modules) {
+        if (oldMask == null || oldMask.length() < 124) return oldMask;
+        StringBuilder sb = new StringBuilder(oldMask.trim());
+        while (sb.length() < 141) sb.append('1');
+        for (ModuleDep m : modules) {
+            int idx = compMaskIdxForDll(m.filename);
+            if (idx >= 0 && idx < sb.length()) {
+                boolean en = (editionLite == 1 && m.liteExcluded) ? false : m.enabled;
+                sb.setCharAt(idx, en ? '1' : '0');
+            }
+        }
+        return sb.toString();
+    }
+
     private void saveSidecarStates(ModuleDep[] modules) {
         File inf = resolveConfInfFile(true);
         List<String> outLines = new ArrayList<>();
@@ -1305,6 +1406,7 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
 
         if (inf.isFile()) {
             boolean inSidecars = false;
+            boolean inPatchMaskSec = false;
             boolean wroteSidecars = false;
             try (BufferedReader br = new BufferedReader(new InputStreamReader(
                     new FileInputStream(inf), StandardCharsets.UTF_8))) {
@@ -1321,8 +1423,12 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
                         }
                         String sec = tr.substring(1, tr.length() - 1).trim();
                         inSidecars = "Sidecars".equalsIgnoreCase(sec);
+                        inPatchMaskSec = ("Zuma".equalsIgnoreCase(sec) || "PatchOnly".equalsIgnoreCase(sec));
                         outLines.add(line);
                         if (inSidecars) wroteSidecars = true;
+                    } else if (inPatchMaskSec && tr.toLowerCase(Locale.US).startsWith("compmask=")) {
+                        String updated = updateCompMaskValue(tr.substring(9), modules);
+                        outLines.add("CompMask=" + updated);
                     } else if (inSidecars) {
                         int eq = tr.indexOf('=');
                         if (eq > 0) {
@@ -1451,6 +1557,170 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             });
         }
         row.addView(v, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        parent.addView(row);
+    }
+
+    private static final class BrandIconView extends View {
+        private final boolean isGitLab;
+        private final boolean darkTheme;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path pOuter = new Path();
+        private final Path pCut = new Path();
+        private final Path pTri = new Path();
+
+        BrandIconView(Activity ctx, boolean isGitLab, boolean darkTheme) {
+            super(ctx);
+            this.isGitLab = isGitLab;
+            this.darkTheme = darkTheme;
+            setClickable(true);
+            setFocusable(true);
+        }
+
+        private static void addTri(Path p, float s,
+                                   float x1, float y1, float x2, float y2, float x3, float y3) {
+            p.reset();
+            p.moveTo(x1 * s, y1 * s);
+            p.lineTo(x2 * s, y2 * s);
+            p.lineTo(x3 * s, y3 * s);
+            p.close();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float iconPx = Math.min(w, h) * 0.80f;
+            float ox = (w - iconPx) * 0.5f;
+            float oy = (h - iconPx) * 0.5f;
+            float s = iconPx / 24.0f;
+
+            canvas.save();
+            canvas.translate(ox, oy);
+            paint.setStyle(Paint.Style.FILL);
+            if (!isGitLab) {
+                pOuter.reset();
+                pOuter.addCircle(12.0f * s, 12.0f * s, 10.6f * s, Path.Direction.CW);
+
+                pCut.reset();
+                pCut.addOval(5.7f * s, 6.55f * s, 18.3f * s, 16.25f * s, Path.Direction.CW);
+                pTri.reset();
+                addTri(pTri, s, 6.25f, 9.2f, 6.65f, 4.7f, 9.75f, 7.1f);
+                pCut.op(pTri, Path.Op.UNION);
+                addTri(pTri, s, 17.75f, 9.2f, 17.35f, 4.7f, 14.25f, 7.1f);
+                pCut.op(pTri, Path.Op.UNION);
+                pTri.reset();
+                pTri.moveTo(9.85f * s, 15.2f * s);
+                pTri.lineTo(14.15f * s, 15.2f * s);
+                pTri.lineTo(14.70f * s, 23.0f * s);
+                pTri.lineTo(9.30f * s, 23.0f * s);
+                pTri.close();
+                pCut.op(pTri, Path.Op.UNION);
+
+                /* Tail sweep */
+                pTri.reset();
+                pTri.moveTo(5.6f * s, 15.8f * s);
+                pTri.cubicTo(7.4f * s, 15.8f * s, 7.9f * s, 18.1f * s, 10.1f * s, 18.2f * s);
+                pTri.lineTo(10.1f * s, 19.7f * s);
+                pTri.cubicTo(7.2f * s, 19.6f * s, 6.7f * s, 17.2f * s, 5.5f * s, 17.1f * s);
+                pTri.close();
+                pCut.op(pTri, Path.Op.UNION);
+
+                pOuter.op(pCut, Path.Op.DIFFERENCE);
+                paint.setColor(darkTheme ? Color.rgb(240, 244, 250) : Color.rgb(36, 41, 47));
+                canvas.drawPath(pOuter, paint);
+            } else {
+                paint.setColor(Color.rgb(226, 67, 41)); /* #E24329 */
+                addTri(pTri, s, 8.3f, 9.6f, 15.7f, 9.6f, 12.0f, 21.8f);
+                canvas.drawPath(pTri, paint);
+                addTri(pTri, s, 3.3f, 9.6f, 5.75f, 2.3f, 8.3f, 9.6f);
+                canvas.drawPath(pTri, paint);
+                addTri(pTri, s, 15.7f, 9.6f, 18.25f, 2.3f, 20.7f, 9.6f);
+                canvas.drawPath(pTri, paint);
+
+                paint.setColor(Color.rgb(252, 109, 38)); /* #FC6D26 */
+                addTri(pTri, s, 3.3f, 9.6f, 8.3f, 9.6f, 12.0f, 21.8f);
+                canvas.drawPath(pTri, paint);
+                addTri(pTri, s, 15.7f, 9.6f, 20.7f, 9.6f, 12.0f, 21.8f);
+                canvas.drawPath(pTri, paint);
+
+                paint.setColor(Color.rgb(252, 163, 38)); /* #FCA326 */
+                addTri(pTri, s, 1.45f, 14.35f, 3.3f, 9.6f, 12.0f, 21.8f);
+                canvas.drawPath(pTri, paint);
+                addTri(pTri, s, 20.7f, 9.6f, 22.55f, 14.35f, 12.0f, 21.8f);
+                canvas.drawPath(pTri, paint);
+            }
+            canvas.restore();
+        }
+    }
+
+    private void addDeveloperRow(LinearLayout parent, boolean dark, int labelCol, int valCol,
+                                 Runnable onGithub, Runnable onGitlab) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(this, 2), 0, dp(this, 2));
+
+        TextView k = new TextView(this);
+        k.setText("Developer:");
+        k.setTextColor(labelCol);
+        k.setTextSize(12.0f);
+        k.setTypeface(Typeface.DEFAULT);
+        row.addView(k, new LinearLayout.LayoutParams(
+                dp(this, 108), LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout valWrap = new LinearLayout(this);
+        valWrap.setOrientation(LinearLayout.HORIZONTAL);
+        valWrap.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView v = new TextView(this);
+        v.setText("Rizky Bayuu");
+        v.setTextColor(valCol);
+        v.setTextSize(12.0f);
+        v.setTypeface(Typeface.DEFAULT);
+        valWrap.addView(v, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        int pillBg = dark ? Color.rgb(46, 52, 64) : Color.rgb(225, 233, 244);
+        int pillStroke = dark ? Color.rgb(74, 86, 106) : Color.rgb(180, 194, 214);
+        int btnSz = dp(this, 22);
+
+        BrandIconView ghBtn = new BrandIconView(this, false, dark);
+        ghBtn.setContentDescription("GitHub");
+        GradientDrawable ghBg = new GradientDrawable();
+        ghBg.setCornerRadius(dp(this, 5));
+        ghBg.setColor(pillBg);
+        ghBg.setStroke(Math.max(1, dp(this, 1)), pillStroke);
+        ghBtn.setBackground(ghBg);
+        ghBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                if (onGithub != null) onGithub.run();
+            }
+        });
+        LinearLayout.LayoutParams ghLp = new LinearLayout.LayoutParams(btnSz, btnSz);
+        ghLp.leftMargin = dp(this, 8);
+        valWrap.addView(ghBtn, ghLp);
+
+        BrandIconView glBtn = new BrandIconView(this, true, dark);
+        glBtn.setContentDescription("GitLab");
+        GradientDrawable glBg = new GradientDrawable();
+        glBg.setCornerRadius(dp(this, 5));
+        glBg.setColor(pillBg);
+        glBg.setStroke(Math.max(1, dp(this, 1)), pillStroke);
+        glBtn.setBackground(glBg);
+        glBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                if (onGitlab != null) onGitlab.run();
+            }
+        });
+        LinearLayout.LayoutParams glLp = new LinearLayout.LayoutParams(btnSz, btnSz);
+        glLp.leftMargin = dp(this, 6);
+        valWrap.addView(glBtn, glLp);
+
+        row.addView(valWrap, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
         parent.addView(row);
     }
 
@@ -1584,6 +1854,23 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void openStoragePermissionSettings() {
+        if (Build.VERSION.SDK_INT < 30) {
+            try {
+                requestPermissions(new String[] {
+                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                }, REQ_STORAGE_PERM);
+                return;
+            } catch (Exception ignored) {}
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e2) {
+                Toast.makeText(ZumaRunnerActivity.this,
+                        "Please grant Storage Permission in App Settings", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:" + getPackageName())));
@@ -1658,6 +1945,14 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
                             Toast.LENGTH_LONG).show();
                 }
             }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STORAGE_PERM && !checkerCompleted) {
+            showOrRefreshModuleChecker();
         }
     }
 
@@ -1970,6 +2265,15 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
                 }
             }
         };
+        Runnable openDevGitlab = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(GITLAB_URL)));
+                } catch (Exception ignored) {
+                }
+            }
+        };
         if (isLandscape) {
             LinearLayout cols = new LinearLayout(this);
             cols.setOrientation(LinearLayout.HORIZONTAL);
@@ -1988,7 +2292,7 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             LinearLayout rightCol = new LinearLayout(this);
             rightCol.setOrientation(LinearLayout.VERTICAL);
             addInfoRow(rightCol, "Patch:", patchDesc, txtSubCol, txtMainCol, null);
-            addInfoRow(rightCol, "Developer:", "Rizky Bayuu", txtSubCol, linkCol, openDevGithub);
+            addDeveloperRow(rightCol, dark, txtSubCol, txtMainCol, openDevGithub, openDevGitlab);
             addInfoRow(rightCol, "License:", "GPLv3 License", txtSubCol, txtMainCol, null);
             addInfoRow(rightCol, "Target File:", peTargetPath, txtSubCol, txtMainCol, null);
             cols.addView(rightCol, new LinearLayout.LayoutParams(
@@ -2001,7 +2305,7 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             addInfoRow(infoGroup, "Version:", peVersion, txtSubCol, txtMainCol, null);
             addInfoRow(infoGroup, "Special Build:", peSpecialBuild, txtSubCol, txtMainCol, null);
             addInfoRow(infoGroup, "Patch:", patchDesc, txtSubCol, txtMainCol, null);
-            addInfoRow(infoGroup, "Developer:", "Rizky Bayuu", txtSubCol, linkCol, openDevGithub);
+            addDeveloperRow(infoGroup, dark, txtSubCol, txtMainCol, openDevGithub, openDevGitlab);
             addInfoRow(infoGroup, "License:", "GPLv3 License", txtSubCol, txtMainCol, null);
             addInfoRow(infoGroup, "Target File:", peTargetPath, txtSubCol, txtMainCol, null);
         }
@@ -2012,7 +2316,7 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
 
         if (!hasStoragePerm) {
             TextView permNote = new TextView(this);
-            permNote.setText("Storage permission is required before Android can read modules\\ and properties\\zucomplexconf.inf. Tap \"Grant Permission\" at the top, then return here.");
+            permNote.setText("Storage permission is required before Android can read modules\\ and properties\\zucomplexconf.ini. Tap \"Grant Permission\" at the top, then return here.");
             permNote.setTextColor(colWarn);
             permNote.setTextSize(12.0f);
             permNote.setPadding(dp(this, 4), dp(this, 4), dp(this, 4), dp(this, 6));
@@ -2158,6 +2462,467 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
         backdrop.requestApplyInsets();
     }
 
+    private void showErrorReportDialog(final String errTitle, final String crashPath, final String reportText) {
+        if (errorOverlay != null) {
+            rootLayout.removeView(errorOverlay);
+            errorOverlay = null;
+        }
+        if (checkerOverlay != null) {
+            rootLayout.removeView(checkerOverlay);
+            checkerOverlay = null;
+        }
+
+        try {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        } catch (Exception ignored) {
+        }
+
+        final String safeTitle = (errTitle != null && !errTitle.trim().isEmpty()) ? errTitle.trim() : "Fatal Error";
+        final String safePath = (crashPath != null && !crashPath.trim().isEmpty()) ? crashPath.trim() : (gameDir + "/crash.txt");
+        final String safeReport = (reportText != null && !reportText.isEmpty())
+                ? reportText
+                : ("Zuma Deluxe - Fatal Error\nError: " + safeTitle + "\nReport: " + safePath + "\n");
+
+        final boolean dark = isSystemDarkMode();
+        /* Outer Anchor: Android DLL Checker palette (matches showOrRefreshModuleChecker) */
+        final int dlgBgCol    = dark ? 0xFF181A1F : 0xFFF3F3F3;
+        final int cardBgCol   = dark ? 0xFF23262D : 0xFFFFFFFF;
+        final int borderCol   = dark ? 0xFF3E4450 : 0xFFD0D4DA;
+        final int txtMainCol  = dark ? 0xFFF2F2F2 : 0xFF1A1A1A;
+        final int txtSubCol   = dark ? 0xFFB0B6BE : 0xFF555B64;
+        final int hdrCol      = dark ? 0xFF8AB4F8 : 0xFF005A9E;
+        final int errCol      = dark ? 0xFFFF8A80 : 0xFFC42B1C;
+        final int secFill     = dark ? 0xFF2E323B : 0xFFE5E7EB;
+        final int secStroke   = dark ? 0xFF555B68 : 0xFFB8BEC8;
+        final int secText     = dark ? 0xFFEAEAF0 : 0xFF1A1A1A;
+        final int priStroke   = dark ? 0xFF0078D7 : 0xFF0066CC;
+        final int badgeBgCol  = dark ? 0xFF2D1919 : 0xFFFEF2F2;
+        final int badgeBdCol  = dark ? 0xFFA02D2D : 0xFFEF4444;
+        final int badgeFgCol  = dark ? 0xFFEF4444 : 0xFFDC2626;
+
+        /* Inner Viewport: 1:1 DIAGNOSTIC CONSOLE palette */
+        final int conBgCol    = dark ? 0xFF121419 : 0xFFF4F6FA;
+        final int conBdCol    = dark ? 0xFF2A303C : 0xFFDADEE6;
+        final int conRed      = dark ? 0xFFE06C75 : 0xFFB92D28;
+        final int conGreen    = dark ? 0xFF98C379 : 0xFF167D32;
+        final int conAmber    = dark ? 0xFFE5C07B : 0xFFAF6E0A;
+        final int conBlue     = dark ? 0xFF61AFEF : 0xFF185AAF;
+        final int conSec      = dark ? 0xFFA0A8B6 : 0xFF555C69;
+
+        final Typeface tfSansReg  = Typeface.DEFAULT;
+        final Typeface tfSansBold = Typeface.DEFAULT_BOLD;
+        Typeface tfMonoRegTmp = Typeface.MONOSPACE;
+        try {
+            tfMonoRegTmp = Typeface.createFromAsset(getAssets(), "fonts/JetBrainsMono-Regular.ttf");
+        } catch (Exception ignored) {
+        }
+        final Typeface tfMonoReg  = tfMonoRegTmp;
+
+        final boolean isLandscape =
+                getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setBackgroundColor(dlgBgCol);
+        backdrop.setClickable(true);
+        backdrop.setFocusable(true);
+        backdrop.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    Insets sys = insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    v.setPadding(sys.left, sys.top, sys.right, sys.bottom);
+                } else {
+                    v.setPadding(
+                            insets.getSystemWindowInsetLeft(),
+                            insets.getSystemWindowInsetTop(),
+                            insets.getSystemWindowInsetRight(),
+                            insets.getSystemWindowInsetBottom());
+                }
+                return insets;
+            }
+        });
+
+        LinearLayout windowBox = new LinearLayout(this);
+        windowBox.setOrientation(LinearLayout.VERTICAL);
+        windowBox.setBackgroundColor(dlgBgCol);
+        windowBox.setPadding(dp(this, 12), dp(this, 10), dp(this, 12), dp(this, 10));
+
+        /* 1. Checker Header Banner Strip */
+        GradientDrawable hdrCardBg = new GradientDrawable();
+        hdrCardBg.setColor(cardBgCol);
+        hdrCardBg.setCornerRadius(dp(this, 4));
+        hdrCardBg.setStroke(Math.max(1, dp(this, 1)), borderCol);
+
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setBackground(hdrCardBg);
+        headerRow.setPadding(dp(this, 12), dp(this, 8), dp(this, 12), dp(this, 8));
+        LinearLayout.LayoutParams hdrRowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hdrRowLp.bottomMargin = dp(this, 8);
+
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(errCol);
+        TextView errIcon = new TextView(this);
+        errIcon.setText("!");
+        errIcon.setTextColor(Color.WHITE);
+        errIcon.setTextSize(15.0f);
+        errIcon.setTypeface(tfSansBold);
+        errIcon.setGravity(Gravity.CENTER);
+        errIcon.setBackground(badgeBg);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(this, 26), dp(this, 26));
+        iconLp.rightMargin = dp(this, 10);
+        headerRow.addView(errIcon, iconLp);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Zuma Deluxe - Fatal Error");
+        title.setTextColor(txtMainCol);
+        title.setTextSize(15.0f);
+        title.setTypeface(tfSansBold);
+        titleCol.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Crash log written to crash.txt. Copy report or file an issue below.");
+        subtitle.setTextColor(txtSubCol);
+        subtitle.setTextSize(11.5f);
+        subtitle.setTypeface(tfSansReg);
+        titleCol.addView(subtitle);
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        String editionTag = (editionLite == 1)
+                ? ("Lite " + ZUCOMPLELUXE_VERSION)
+                : ("ZuCompleluxe " + ZUCOMPLELUXE_VERSION);
+        GradientDrawable edPillBg = new GradientDrawable();
+        edPillBg.setShape(GradientDrawable.RECTANGLE);
+        edPillBg.setCornerRadius(dp(this, 4));
+        edPillBg.setColor(badgeBgCol);
+        edPillBg.setStroke(Math.max(1, dp(this, 1)), badgeBdCol);
+        TextView edPill = new TextView(this);
+        edPill.setText(editionTag);
+        edPill.setTextColor(badgeFgCol);
+        edPill.setTextSize(11.0f);
+        edPill.setTypeface(tfSansBold);
+        edPill.setBackground(edPillBg);
+        edPill.setPadding(dp(this, 7), dp(this, 2), dp(this, 7), dp(this, 2));
+        headerRow.addView(edPill);
+        windowBox.addView(headerRow, hdrRowLp);
+
+        /* 2. Checker Group Card: Crash & Fault Summary (balanced per-line rows) */
+        LinearLayout sumGroup = makeGroupCard("Crash & Fault Summary", dark, cardBgCol, borderCol, hdrCol);
+        final String[] sLabels = { "Error:", "Edition:", "Saved Log:" };
+        final String[] sVals   = { safeTitle, editionTag + " (Android)", safePath };
+        final int[]    sColors = { errCol, txtMainCol, txtSubCol };
+        final Typeface[] sFonts = { tfSansBold, tfSansReg, tfSansReg };
+        for (int si = 0; si < 3; si++) {
+            LinearLayout kv = new LinearLayout(this);
+            kv.setOrientation(LinearLayout.HORIZONTAL);
+            kv.setGravity(Gravity.TOP);
+            kv.setPadding(0, dp(this, 2), 0, dp(this, 2));
+            TextView lk = new TextView(this);
+            lk.setText(sLabels[si]);
+            lk.setTextColor(txtSubCol);
+            lk.setTextSize(12.0f);
+            lk.setTypeface(tfSansReg);
+            LinearLayout.LayoutParams lklp = new LinearLayout.LayoutParams(
+                    dp(this, 68), LinearLayout.LayoutParams.WRAP_CONTENT);
+            lklp.rightMargin = dp(this, 6);
+            kv.addView(lk, lklp);
+            TextView lv = new TextView(this);
+            lv.setText(sVals[si]);
+            lv.setTextColor(sColors[si]);
+            lv.setTextSize(12.0f);
+            lv.setTypeface(sFonts[si]);
+            kv.addView(lv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+            sumGroup.addView(kv);
+        }
+        windowBox.addView(sumGroup);
+
+        /* 3. Checker Group Card wrapping 1:1 DIAGNOSTIC CONSOLE viewport */
+        LinearLayout conGroup = makeGroupCard("Diagnostic Report (crash.txt)", dark, cardBgCol, borderCol, hdrCol);
+        LinearLayout.LayoutParams conGroupLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
+        conGroupLp.bottomMargin = dp(this, 8);
+        conGroup.setLayoutParams(conGroupLp);
+
+        GradientDrawable logBoxBg = new GradientDrawable();
+        logBoxBg.setColor(conBgCol);
+        logBoxBg.setCornerRadius(dp(this, 4));
+        logBoxBg.setStroke(Math.max(1, dp(this, 1)), conBdCol);
+
+        final HorizontalScrollView logHScroll = new HorizontalScrollView(this);
+        logHScroll.setFillViewport(true);
+        logHScroll.setHorizontalScrollBarEnabled(true);
+        logHScroll.setScrollbarFadingEnabled(false);
+        logHScroll.setPadding(dp(this, 8), dp(this, 6), dp(this, 8), dp(this, 6));
+
+        /* Simultaneous 2D vertical + horizontal touch-drag panning container */
+        final ScrollView logScroll = new ScrollView(this) {
+            private final int panSlop = ViewConfiguration.get(ZumaRunnerActivity.this).getScaledTouchSlop();
+            private float panDownX = 0.0f, panDownY = 0.0f;
+            private float panLastX = 0.0f, panLastY = 0.0f;
+            private boolean panActive = false;
+
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        panDownX = panLastX = ev.getX();
+                        panDownY = panLastY = ev.getY();
+                        panActive = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!panActive && (Math.abs(ev.getX() - panDownX) > panSlop
+                                || Math.abs(ev.getY() - panDownY) > panSlop)) {
+                            panActive = true;
+                            panLastX = ev.getX();
+                            panLastY = ev.getY();
+                            return true;
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        panActive = false;
+                        break;
+                }
+                return super.onInterceptTouchEvent(ev);
+            }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        panDownX = panLastX = ev.getX();
+                        panDownY = panLastY = ev.getY();
+                        panActive = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float x = ev.getX();
+                        float y = ev.getY();
+                        if (!panActive && (Math.abs(x - panDownX) > panSlop
+                                || Math.abs(y - panDownY) > panSlop)) {
+                            panActive = true;
+                        }
+                        if (panActive) {
+                            int dx = Math.round(panLastX - x);
+                            int dy = Math.round(panLastY - y);
+                            if (dy != 0) scrollBy(0, dy);
+                            if (dx != 0) logHScroll.scrollBy(dx, 0);
+                            awakenScrollBars();
+                        }
+                        panLastX = x;
+                        panLastY = y;
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        panActive = false;
+                        return true;
+                }
+                return super.onTouchEvent(ev);
+            }
+        };
+        logScroll.setBackground(logBoxBg);
+        logScroll.setFillViewport(true);
+        logScroll.setVerticalScrollBarEnabled(true);
+        logScroll.setScrollbarFadingEnabled(false);
+
+        /* Syntax-highlight each line matching zc_patcher_clay_app.c log_line_color() */
+        SpannableStringBuilder coloredLog = new SpannableStringBuilder();
+        String[] logLines = safeReport.split("\r?\n", -1);
+        for (int li = 0; li < logLines.length; li++) {
+            String ln = logLines[li];
+            int st = coloredLog.length();
+            coloredLog.append(ln);
+            int en = coloredLog.length();
+            int col = conSec;
+            if (ln.contains("[ERROR]") || ln.contains("ERROR") || ln.contains("Fatal")
+                    || ln.contains("Error:") || ln.contains("Exception") || ln.contains("Failed")) {
+                col = conRed;
+            } else if (ln.contains("[SUCCESS]") || ln.contains("[OK]") || ln.contains("[PASS]")
+                    || ln.contains("[READY]") || ln.contains("Loaded DLLs")) {
+                col = conGreen;
+            } else if (ln.contains("[WARN]") || ln.contains("Missing APIs")) {
+                col = conAmber;
+            } else if (ln.contains("[PATCH]") || ln.contains("[ANALYZE]") || ln.contains("[VERIFY]")
+                    || ln.contains("[INFO]") || ln.contains("Guest CPU State:")
+                    || ln.contains("Runtime Stats:") || ln.contains("Edition:") || ln.contains("Platform:")) {
+                col = conBlue;
+            }
+            if (en > st) {
+                coloredLog.setSpan(new ForegroundColorSpan(col), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (li + 1 < logLines.length) coloredLog.append('\n');
+        }
+
+        TextView logTv = new TextView(this);
+        logTv.setText(coloredLog);
+        logTv.setTextColor(conSec);
+        logTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        logTv.setTypeface(tfMonoReg);
+        logTv.setLineSpacing(dp(this, 2), 1.0f);
+        logTv.setHorizontallyScrolling(true);
+        logTv.setTextIsSelectable(false);
+        logHScroll.addView(logTv, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT));
+        logScroll.addView(logHScroll, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT));
+        conGroup.addView(logScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
+        windowBox.addView(conGroup);
+
+        /* 4. Checker Footer Buttons */
+        final Button copyBtn = new Button(this);
+        copyBtn.setText("Copy Report");
+        styleRoundedButton(copyBtn, secFill, secStroke, secText, true, 12.0f, 10, 0);
+        copyBtn.setTypeface(tfSansBold);
+        copyBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Zuma Crash Report", safeReport));
+                        copyBtn.setText("Copied!");
+                        Toast.makeText(ZumaRunnerActivity.this,
+                                "Crash report copied to clipboard", Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Exception ex) {
+                    Toast.makeText(ZumaRunnerActivity.this,
+                            "Copy failed: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        Button githubBtn = new Button(this);
+        githubBtn.setText("Report on GitHub");
+        styleRoundedButton(githubBtn, secFill, priStroke, secText, true, 12.0f, 10, 0);
+        githubBtn.setTypeface(tfSansBold);
+        githubBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    String repo = (editionLite == 1) ? "ZuCompleluxe-lite" : "ZuCompleluxe";
+                    String issueTitle = "[Crash][" + ((editionLite == 1) ? "Lite " : "Full ")
+                            + ZUCOMPLELUXE_VERSION + " Android] " + safeTitle;
+                    String bodySrc = safeReport;
+                    String truncNote = "";
+                    if (bodySrc.length() > 1200) {
+                        bodySrc = bodySrc.substring(0, 1200);
+                        truncNote = "\n...(truncated - please paste full crash.txt from " + safePath + ")";
+                    }
+                    String issueDesc = "### Crash Report (Android)\n\n```\n" + bodySrc + truncNote + "\n```\n";
+                    String url = "https://github.com/rizkybayuu/" + repo
+                            + "/issues/new?title=" + URLEncoder.encode(issueTitle, "UTF-8")
+                            + "&body=" + URLEncoder.encode(issueDesc, "UTF-8");
+                    openExternalUrl(url);
+                } catch (Exception ex) {
+                    Toast.makeText(ZumaRunnerActivity.this,
+                            "Unable to open GitHub: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        Button gitlabBtn = new Button(this);
+        gitlabBtn.setText("Report on GitLab");
+        styleRoundedButton(gitlabBtn, secFill, priStroke, secText, true, 12.0f, 10, 0);
+        gitlabBtn.setTypeface(tfSansBold);
+        gitlabBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    String repo = (editionLite == 1) ? "ZuCompleluxe-lite" : "ZuCompleluxe";
+                    String issueTitle = "[Crash][" + ((editionLite == 1) ? "Lite " : "Full ")
+                            + ZUCOMPLELUXE_VERSION + " Android] " + safeTitle;
+                    String bodySrc = safeReport;
+                    String truncNote = "";
+                    if (bodySrc.length() > 1200) {
+                        bodySrc = bodySrc.substring(0, 1200);
+                        truncNote = "\n...(truncated - please paste full crash.txt from " + safePath + ")";
+                    }
+                    String issueDesc = "### Crash Report (Android)\n\n```\n" + bodySrc + truncNote + "\n```\n";
+                    String url = "https://gitlab.com/rizkybayuu/" + repo
+                            + "/-/issues/new?issue[title]=" + URLEncoder.encode(issueTitle, "UTF-8")
+                            + "&issue[description]=" + URLEncoder.encode(issueDesc, "UTF-8");
+                    openExternalUrl(url);
+                } catch (Exception ex) {
+                    Toast.makeText(ZumaRunnerActivity.this,
+                            "Unable to open GitLab: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        Button closeBtn = new Button(this);
+        closeBtn.setText("Close");
+        styleRoundedButton(closeBtn, secFill, secStroke, secText, true, 12.0f, 12, 0);
+        closeBtn.setTypeface(tfSansBold);
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                quitAppCompletely();
+            }
+        });
+
+        LinearLayout footerBox = new LinearLayout(this);
+        footerBox.setOrientation(isLandscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        if (isLandscape) {
+            footerBox.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 34));
+            cpLp.rightMargin = dp(this, 6);
+            footerBox.addView(copyBtn, cpLp);
+
+            LinearLayout.LayoutParams ghLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 34));
+            ghLp.rightMargin = dp(this, 6);
+            footerBox.addView(githubBtn, ghLp);
+
+            LinearLayout.LayoutParams glLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 34));
+            glLp.rightMargin = dp(this, 6);
+            footerBox.addView(gitlabBtn, glLp);
+
+            footerBox.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1.0f));
+            footerBox.addView(closeBtn, new LinearLayout.LayoutParams(dp(this, 84), dp(this, 34)));
+        } else {
+            LinearLayout row1 = new LinearLayout(this);
+            row1.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams ghLp = new LinearLayout.LayoutParams(0, dp(this, 36), 1.0f);
+            ghLp.rightMargin = dp(this, 6);
+            row1.addView(githubBtn, ghLp);
+            row1.addView(gitlabBtn, new LinearLayout.LayoutParams(0, dp(this, 36), 1.0f));
+            LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            r1Lp.bottomMargin = dp(this, 6);
+            footerBox.addView(row1, r1Lp);
+
+            LinearLayout row2 = new LinearLayout(this);
+            row2.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(0, dp(this, 36), 1.0f);
+            cpLp.rightMargin = dp(this, 6);
+            row2.addView(copyBtn, cpLp);
+            row2.addView(closeBtn, new LinearLayout.LayoutParams(0, dp(this, 36), 1.0f));
+            footerBox.addView(row2);
+        }
+
+        windowBox.addView(footerBox);
+        backdrop.addView(windowBox, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        errorOverlay = backdrop;
+        rootLayout.addView(errorOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        backdrop.requestApplyInsets();
+    }
+
     private void ensureStorageAndStart() {
         showOrRefreshModuleChecker();
     }
@@ -2172,6 +2937,8 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             return;
         }
         String nativeLibDir = getApplicationInfo().nativeLibraryDir;
+        File aotCacheDir = new File(getFilesDir(), "aot_cache");
+        ZumaNativeBridge.nativeSetAotCacheDir(aotCacheDir.getAbsolutePath());
         int rc = ZumaNativeBridge.nativeInit(gameDir, nativeLibDir, editionLite, fullGameMode);
         if (rc != 0) {
             String msg = "Failed to load Zuma.exe (rc=" + rc + "): " + ZumaNativeBridge.nativeGetStatus();
@@ -2307,7 +3074,7 @@ public class ZumaRunnerActivity extends Activity implements SurfaceHolder.Callba
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (!checkerCompleted || !nativeStarted) {
+            if (errorOverlay != null || !checkerCompleted || !nativeStarted) {
                 quitAppCompletely();
                 return true;
             }

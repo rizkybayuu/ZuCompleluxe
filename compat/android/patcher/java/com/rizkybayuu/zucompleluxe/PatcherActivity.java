@@ -2,48 +2,65 @@ package com.rizkybayuu.zucompleluxe;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.pm.PackageInstaller;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 public class PatcherActivity extends Activity implements SurfaceHolder.Callback {
     private static final int REQ_OPEN_DOC_TREE = 1001;
+    private static final int REQ_STORAGE_PERM = 1002;
 
     private SurfaceView surfaceView;
     private volatile boolean surfaceAlive = false;
     private Thread renderThread;
     private float screenDensity = 2.5f;
     private File unpackedAssetsDir;
-    private volatile String lastInstalledAppName = ApkBuilderSigner.DEFAULT_APP_NAME;
-    private volatile String lastInstalledPkgName = ApkBuilderSigner.BASE_PACKAGE_NAME;
+    private volatile String lastUpdateHtmlUrl = "";
+    private final String[] activeDeviceCode = new String[] { "", "" };
+    private final String[] activeDeviceUri = new String[] { "", "" };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +73,8 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
         appDir.mkdirs();
         String appDirPath = appDir.getAbsolutePath();
         PatcherNative.nativeInitApp(this, appDirPath, appDirPath);
+        syncSystemDarkMode();
+        syncRepoSessionsToNative();
         bakeAndUploadFontAtlas();
         syncPermissionsToNative();
 
@@ -114,7 +133,66 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
         });
         setContentView(rootContainer);
         rootContainer.requestApplyInsets();
-        handleInstallerIntent(getIntent());
+
+        if (PatcherNative.nativeGetAutoUpdateMode() >= 1) {
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    onNativeCheckUpdates(false);
+                }
+            }, 1500L);
+        }
+    }
+
+    private void syncSystemDarkMode() {
+        int nightMask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        PatcherNative.nativeSetSystemDarkMode(nightMask == Configuration.UI_MODE_NIGHT_YES);
+    }
+
+    private void syncRepoSessionsToNative() {
+        PatcherUpdateManager.setActiveGameDirHint(PatcherNative.nativeGetActiveGameDir());
+        for (int prov = 0; prov <= 1; prov++) {
+            String u = PatcherUpdateManager.getSavedUser(this, prov);
+            String tok = PatcherUpdateManager.getSavedToken(this, prov);
+            String pname = (prov == PatcherUpdateManager.PROVIDER_GITLAB) ? "GitLab" : "GitHub";
+            if (!u.isEmpty() && !tok.isEmpty()) {
+                PatcherNative.nativeSetRepoSession(prov, true, false, false, false,
+                        u, "Connected as @" + u,
+                        "Saved " + pname + " session is ready. Tap 'Verify Access' to confirm private repository permissions.");
+                PatcherNative.nativeSetRepoFlowState(prov, 4, "", "");
+            } else {
+                String pscope = (prov == PatcherUpdateManager.PROVIDER_GITLAB) ? "read_api" : "repo";
+                PatcherNative.nativeSetRepoSession(prov, false, false, false, false,
+                        "", "Enter " + pname + " Personal Access Token",
+                        "Tap 'Open Token Page' to generate a token with " + pscope
+                                + " access, paste it below, and tap 'Verify & Connect'.");
+                PatcherNative.nativeSetRepoFlowState(prov, 2, "", "");
+            }
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        syncSystemDarkMode();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (event != null && event.isCtrlPressed()) {
+            int sid = 0;
+            if (keyCode == KeyEvent.KEYCODE_O) sid = 1;
+            else if (keyCode == KeyEvent.KEYCODE_P) sid = event.isShiftPressed() ? 7 : 2;
+            else if (keyCode == KeyEvent.KEYCODE_R) sid = 3;
+            else if (keyCode == KeyEvent.KEYCODE_L) sid = 4;
+            else if (keyCode == KeyEvent.KEYCODE_T) sid = 5;
+            else if (keyCode == KeyEvent.KEYCODE_COMMA) sid = 6;
+            else if (keyCode == KeyEvent.KEYCODE_H) sid = 8;
+            if (sid != 0 && PatcherNative.nativeOnShortcut(sid)) {
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     @Override
@@ -127,7 +205,6 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleInstallerIntent(intent);
     }
 
     @Override
@@ -137,42 +214,18 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
         }
     }
 
-    private void syncPermissionsToNative() {
-        boolean allFiles = (Build.VERSION.SDK_INT < 30) || Environment.isExternalStorageManager();
-        boolean canInstall = (Build.VERSION.SDK_INT < 26) || getPackageManager().canRequestPackageInstalls();
-        PatcherNative.nativeSetPermissions(allFiles, canInstall);
+    private boolean hasLegacyStorageGranted() {
+        return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED
+            && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
-    private void handleInstallerIntent(Intent intent) {
-        if (intent == null) return;
-        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Integer.MIN_VALUE);
-        if (status == Integer.MIN_VALUE) return;
-
-        String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-        String label = (lastInstalledAppName != null && !lastInstalledAppName.isEmpty())
-                ? lastInstalledAppName
-                : ApkBuilderSigner.DEFAULT_APP_NAME;
-        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            Intent confirmIntent = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-            if (confirmIntent != null) {
-                PatcherNative.nativeLog("[APK] Requesting installation confirmation for \"" + label + "\"...");
-                startActivity(confirmIntent);
-            } else {
-                PatcherNative.nativeLog("[ERROR] PackageInstaller pending confirmation had null EXTRA_INTENT.");
-                PatcherNative.nativeFinishBusy(3, "Installer intent missing");
-            }
-        } else if (status == PackageInstaller.STATUS_SUCCESS) {
-            PatcherNative.nativeLog("[SUCCESS] \"" + label + "\" APK (" + lastInstalledPkgName + ") installed cleanly!");
-            PatcherNative.nativeFinishBusy(1, label + " APK installed - Ready to launch");
-        } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
-            PatcherNative.nativeLog("[WARN] \"" + label + "\" APK installation cancelled by user.");
-            PatcherNative.nativeFinishBusy(2, "PE patched (APK install cancelled)");
-        } else {
-            String err = "[ERROR] PackageInstaller failed (status=" + status + "): "
-                    + (msg != null ? msg : "unknown error");
-            PatcherNative.nativeLog(err);
-            PatcherNative.nativeFinishBusy(3, "APK install failed");
-        }
+    private void syncPermissionsToNative() {
+        boolean allFiles = (Build.VERSION.SDK_INT >= 30)
+                ? Environment.isExternalStorageManager()
+                : hasLegacyStorageGranted();
+        PatcherNative.nativeSetPermissions(allFiles, true);
     }
 
     @Override
@@ -226,9 +279,10 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
             "fonts/AtkinsonHyperlegible-Regular.ttf",
             "fonts/AtkinsonHyperlegible-Bold.ttf",
             "fonts/JetBrainsMono-Regular.ttf",
-            "fonts/JetBrainsMono-Bold.ttf"
+            "fonts/JetBrainsMono-Bold.ttf",
+            "fonts/AtkinsonHyperlegible-Bold.ttf"
         };
-        final int FONT_COUNT = 4;
+        final int FONT_COUNT = 5;
         final int FIRST_CH = 32;
         final int CHAR_CNT = 95;
         final int ATLAS_W = 1024;
@@ -261,7 +315,7 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
             try {
                 tf = Typeface.createFromAsset(getAssets(), assetPaths[f]);
             } catch (Exception e) {
-                tf = (f >= 2) ? Typeface.MONOSPACE : Typeface.SANS_SERIF;
+                tf = (f == 2 || f == 3) ? Typeface.MONOSPACE : Typeface.SANS_SERIF;
             }
             paint.setTypeface(tf);
             Paint.FontMetrics fm = paint.getFontMetrics();
@@ -340,23 +394,24 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (Build.VERSION.SDK_INT < 30 && !hasLegacyStorageGranted()) {
+                    try {
+                        requestPermissions(new String[] {
+                                android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                                android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                        }, REQ_STORAGE_PERM);
+                        return;
+                    } catch (Exception e) {
+                        PatcherNative.nativeLog("[ERROR] Failed to request Storage permissions: " + e.getMessage());
+                    }
+                }
                 if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
                     try {
                         startActivity(new Intent(
                                 Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                                 Uri.parse("package:" + getPackageName())));
-                        return;
                     } catch (Exception e) {
                         PatcherNative.nativeLog("[ERROR] Failed to open All Files Access settings: " + e.getMessage());
-                    }
-                }
-                if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-                    try {
-                        startActivity(new Intent(
-                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + getPackageName())));
-                    } catch (Exception e) {
-                        PatcherNative.nativeLog("[ERROR] Failed to open Install Unknown Apps settings: " + e.getMessage());
                     }
                 }
             }
@@ -376,6 +431,14 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
                 }
             }
         });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STORAGE_PERM) {
+            syncPermissionsToNative();
+        }
     }
 
     @Override
@@ -424,6 +487,10 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
                 et.setText(initialVal != null ? initialVal : "");
                 if (numericOnly) {
                     et.setInputType(InputType.TYPE_CLASS_NUMBER);
+                } else if (targetId == 7 || targetId == 8) {
+                    et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                    et.setSingleLine(true);
+                    et.setHint(targetId == 8 ? "glpat-... (read_api scope)" : "ghp_... / github_pat_... (repo scope)");
                 }
                 et.setSelection(et.getText().length());
                 new AlertDialog.Builder(PatcherActivity.this)
@@ -441,29 +508,126 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
         });
     }
 
+    private String getApkBuildFingerprint() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long srcLen = 0L;
+            if (getApplicationInfo() != null && getApplicationInfo().sourceDir != null) {
+                srcLen = new File(getApplicationInfo().sourceDir).length();
+            }
+            return PatcherUpdateManager.APP_VERSION + ":" + pi.lastUpdateTime + ":" + srcLen;
+        } catch (Exception e) {
+            return PatcherUpdateManager.APP_VERSION;
+        }
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File k : kids) deleteRecursive(k);
+            }
+        }
+        f.delete();
+    }
+
+    private static String readStampString(File f) {
+        if (f == null || !f.isFile()) return "";
+        try (FileInputStream fis = new FileInputStream(f)) {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            byte[] buf = new byte[512];
+            int n;
+            while ((n = fis.read(buf)) > 0 && baos.size() < 4096) {
+                baos.write(buf, 0, n);
+            }
+            return new String(baos.toByteArray(), StandardCharsets.UTF_8).trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static void writeStampString(File f, String content) {
+        if (f == null) return;
+        try {
+            if (f.getParentFile() != null) f.getParentFile().mkdirs();
+            try (FileOutputStream fos = new FileOutputStream(f, false)) {
+                fos.write((content != null ? content : "").getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void ensureAssetsUnpacked(boolean needFullGame) {
+        String fp = getApkBuildFingerprint();
         File modDir = new File(unpackedAssetsDir, "modules");
         File modStamp = new File(modDir, ".unpacked_modules_v08");
-        if (!modStamp.exists()) {
-            PatcherNative.nativeLog("[ASSETS] Unpacking sidecar DLL modules...");
+        if (!fp.equals(readStampString(modStamp))) {
+            PatcherNative.nativeLog("[ASSETS] Unpacking updated sidecar DLL modules...");
+            deleteRecursive(modDir);
             unpackAssetsTree("modules", modDir);
-            try { modStamp.createNewFile(); } catch (Exception ignored) {}
+            writeStampString(modStamp, fp);
         }
         File poDir = new File(unpackedAssetsDir, "patch-only");
         File poStamp = new File(poDir, ".unpacked_v08");
-        if (!poStamp.exists()) {
-            PatcherNative.nativeLog("[ASSETS] Unpacking patch-only definitions...");
+        if (!fp.equals(readStampString(poStamp))) {
+            PatcherNative.nativeLog("[ASSETS] Unpacking updated patch-only definitions...");
+            deleteRecursive(poDir);
             unpackAssetsTree("patch-only", poDir);
-            try { poStamp.createNewFile(); } catch (Exception ignored) {}
+            writeStampString(poStamp, fp);
         }
         if (needFullGame) {
             File fgDir = new File(unpackedAssetsDir, "full-game");
             File fgStamp = new File(fgDir, ".unpacked_v08");
-            if (!fgStamp.exists()) {
-                PatcherNative.nativeLog("[ASSETS] Unpacking Full-Game assets (first-time setup)...");
+            if (!fp.equals(readStampString(fgStamp))) {
+                PatcherNative.nativeLog("[ASSETS] Unpacking Full-Game assets...");
+                deleteRecursive(fgDir);
                 unpackAssetsTree("full-game", fgDir);
-                try { fgStamp.createNewFile(); } catch (Exception ignored) {}
+                writeStampString(fgStamp, fp);
             }
+        }
+    }
+
+    private static String normalizeShortcutLabel(String raw) {
+        String s = (raw != null) ? raw.trim() : "";
+        if (s.endsWith(".exe") || s.endsWith(".EXE")) s = s.substring(0, s.length() - 4).trim();
+        return s.isEmpty() ? "Zuma Deluxe" : s;
+    }
+
+    private Intent buildRunnerLaunchIntent(String gameDir, boolean fullGame, boolean isLite) {
+        Intent launch = new Intent(this, com.rizkybayuu.zumadeluxe.ZumaRunnerActivity.class);
+        launch.setAction(Intent.ACTION_VIEW);
+        launch.putExtra(com.rizkybayuu.zumadeluxe.ZumaRunnerActivity.EXTRA_GAME_DIR, gameDir != null ? gameDir : "");
+        launch.putExtra(com.rizkybayuu.zumadeluxe.ZumaRunnerActivity.EXTRA_MODE, fullGame ? "full_game" : "patch_only");
+        launch.putExtra(com.rizkybayuu.zumadeluxe.ZumaRunnerActivity.EXTRA_EDITION, isLite ? "lite" : "full");
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return launch;
+    }
+
+    private void tryPinHomeShortcut(String label, String gameDir, boolean fullGame, boolean isLite, File iconPng) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try {
+            ShortcutManager sm = getSystemService(ShortcutManager.class);
+            if (sm == null || !sm.isRequestPinShortcutSupported()) return;
+            String rawKey = (gameDir != null ? gameDir : "") + "|" + label + "|" + (isLite ? "lite" : "full");
+            String sid = "zc_" + Integer.toHexString(rawKey.hashCode());
+            Icon scIcon = null;
+            if (iconPng != null && iconPng.isFile()) {
+                Bitmap bm = BitmapFactory.decodeFile(iconPng.getAbsolutePath());
+                if (bm != null) scIcon = Icon.createWithBitmap(bm);
+            }
+            if (scIcon == null) {
+                scIcon = Icon.createWithResource(this, getApplicationInfo().icon);
+            }
+            ShortcutInfo info = new ShortcutInfo.Builder(this, sid)
+                    .setShortLabel(label)
+                    .setLongLabel(label)
+                    .setIcon(scIcon)
+                    .setIntent(buildRunnerLaunchIntent(gameDir, fullGame, isLite))
+                    .build();
+            sm.requestPinShortcut(info, null);
+            PatcherNative.nativeLog("[SHORTCUT] Requested Home Screen shortcut \"" + label + "\" (Zuma.exe icon).");
+        } catch (Exception e) {
+            PatcherNative.nativeLog("[WARN] Could not pin Home shortcut: " + e.getMessage());
         }
     }
 
@@ -478,18 +642,11 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
                     onNativeRequestPermissions();
                     return;
                 }
-                if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-                    PatcherNative.nativeLog("[WARN] Allow 'Install unknown apps' for ZuCompleluxe, then tap Patch again.");
-                    onNativeRequestPermissions();
-                    return;
-                }
 
                 final boolean needFullGame = PatcherNative.nativeIsFullGameMode();
-                final String rawAppName = PatcherNative.nativeGetAppName();
-                final String appName = ApkBuilderSigner.normalizeAppName(rawAppName);
-                final String pkgName = ApkBuilderSigner.derivePackageName(appName);
-                lastInstalledAppName = appName;
-                lastInstalledPkgName = pkgName;
+                final boolean isLite = (PatcherNative.nativeIsLite() != 0);
+                final String appName = normalizeShortcutLabel(PatcherNative.nativeGetAppName());
+                final String activeDir = PatcherNative.nativeGetActiveGameDir();
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
@@ -503,53 +660,32 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
                                 return;
                             }
 
-                            PatcherNative.nativeLog("[APK] Building & signing \"" + appName
-                                    + "\" (pkg=" + pkgName + ", Adaptive icon + APK v2)...");
-                            File outApk = new File(getCacheDir(), "runner_" + pkgName + ".apk");
-                            File keyDir = new File(getFilesDir(), "local_signer");
-                            keyDir.mkdirs();
+                            writeStampString(new File(getFilesDir(), "zc_launch_config.txt"), cfg);
 
-                            try (InputStream tplIn = getAssets().open("runner_template.apk")) {
-                                ApkBuilderSigner.buildAndSign(tplIn, iconOut, cfg, appName, pkgName, keyDir, outApk);
+                            String exePath = PatcherNative.nativeGetLastPatchedExePath();
+                            String targetAbi = "arm64-v8a";
+                            for (String abi : Build.SUPPORTED_ABIS) {
+                                if ("arm64-v8a".equals(abi) || "x86_64".equals(abi)) {
+                                    targetAbi = abi;
+                                    break;
+                                }
                             }
-                            PatcherNative.nativeLog("[APK] Built \"" + appName + "\" (" + outApk.length()
-                                    + " bytes). Committing PackageInstaller session...");
+                            File aotCacheDir = new File(getFilesDir(), "aot_cache");
+                            aotCacheDir.mkdirs();
+                            if (!PatcherNative.nativeCompileAotBundle(exePath, targetAbi, aotCacheDir.getAbsolutePath())) {
+                                return;
+                            }
 
-                            commitApkInstallSession(outApk);
+                            tryPinHomeShortcut(appName, activeDir, needFullGame, isLite, iconOut);
+                            PatcherNative.nativeFinishBusy(1, "Patched & AOT ready - Tap Launch Game");
                         } catch (Exception e) {
-                            PatcherNative.nativeLog("[ERROR] APK packaging/install error: " + e.toString());
-                            PatcherNative.nativeFinishBusy(3, "APK build error");
+                            PatcherNative.nativeLog("[ERROR] Patch/AOT setup error: " + e.toString());
+                            PatcherNative.nativeFinishBusy(3, "Patch/AOT error");
                         }
                     }
                 }, "ZcPatchWorker").start();
             }
         });
-    }
-
-    private void commitApkInstallSession(File apkFile) throws Exception {
-        PackageInstaller pi = getPackageManager().getPackageInstaller();
-        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
-                PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        int sessionId = pi.createSession(params);
-        try (PackageInstaller.Session session = pi.openSession(sessionId)) {
-            try (InputStream in = new FileInputStream(apkFile);
-                 OutputStream out = session.openWrite("ZumaRunner.apk", 0, apkFile.length())) {
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
-                }
-                session.fsync(out);
-            }
-            Intent callbackIntent = new Intent(this, PatcherActivity.class);
-            callbackIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            PendingIntent piStatus = PendingIntent.getActivity(
-                    this, sessionId, callbackIntent,
-                    Build.VERSION.SDK_INT >= 31
-                            ? (PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE)
-                            : PendingIntent.FLAG_UPDATE_CURRENT);
-            session.commit(piStatus.getIntentSender());
-        }
     }
 
     @SuppressWarnings("unused")
@@ -572,21 +708,16 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                String appName = ApkBuilderSigner.normalizeAppName(PatcherNative.nativeGetAppName());
-                String pkgName = ApkBuilderSigner.derivePackageName(appName);
+                String appName = normalizeShortcutLabel(PatcherNative.nativeGetAppName());
+                String gameDir = PatcherNative.nativeGetActiveGameDir();
+                boolean fullGame = PatcherNative.nativeIsFullGameMode();
+                boolean isLite = (PatcherNative.nativeIsLite() != 0);
                 try {
-                    Intent launch = getPackageManager().getLaunchIntentForPackage(pkgName);
-                    if (launch == null) {
-                        launch = new Intent(Intent.ACTION_MAIN);
-                        launch.addCategory(Intent.CATEGORY_LAUNCHER);
-                        launch.setClassName(pkgName, "com.rizkybayuu.zumadeluxe.ZumaRunnerActivity");
-                    }
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    PatcherNative.nativeLog("[LAUNCH] Launching \"" + appName + "\" (" + pkgName + ")...");
+                    Intent launch = buildRunnerLaunchIntent(gameDir, fullGame, isLite);
+                    PatcherNative.nativeLog("[LAUNCH] Starting \"" + appName + "\"...");
                     startActivity(launch);
                 } catch (Exception e) {
-                    PatcherNative.nativeLog("[WARN] \"" + appName + "\" APK (" + pkgName
-                            + ") is not installed yet. Tap \"Patch Zuma Deluxe\" first.");
+                    PatcherNative.nativeLog("[ERROR] Failed to launch ZumaRunnerActivity: " + e.getMessage());
                 }
             }
         });
@@ -611,8 +742,228 @@ public class PatcherActivity extends Activity implements SurfaceHolder.Callback 
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                finish();
+                finishAffinity();
             }
         });
+    }
+
+    @SuppressWarnings("unused")
+    public void onNativeCopyText(final String text, final String toastMsg) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("ZuCompleluxe", text != null ? text : ""));
+                    }
+                    if (toastMsg != null && !toastMsg.isEmpty()) {
+                        Toast.makeText(PatcherActivity.this, toastMsg, Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Exception e) {
+                    PatcherNative.nativeLog("[WARN] Clipboard unavailable: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    @SuppressWarnings("unused")
+    public void onNativeRepoTokenSubmitted(final int provider, final String token) {
+        final int p = (provider == PatcherUpdateManager.PROVIDER_GITLAB) ? 1 : 0;
+        final String pname = (p == 1) ? "GitLab" : "GitHub";
+        String activeDir = PatcherNative.nativeGetActiveGameDir();
+        PatcherUpdateManager.setActiveGameDirHint(activeDir);
+        PatcherUpdateManager.cancelOAuthFlow(p);
+        PatcherNative.nativeSetRepoSession(p, false, true, false, false,
+                "", "Verifying " + pname + " token...", "Contacting " + pname + " API...");
+        PatcherNative.nativeSetRepoFlowState(p, 3, "", "");
+        PatcherUpdateManager.verifyTokenAsync(this, p, token, true, new PatcherUpdateManager.AuthCallback() {
+            @Override
+            public void onComplete(int prov, boolean connected, String username,
+                                   boolean repoChecked, boolean repoOk, int httpStatus, String detailMsg) {
+                PatcherNative.nativeSetRepoSession(prov, connected, false, repoChecked, repoOk,
+                        username, connected ? ("Connected as @" + username) : "Authentication Failed", detailMsg);
+                PatcherNative.nativeSetRepoFlowState(prov, connected ? 4 : 2, "", "");
+                PatcherNative.nativeLog((connected ? "[OK] " : "[ERROR] ") + pname + ": " + detailMsg);
+            }
+        });
+    }
+
+    @SuppressWarnings("unused")
+    public void onNativeRepoAuthAction(final int provider, final int action) {
+        final int p = (provider == PatcherUpdateManager.PROVIDER_GITLAB) ? 1 : 0;
+        final String pname = (p == PatcherUpdateManager.PROVIDER_GITLAB) ? "GitLab" : "GitHub";
+        String activeDir = PatcherNative.nativeGetActiveGameDir();
+        PatcherUpdateManager.setActiveGameDirHint(activeDir);
+
+        if (action == 3) { /* ZC_REPO_ACT_OPEN_TOKEN_PAGE */
+            onNativeOpenUrl(PatcherUpdateManager.getTokenCreateUrl(p));
+            return;
+        }
+        if (action == 4) { /* ZC_REPO_ACT_OPEN_DEVICE_URI */
+            String uri = activeDeviceUri[p];
+            if (uri == null || uri.isEmpty()) {
+                uri = (p == 1) ? "https://gitlab.com/oauth/device" : "https://github.com/login/device";
+            }
+            onNativeOpenUrl(uri);
+            return;
+        }
+        if (action == 5) { /* ZC_REPO_ACT_COPY_DEVICE_CODE */
+            String code = activeDeviceCode[p];
+            if (code != null && !code.isEmpty()) {
+                onNativeCopyText(code, pname + " device code copied");
+            }
+            return;
+        }
+        if (action == 6) { /* ZC_REPO_ACT_CANCEL_FLOW */
+            PatcherUpdateManager.cancelOAuthFlow(p);
+            activeDeviceCode[p] = "";
+            activeDeviceUri[p] = "";
+            syncRepoSessionsToNative();
+            return;
+        }
+        if (action == 7) { /* ZC_REPO_ACT_PASTE_TOKEN */
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null
+                                && cm.getPrimaryClip().getItemCount() > 0) {
+                            CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(PatcherActivity.this);
+                            if (cs != null && cs.length() > 0) {
+                                PatcherNative.nativeRepoPasteToken(p, cs.toString().trim());
+                                Toast.makeText(PatcherActivity.this, "Pasted token from clipboard", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                        }
+                        Toast.makeText(PatcherActivity.this, "Clipboard is empty", Toast.LENGTH_SHORT).show();
+                    } catch (Exception e) {
+                        PatcherNative.nativeLog("[WARN] Clipboard paste failed: " + e.getMessage());
+                    }
+                }
+            });
+            return;
+        }
+        if (action == 2) { /* ZC_REPO_ACT_DISCONNECT */
+            PatcherUpdateManager.cancelOAuthFlow(p);
+            activeDeviceCode[p] = "";
+            activeDeviceUri[p] = "";
+            PatcherUpdateManager.clearSession(this, p);
+            syncRepoSessionsToNative();
+            PatcherNative.nativeLog("[AUTH] Disconnected from " + pname + ".");
+            return;
+        }
+        if (action == 1) { /* ZC_REPO_ACT_VERIFY_ACCESS */
+            String tok = PatcherUpdateManager.getSavedToken(this, p);
+            if (tok.isEmpty()) {
+                PatcherNative.nativeLog("[WARN] No saved " + pname + " token found. Enter a token first.");
+                return;
+            }
+            PatcherNative.nativeSetRepoSession(p, true, true, false, false,
+                    PatcherUpdateManager.getSavedUser(this, p),
+                    "Verifying " + pname + " access...", "Contacting " + pname + " API...");
+            PatcherNative.nativeSetRepoFlowState(p, 3, "", "");
+            PatcherUpdateManager.verifyTokenAsync(this, p, tok, true, new PatcherUpdateManager.AuthCallback() {
+                @Override
+                public void onComplete(int prov, boolean connected, String username,
+                                       boolean repoChecked, boolean repoOk, int httpStatus, String detailMsg) {
+                    PatcherNative.nativeSetRepoSession(prov, connected, false, repoChecked, repoOk,
+                            username, connected ? ("Connected as @" + username) : "Verification Failed", detailMsg);
+                    PatcherNative.nativeSetRepoFlowState(prov, connected ? 4 : 2, "", "");
+                    PatcherNative.nativeLog((connected ? "[OK] " : "[ERROR] ") + pname + " auth: " + detailMsg);
+                }
+            });
+            return;
+        }
+        if (action == 0) { /* ZC_REPO_ACT_START_BROWSER_LOGIN (token-only fallback) */
+            onNativeOpenUrl(PatcherUpdateManager.getTokenCreateUrl(p));
+        }
+    }
+
+    @SuppressWarnings("unused")
+    public void onNativeCheckUpdates(final boolean isManual) {
+        PatcherUpdateManager.setActiveGameDirHint(PatcherNative.nativeGetActiveGameDir());
+        final boolean isLite = (PatcherNative.nativeIsLite() != 0);
+        if (isManual) {
+            PatcherNative.nativeSetUpdateState(1, PatcherUpdateManager.PROVIDER_GITHUB, false,
+                    "", "", "", PatcherUpdateManager.getRepoUrl(PatcherUpdateManager.PROVIDER_GITHUB, isLite) + "/releases",
+                    "", "", "Connecting to GitHub & GitLab Releases...", 0, true);
+            PatcherNative.nativeLog("[UPDATE] Checking GitHub & GitLab Releases for "
+                    + (isLite ? "ZuCompleluxe Lite" : "ZuCompleluxe") + "...");
+        }
+        PatcherUpdateManager.checkForUpdatesAsync(this, isLite, isManual, new PatcherUpdateManager.UpdateCheckCallback() {
+            @Override
+            public void onResult(PatcherUpdateManager.UpdateResult res) {
+                int mode = PatcherNative.nativeGetAutoUpdateMode();
+                if (!res.networkOk) {
+                    if (isManual) {
+                        PatcherNative.nativeSetUpdateState(6, res.provider, false,
+                                "", "", "", res.htmlUrl, "", "",
+                                "Could not reach GitHub or GitLab Releases: " + res.message, 0, true);
+                        PatcherNative.nativeLog("[ERROR] Update check failed: " + res.message);
+                    }
+                    return;
+                }
+                if (!res.hasRelease) {
+                    if (res.authRequired && !isLite) {
+                        if (isManual) {
+                            PatcherNative.nativeSetUpdateState(4, res.provider, true,
+                                    "", "", "", res.htmlUrl, "", "",
+                                    "Connect your GitLab or GitHub beta-tester account via Help -> Connect to GitHub/GitLab to check private Full Edition releases.",
+                                    0, true);
+                            PatcherNative.nativeLog("[WARN] Update check requires GitLab/GitHub authentication for Full Edition.");
+                        }
+                    } else if (isManual) {
+                        PatcherNative.nativeSetUpdateState(6, res.provider, false,
+                                "", "", "", res.htmlUrl, "", "",
+                                "No accessible release found (" + res.message + ").", 0, true);
+                    }
+                    return;
+                }
+                if (!res.updateAvailable) {
+                    if (isManual) {
+                        PatcherNative.nativeSetUpdateState(2, res.provider, false,
+                                res.latestTag, res.releaseTitle, res.releaseNotes, res.htmlUrl,
+                                "", "", "Latest release " + res.latestTag + " matches installed version " + PatcherUpdateManager.APP_VERSION + ".",
+                                0, true);
+                        PatcherNative.nativeLog("[UPDATE] Already on latest release (" + PatcherUpdateManager.APP_VERSION + ", server=" + res.latestTag + ").");
+                    }
+                    return;
+                }
+
+                lastUpdateHtmlUrl = (res.htmlUrl != null) ? res.htmlUrl : "";
+                String notesPreview = res.releaseNotes != null ? res.releaseNotes : "";
+                if (notesPreview.length() > 700) {
+                    notesPreview = notesPreview.substring(0, 700) + "\n...";
+                }
+                boolean showPopup = isManual || (mode == 1);
+                String msg = "Found release " + res.latestTag + (res.releaseTitle.isEmpty() ? "" : (" - " + res.releaseTitle));
+                PatcherNative.nativeSetUpdateState(3, res.provider, false,
+                        res.latestTag, res.releaseTitle, notesPreview, res.htmlUrl,
+                        res.downloadUrl, res.assetName, msg, 0, showPopup);
+                PatcherNative.nativeLog("[UPDATE] " + msg);
+                if (!isManual && mode == 2 && !res.downloadUrl.isEmpty()) {
+                    onNativeDownloadUpdate(res.provider, res.downloadUrl, res.assetName);
+                }
+            }
+        });
+    }
+
+    @SuppressWarnings("unused")
+    public void onNativeDownloadUpdate(final int provider, final String downloadUrl, final String assetName) {
+        PatcherUpdateManager.setActiveGameDirHint(PatcherNative.nativeGetActiveGameDir());
+        final boolean isLite = (PatcherNative.nativeIsLite() != 0);
+        String targetUrl = downloadUrl != null ? downloadUrl.trim() : "";
+        if (targetUrl.isEmpty() || targetUrl.startsWith("https://api.github.com/")) {
+            targetUrl = (lastUpdateHtmlUrl != null && !lastUpdateHtmlUrl.isEmpty())
+                    ? lastUpdateHtmlUrl
+                    : (PatcherUpdateManager.getRepoUrl(provider, isLite) + "/releases");
+        }
+        PatcherNative.nativeLog("[UPDATE] Opening release download in browser: " + targetUrl);
+        onNativeOpenUrl(targetUrl);
+        PatcherNative.nativeSetUpdateState(3, provider, false,
+                null, null, null, null, null, null,
+                "Opened release download in your browser. Install the updated APK once downloaded.", 0, true);
     }
 }

@@ -42,7 +42,9 @@ static void ascii_tolower_copy(char *dst, size_t cap, const char *src) {
 static int cmp_vfs_file_entry(const void *a, const void *b) {
     const ZcVfsFileEntry *ea = (const ZcVfsFileEntry *)a;
     const ZcVfsFileEntry *eb = (const ZcVfsFileEntry *)b;
-    return strcmp(ea->lower, eb->lower);
+    int c = strcmp(ea->lower, eb->lower);
+    if (c != 0) return c;
+    return strcmp(ea->name, eb->name);
 }
 
 static void clear_vfs_cache_locked(void) {
@@ -148,8 +150,23 @@ static int find_entry_ci_cached(const char *dir_path, const char *name, char *ma
         size_t mid = lo + (hi - lo) / 2u;
         int c = strcmp(key, dir->items[mid].lower);
         if (c == 0) {
-            snprintf(matched, cap, "%s", dir->items[mid].name);
-            if (out_is_dir) *out_is_dir = dir->items[mid].is_dir;
+            /* If multiple case-variants share the same folded key, prefer exact
+             * match first, then lowercase match, rather than middle-index luck. */
+            size_t s = mid, e = mid;
+            while (s > 0 && strcmp(key, dir->items[s - 1u].lower) == 0) s--;
+            while (e + 1u < dir->count && strcmp(key, dir->items[e + 1u].lower) == 0) e++;
+            size_t pick = s;
+            for (size_t k = s; k <= e; ++k) {
+                if (strcmp(dir->items[k].name, name) == 0) {
+                    pick = k;
+                    break;
+                }
+                if (strcmp(dir->items[k].name, key) == 0) {
+                    pick = k;
+                }
+            }
+            snprintf(matched, cap, "%s", dir->items[pick].name);
+            if (out_is_dir) *out_is_dir = dir->items[pick].is_dir;
             found = 1;
             break;
         }
@@ -386,7 +403,11 @@ void zc_vfs_format_report(const ZcPcDirReport *rep, char *out_buf, size_t out_ca
         rep->has_levels_xml ? "FOUND" : "MISSING", rep->level_count,
         rep->has_main_pak ? "FOUND" : "none (using loose files)", rep->pak_entries,
         rep->has_resources_xml ? "FOUND" : "missing",
+#ifdef __ANDROID__
         rep->has_music_mo3 ? "FOUND (libopenmpt + AAudio ready)" : "missing",
+#else
+        rep->has_music_mo3 ? "FOUND (libopenmpt + SDL2 Audio ready)" : "missing",
+#endif
         rep->has_zumatest_log ? "ACTIVE (DevTester mode detected)" : "inactive",
         rep->is_valid ? "READY TO LAUNCH" : "INVALID PC ZUMA FOLDER");
 }

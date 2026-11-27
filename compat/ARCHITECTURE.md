@@ -8,14 +8,14 @@
 
 1. **Patcher App (`ZuCompleluxe.apk` / `ZuCompleluxe-lite.apk`)**:
    - Carries `ZuCompleluxe` branding (`res/app.ico` for Full, `res/app_lite.ico` for Lite) with a `nicbarker/clay` OpenGL ES 2.0 interface.
-   - Lets the user choose their legal *Zuma Deluxe* folder and select **Full-Game** (`1200x675`) or **Patch-Only** (modifies `Zuma.exe` in place + deploys `modules/*.dll` sidecars, respecting Lite edition limits when `ZUCOMPLELUXE_EDITION_LITE=1`).
+   - Lets the user choose their legal *Zuma Deluxe* folder and select **Full-Game** (`1200x675`) or **Patch-Only** (modifies `Zuma.exe` in place + deploys `modules/*.dll` sidecars: `17` in Full, `13` in Lite incl. `zumaextracolor.dll` & `zumaextrapath.dll` with WebP/overlay/transition omitted when `ZUCOMPLELUXE_EDITION_LITE=1`).
    - Uses `zc_android_pe_patcher` + `zc_android_image_scaler` for dynamic UPX unpacking, PE stage injection, high-resolution asset synthesis, and non-destructive `bak/` backup & restore.
    - Extracts `Zuma.exe`'s embedded `RT_ICON` resource via `zc_ico_extract`, packages it into `runner_template.apk`, signs the resulting standalone **`Zuma Deluxe`** Runner APK on-device (`ApkBuilderSigner`), and triggers installation — **with zero PopCap assets or retail machine code bundled inside**.
 
 2. **Android Runner (`Zuma Deluxe` / `compat/native_runtime/`)**:
    - Maps the user's patched `Zuma.exe` and `modules/*.dll` sidecars directly into a flat 2 GB guest arena via `zc_vfs` + `zc_pe_loader_native`, applying base relocations and resolving IAT/export thunks.
    - **Dynamic Unique-Attribute Symbol Resolution (`zc_guest_resolver.{h,c}`)**: Scans loaded vanilla executable sections (skipping `.z*` injected caves), VTables (`DDImage`, `MemoryImage`, `ImageLib::Image`), PE Import Directory (`KERNEL32.DLL!CreateFileA`), and `.zdata` `ZEP_EngineConfig` using unique structural byte signatures so hooks adapt dynamically to any retail/publisher *Zuma Deluxe* binary.
-   - **Dynamic ARM64 Basic-Block JIT + Interpreter Fallback (`zc_arm64_jit.{h,c}`, `zc_x86_patch_exec.{h,c}`)**: Compiles x86-32 basic blocks on the fly into executable ARM64 machine code inside a 16 MB RWX cache (`libzumarunner.so`), falling back seamlessly to the full x86-32/x87/SSE2 interpreter for self-modifying code caves and uncommon instructions with byte-granular dirty-page cache invalidation.
+   - **Patch-Time AOT ELF64 Translation + Interpreter Fallback (`zc_aot_compiler.{h,c}`, `zc_arm64_emit.{h,c}`, `zc_x86_64_emit.{h,c}`, `zc_x86_patch_exec.{h,c}`)**: Statically compiles `Zuma.exe` into a W^X ELF64 shared library (`libzuma_aot.so`, `0 runtime JIT / 0 RWX`) alongside `modules/*.dll` and falls back seamlessly to the full x86-32/x87/SSE2 interpreter for self-modifying code caves and dynamic sidecars with byte-granular dirty-page cache invalidation.
    - **Native Acceleration & Win32/Media Bridges (`zc_win32_native.{h,c}`, `zc_native_blitter_inject.c`, `zc_native_webp_inject.c`)**: Bridges Win32 APIs, `ddraw.dll` software surfaces (preserving `ZuCompleluxe`'s `mIs3D=0` Affinity 33-blend-mode pipeline), OpenGL ES 2.0 presentation, `libwebp` / `libjpeg` / `libpng16`, and `libopenmpt` + AAudio audio natively to Android.
 
 ## Directory Boundaries

@@ -1,5 +1,7 @@
 #include "../../common/zc_edition_caps.h"
 #include "../../common/zc_platform.h"
+#include "../../native_runtime/zc_aot_loader.h"
+#include "../../native_runtime/zc_native_blitter_inject.h"
 #include "../../native_runtime/zc_native_runner.h"
 #include "../../jni/zc_audio_openmpt.h"
 
@@ -226,14 +228,19 @@ static void *emu_thread_main(void *arg) {
                 rc = zc_native_runner_step(&g_runner, step_insns);
                 frames = g_runner.shim.frames_presented;
                 if (rc != 0) {
-                    g_emu_exit_clean = (rc == 2) ? 1 : 0;
+                    const char *halt_msg = g_runner.shim.stats.last_halt_reason[0]
+                        ? g_runner.shim.stats.last_halt_reason
+                        : "Execution halted";
+                    if (rc != 2 && !g_runner.shim.crash_pending && !g_emu_stop) {
+                        zc_win32_native_record_crash(&g_runner.shim, &g_runner.shim.main_cpu,
+                                                     "Fatal Runtime Error", halt_msg,
+                                                     "Unexpected abnormal guest halt.");
+                    }
+                    g_emu_exit_clean = (rc == 2 && !g_runner.shim.crash_pending) ? 1 : 0;
                     g_emu_exited = 1;
                     snprintf(g_status_msg, sizeof(g_status_msg),
                              "Zuma.exe stopped (rc=%d, code=%u): %s",
-                             rc, g_runner.shim.stats.exit_code,
-                             g_runner.shim.stats.last_halt_reason[0]
-                                 ? g_runner.shim.stats.last_halt_reason
-                                 : "Execution halted");
+                             rc, g_runner.shim.stats.exit_code, halt_msg);
                 } else if (frames == 0) {
                     snprintf(g_status_msg, sizeof(g_status_msg),
                              "Loading Zuma Deluxe... (%u DLLs | %llu API calls)",
@@ -433,6 +440,15 @@ static void *render_thread_main(void *arg) {
     return NULL;
 }
 
+JNIEXPORT void JNICALL
+Java_com_rizkybayuu_zumadeluxe_ZumaNativeBridge_nativeSetAotCacheDir(
+    JNIEnv *env, jclass cls, jstring j_cache_dir) {
+    (void)cls;
+    const char *cd = j_cache_dir ? (*env)->GetStringUTFChars(env, j_cache_dir, NULL) : NULL;
+    zc_aot_loader_set_cache_dir(cd ? cd : "");
+    if (cd) (*env)->ReleaseStringUTFChars(env, j_cache_dir, cd);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_rizkybayuu_zumadeluxe_ZumaNativeBridge_nativeInit(
     JNIEnv *env, jclass cls, jstring j_game_dir, jstring j_native_lib_dir,
@@ -471,6 +487,8 @@ Java_com_rizkybayuu_zumadeluxe_ZumaNativeBridge_nativeInit(
         __atomic_store_n(&g_runner_ready, 0, __ATOMIC_RELEASE);
         zc_native_runner_destroy(&g_runner);
     }
+    zc_native_blitter_set_native_lib_dir(g_native_lib_dir);
+    zc_native_runner_set_native_lib_dir(g_native_lib_dir);
     int rc = zc_native_runner_init(&g_runner, exe_path, g_game_dir, 0);
     g_emu_exit_clean = 0;
     g_emu_exited = (rc == 0) ? 0 : 1;
@@ -702,6 +720,38 @@ Java_com_rizkybayuu_zumadeluxe_ZumaNativeBridge_nativeIsCleanExit(
     JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     return g_emu_exit_clean ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_rizkybayuu_zumadeluxe_ZumaNativeBridge_nativeHasCrashReport(
+    JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    if (!__atomic_load_n(&g_runner_ready, __ATOMIC_ACQUIRE)) return JNI_FALSE;
+    return g_runner.shim.crash_pending ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_rizkybayuu_zumadeluxe_ZumaNativeBridge_nativeGetCrashTitle(
+    JNIEnv *env, jclass cls) {
+    (void)cls;
+    if (!__atomic_load_n(&g_runner_ready, __ATOMIC_ACQUIRE)) return (*env)->NewStringUTF(env, "");
+    return (*env)->NewStringUTF(env, g_runner.shim.crash_title);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_rizkybayuu_zumadeluxe_ZumaNativeBridge_nativeGetCrashPath(
+    JNIEnv *env, jclass cls) {
+    (void)cls;
+    if (!__atomic_load_n(&g_runner_ready, __ATOMIC_ACQUIRE)) return (*env)->NewStringUTF(env, "");
+    return (*env)->NewStringUTF(env, g_runner.shim.crash_path);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_rizkybayuu_zumadeluxe_ZumaNativeBridge_nativeGetCrashText(
+    JNIEnv *env, jclass cls) {
+    (void)cls;
+    if (!__atomic_load_n(&g_runner_ready, __ATOMIC_ACQUIRE)) return (*env)->NewStringUTF(env, "");
+    return (*env)->NewStringUTF(env, g_runner.shim.crash_text);
 }
 
 JNIEXPORT void JNICALL

@@ -12,6 +12,7 @@ extern "C" {
  * Safe against patched pages: falls back to original AOT function whenever
  * a guest byte is dirty-patched or preconditions are not met.
  */
+void zc_native_blitter_set_native_lib_dir(const char *native_lib_dir);
 void zc_native_blitter_install(ZcWin32Native *shim);
 void zc_native_blitter_on_dll_loaded(ZcWin32Native *shim, const ZcNativePeImage *img);
 

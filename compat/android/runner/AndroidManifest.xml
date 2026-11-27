@@ -16,6 +16,7 @@
         android:label="Zuma Deluxe"
         android:icon="@mipmap/ic_launcher"
         android:extractNativeLibs="true"
+        android:requestLegacyExternalStorage="true"
         android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
 

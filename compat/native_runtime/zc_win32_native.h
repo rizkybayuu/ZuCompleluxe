@@ -319,8 +319,19 @@ struct ZcWin32Native {
     ZcNativeDllLoadHookFn dll_load_hook;
     ZcNativeDllLoadHookFn dll_post_init_hook;
 
+    volatile int      initial_fullscreen;
+    volatile int      guest_fullscreen;
+    volatile uint32_t guest_fullscreen_gen;
+
     volatile int shutting_down;
     ZcNativeShimStats stats;
+
+    int  crash_pending;
+    int  error_reporter_enabled;
+    char crash_title[128];
+    char crash_summary[256];
+    char crash_path[512];
+    char crash_text[16384];
 };
 
 int  zc_win32_native_init(ZcWin32Native *shim, const char *game_root, int trace_calls);
@@ -357,11 +368,17 @@ uint32_t zc_win32_native_get_cursor_gen(ZcWin32Native *shim);
 int      zc_win32_native_copy_cursor(ZcWin32Native *shim, int *out_mode, int *out_w, int *out_h,
                                      int *out_hot_x, int *out_hot_y, uint32_t *out_argb, size_t max_pixels);
 
+void     zc_win32_native_set_initial_fullscreen(ZcWin32Native *shim, int is_fs);
+int      zc_win32_native_poll_fullscreen(ZcWin32Native *shim, uint32_t *io_gen, int *out_fs);
+void     zc_win32_native_set_guest_fullscreen(ZcWin32Native *shim, int is_fs);
+
 uint32_t zc_win32_native_guest_alloc(ZcWin32Native *shim, uint32_t size);
 FILE    *zc_win32_native_get_host_file(ZcWin32Native *shim, uint32_t guest_handle);
 int      zc_win32_native_read_and_close_file_handle(ZcWin32Native *shim, uint32_t guest_handle,
                                                     uint8_t **out_buf, size_t *out_len);
 void     zc_win32_native_dump_summary(const ZcWin32Native *shim);
+void     zc_win32_native_record_crash(ZcWin32Native *shim, ZcCpu *cpu,
+                                      const char *title, const char *summary, const char *details);
 
 #ifdef __cplusplus
 }

@@ -1,4 +1,5 @@
 #include "zc_native_cpu.h"
+#include "zc_aot_loader.h"
 #include "zc_arm64_jit.h"
 #include "../common/zc_platform.h"
 
@@ -24,6 +25,7 @@ void zc_aot_table_reset(void) {
         g_zc_hook_pages[i] = 0;
     }
     g_zc_native_hook_count = 0u;
+    zc_aot_loader_reset();
 }
 
 void zc_aot_register(uint32_t va, ZcAotFn fn) {
@@ -51,6 +53,7 @@ void zc_aot_register_native_hook(uint32_t va, ZcAotFn fn) {
     if (g_zc_native_hook_count < ZC_MAX_NATIVE_HOOKS) {
         g_zc_native_hook_vas[g_zc_native_hook_count++] = va;
     }
+    zc_aot_loader_invalidate_range(va, 1u);
     zc_jit_invalidate_range(va, 1u);
 }
 
@@ -168,6 +171,7 @@ void zc_arena_mark_patched(ZcMemArena *arena, uint32_t va, uint32_t size) {
         cur = pg_end;
     }
     pthread_mutex_unlock(&arena->mtx);
+    zc_aot_loader_invalidate_range(va, size);
     zc_jit_invalidate_range(va, size);
 }
 
@@ -200,6 +204,7 @@ void zc_arena_clear_patched(ZcMemArena *arena, uint32_t va, uint32_t size) {
         cur = pg_end;
     }
     pthread_mutex_unlock(&arena->mtx);
+    zc_aot_loader_invalidate_range(va, size);
     zc_jit_invalidate_range(va, size);
 }
 

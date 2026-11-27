@@ -13,6 +13,8 @@ typedef struct ZcNativeRunner {
     int           initialized;
 } ZcNativeRunner;
 
+void zc_native_runner_set_native_lib_dir(const char *native_lib_dir);
+
 int  zc_native_runner_init(ZcNativeRunner *runner, const char *exe_path,
                            const char *game_root, int trace_calls);
 
@@ -44,6 +46,9 @@ int  zc_native_runner_wait_copy_frame(ZcNativeRunner *runner, uint32_t *out_rgba
                                       uint32_t *out_w, uint32_t *out_h, uint64_t *out_frame_id);
 
 int      zc_native_runner_poll_open_url(ZcNativeRunner *runner, char *out_url, size_t out_cap);
+void     zc_native_runner_set_initial_fullscreen(ZcNativeRunner *runner, int is_fs);
+int      zc_native_runner_poll_fullscreen(ZcNativeRunner *runner, uint32_t *io_gen, int *out_fs);
+void     zc_native_runner_set_guest_fullscreen(ZcNativeRunner *runner, int is_fs);
 void     zc_native_runner_set_hw_pointer(ZcNativeRunner *runner, int active);
 uint32_t zc_native_runner_get_cursor_gen(ZcNativeRunner *runner);
 int      zc_native_runner_copy_cursor(ZcNativeRunner *runner, int *out_mode, int *out_w, int *out_h,

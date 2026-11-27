@@ -34,6 +34,7 @@ typedef int    (*fn_set_repeat_count)(openmpt_module *mod, int32_t repeat_count)
 typedef size_t (*fn_read_interleaved_float_stereo)(
     openmpt_module *mod, int32_t samplerate, size_t count, float *interleaved_stereo);
 typedef double (*fn_set_position_order_row)(openmpt_module *mod, int32_t order, int32_t row);
+typedef int    (*fn_ctl_set_text)(openmpt_module *mod, const char *ctl, const char *value);
 
 typedef struct ZcMusicSlot {
     int             in_use;
@@ -75,6 +76,7 @@ static fn_select_subsong p_select_subsong = NULL;
 static fn_set_repeat_count p_set_repeat = NULL;
 static fn_read_interleaved_float_stereo p_read_stereo = NULL;
 static fn_set_position_order_row p_set_pos_order_row = NULL;
+static fn_ctl_set_text p_ctl_set_text = NULL;
 
 static AAudioStream   *g_stream = NULL;
 static volatile int    g_stream_needs_reopen = 0;
@@ -98,7 +100,6 @@ static float clamp_f(float v, float lo, float hi) {
 
 static void preload_bundled_deps(const char *native_lib_dir) {
     static const char *const kDeps[] = {
-        "libz1.so",
         "libmpg123.so",
         "libogg.so",
         "libvorbis.so",
@@ -139,6 +140,7 @@ static int ensure_openmpt_loaded(const char *native_lib_dir) {
     p_set_repeat        = (fn_set_repeat_count)dlsym(g_lib_openmpt, "openmpt_module_set_repeat_count");
     p_read_stereo       = (fn_read_interleaved_float_stereo)dlsym(g_lib_openmpt, "openmpt_module_read_interleaved_float_stereo");
     p_set_pos_order_row = (fn_set_position_order_row)dlsym(g_lib_openmpt, "openmpt_module_set_position_order_row");
+    p_ctl_set_text      = (fn_ctl_set_text)dlsym(g_lib_openmpt, "openmpt_module_ctl_set_text");
 
     if (!p_create || !p_destroy || !p_set_repeat || !p_read_stereo) {
         LOGW("Missing symbols in libopenmpt.so");
@@ -146,6 +148,7 @@ static int ensure_openmpt_loaded(const char *native_lib_dir) {
         g_lib_openmpt = NULL;
         return 0;
     }
+    LOGI("Loaded libopenmpt.so successfully (ctl_set_text=%s)", p_ctl_set_text ? "yes" : "no");
     return 1;
 }
 
@@ -329,6 +332,7 @@ int zc_audio_engine_init(const char *native_lib_dir) {
     g_stream_needs_reopen = 0;
     pthread_mutex_unlock(&g_stream_mtx);
     LOGI("AAudio mixer stream initialized (44100Hz stereo float)");
+    ensure_openmpt_loaded(g_native_lib_dir);
     return 1;
 }
 
@@ -379,7 +383,9 @@ static openmpt_module *create_openmpt_mod_locked_helper(const uint8_t *data, siz
         LOGW("openmpt decode failed (%d): %s", err, err_msg ? err_msg : "unknown");
         return NULL;
     }
-    if (p_select_subsong) p_select_subsong(mod, -1);
+    if (p_ctl_set_text) {
+        p_ctl_set_text(mod, "play.at_end", loop ? "continue" : "stop");
+    }
     if (p_set_repeat) p_set_repeat(mod, loop ? -1 : 0);
     return mod;
 }
@@ -489,7 +495,10 @@ void zc_audio_music_play_ex(uint32_t handle, int order, int row, int loop, int u
     if (order == -3) {
         if (update_flags) {
             ms->loop = loop ? 1 : 0;
-            if (ms->mod && p_set_repeat) p_set_repeat(ms->mod, ms->loop ? -1 : 0);
+            if (ms->mod) {
+                if (p_ctl_set_text) p_ctl_set_text(ms->mod, "play.at_end", ms->loop ? "continue" : "stop");
+                if (p_set_repeat) p_set_repeat(ms->mod, ms->loop ? -1 : 0);
+            }
         }
         pthread_mutex_unlock(&g_audio_mtx);
         return;
@@ -519,7 +528,7 @@ void zc_audio_music_play_ex(uint32_t handle, int order, int row, int loop, int u
             fresh_mod = NULL;
         }
         if (ms->mod) {
-            if (p_select_subsong) p_select_subsong(ms->mod, -1);
+            if (p_ctl_set_text) p_ctl_set_text(ms->mod, "play.at_end", ms->loop ? "continue" : "stop");
             if (p_set_repeat) p_set_repeat(ms->mod, ms->loop ? -1 : 0);
             if (order >= 0 && p_set_pos_order_row) {
                 p_set_pos_order_row(ms->mod, order, row >= 0 ? row : 0);

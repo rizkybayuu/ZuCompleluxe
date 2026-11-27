@@ -4,10 +4,14 @@ import android.view.Surface;
 
 public final class ZumaNativeBridge {
     static {
-        System.loadLibrary("webpdecoder");
+        try {
+            System.loadLibrary("webpdecoder");
+        } catch (UnsatisfiedLinkError ignored) {
+        }
         System.loadLibrary("zumarunner");
     }
 
+    public static native void nativeSetAotCacheDir(String cacheDir);
     public static native int nativeInit(String gameDir, String nativeLibDir,
                                         int editionLite, int fullGameMode);
     public static native void nativeSurfaceCreated(Surface surface);
@@ -25,6 +29,10 @@ public final class ZumaNativeBridge {
     public static native int nativeGetFrameHeight();
     public static native boolean nativeHasExited();
     public static native boolean nativeIsCleanExit();
+    public static native boolean nativeHasCrashReport();
+    public static native String nativeGetCrashTitle();
+    public static native String nativeGetCrashPath();
+    public static native String nativeGetCrashText();
     public static native void nativeRequestStop();
     public static native void nativeShutdown();
     public static native String nativePollOpenUrl();

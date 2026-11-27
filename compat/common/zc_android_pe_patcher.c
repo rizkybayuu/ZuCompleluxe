@@ -20,6 +20,8 @@
 #define ZC_PATH_MAX 1024
 #define ZC_MANIFEST_FILES ".zc_deployed_manifest.txt"
 #define ZC_MANIFEST_DIRS  ".zc_created_dirs.txt"
+#define ZC_BACKED_LEVEL_DIRS ".zc_backed_level_dirs.txt"
+#define ZC_FULLGAME_MARKER   ".fullgame_deployed"
 
 static void zc_and_default_log(const char *msg) {
     if (msg) {
@@ -543,6 +545,216 @@ static bool backup_native_alpha_legacy_masks(ZcBakCtx *ctx, const char *src_file
     return true;
 }
 
+/* Removes or backs up any case-insensitive sibling file in abs_dir whose name
+ * differs in case from keep_name (prevents POSIX duplicate case-variants). */
+static bool remove_ci_sibling_files(ZcBakCtx *ctx, const char *abs_dir, const char *rel_dir, const char *keep_name) {
+    if (!abs_dir || !keep_name || !*keep_name) return true;
+    DIR *d = opendir(abs_dir);
+    if (!d) return true;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        if (strcasecmp(ent->d_name, keep_name) == 0 && strcmp(ent->d_name, keep_name) != 0) {
+            char sib_abs[ZC_PATH_MAX];
+            snprintf(sib_abs, sizeof(sib_abs), "%s/%s", abs_dir, ent->d_name);
+            struct stat st;
+            if (stat(sib_abs, &st) == 0 && S_ISREG(st.st_mode)) {
+                if (ctx) {
+                    char sib_rel[ZC_PATH_MAX];
+                    if (rel_dir && rel_dir[0]) snprintf(sib_rel, sizeof(sib_rel), "%s/%s", rel_dir, ent->d_name);
+                    else                       snprintf(sib_rel, sizeof(sib_rel), "%s", ent->d_name);
+                    if (!backup_existing_file_once(ctx, sib_rel, true)) {
+                        closedir(d);
+                        return false;
+                    }
+                }
+                if (stat(sib_abs, &st) == 0 && S_ISREG(st.st_mode)) {
+                    unlink(sib_abs);
+                }
+            }
+        }
+    }
+    closedir(d);
+    return true;
+}
+
+/* Prepares <target_dir>/<rel_path> using canonical leaf filename while resolving
+ * parent directory case-insensitively and cleaning/backing up differing-case siblings. */
+static bool prepare_deploy_target_exact_leaf(ZcBakCtx *ctx, const char *rel_path,
+                                             char *out_resolved_rel, size_t out_sz) {
+    char parent_in[ZC_PATH_MAX] = {0};
+    char leaf[256] = {0};
+    const char *sl = strrchr(rel_path, '/');
+    if (sl) {
+        size_t pl = (size_t)(sl - rel_path);
+        if (pl >= sizeof(parent_in)) pl = sizeof(parent_in) - 1;
+        memcpy(parent_in, rel_path, pl);
+        parent_in[pl] = '\0';
+        snprintf(leaf, sizeof(leaf), "%s", sl + 1);
+    } else {
+        snprintf(leaf, sizeof(leaf), "%s", rel_path);
+    }
+
+    char parent_resolved[ZC_PATH_MAX] = {0};
+    if (parent_in[0]) {
+        bool p_is_dir = false;
+        if (resolve_rel_path_ci(ctx->target_dir, parent_in, parent_resolved, sizeof(parent_resolved), &p_is_dir)) {
+            if (!p_is_dir) return false;
+        } else {
+            if (!mkdir_p_tracked(ctx, parent_resolved)) return false;
+        }
+    }
+
+    char abs_dir[ZC_PATH_MAX];
+    if (parent_resolved[0]) snprintf(abs_dir, sizeof(abs_dir), "%s/%s", ctx->target_dir, parent_resolved);
+    else                    snprintf(abs_dir, sizeof(abs_dir), "%s", ctx->target_dir);
+
+    if (!remove_ci_sibling_files(ctx, abs_dir, parent_resolved, leaf)) return false;
+
+    char exact_rel[ZC_PATH_MAX];
+    if (parent_resolved[0]) snprintf(exact_rel, sizeof(exact_rel), "%s/%s", parent_resolved, leaf);
+    else                    snprintf(exact_rel, sizeof(exact_rel), "%s", leaf);
+
+    if (out_resolved_rel && out_sz > 0) {
+        snprintf(out_resolved_rel, out_sz, "%s", exact_rel);
+    }
+
+    char exact_abs[ZC_PATH_MAX];
+    snprintf(exact_abs, sizeof(exact_abs), "%s/%s", ctx->target_dir, exact_rel);
+    struct stat st;
+    if (stat(exact_abs, &st) == 0) {
+        if (S_ISDIR(st.st_mode)) return false;
+        return backup_existing_file_once(ctx, exact_rel, false);
+    }
+    return zc_strlist_append_line(ctx->manifest_files_path, &ctx->deployed_files, exact_rel);
+}
+
+static bool backup_dir_contents_recursive_once(ZcBakCtx *ctx, const char *rel_dir) {
+    char abs_dir[ZC_PATH_MAX];
+    snprintf(abs_dir, sizeof(abs_dir), "%s/%s", ctx->target_dir, rel_dir);
+    DIR *d = opendir(abs_dir);
+    if (!d) return true;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        char child_rel[ZC_PATH_MAX], child_abs[ZC_PATH_MAX];
+        snprintf(child_rel, sizeof(child_rel), "%s/%s", rel_dir, ent->d_name);
+        snprintf(child_abs, sizeof(child_abs), "%s/%s", abs_dir, ent->d_name);
+        struct stat st;
+        if (stat(child_abs, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (!backup_dir_contents_recursive_once(ctx, child_rel)) {
+                closedir(d);
+                return false;
+            }
+        } else if (S_ISREG(st.st_mode)) {
+            if (!backup_existing_file_once(ctx, child_rel, false)) {
+                closedir(d);
+                return false;
+            }
+        }
+    }
+    closedir(d);
+    return true;
+}
+
+/* Windows-parity whole-level-subdir backup & clean removal before deploying full-game levels/.
+ * Prevents vanilla mixed-case files (e.g. Targetglyph.jpg, Blackswirley/) from lingering. */
+static bool prepare_fullgame_level_subdirs(ZcBakCtx *ctx, const char *src_full_game_dir) {
+    if (!ctx || !src_full_game_dir || !src_full_game_dir[0]) return true;
+    char src_levels[ZC_PATH_MAX];
+    snprintf(src_levels, sizeof(src_levels), "%s/levels", src_full_game_dir);
+    DIR *sd = opendir(src_levels);
+    if (!sd) return true;
+
+    char backed_list_path[ZC_PATH_MAX], fg_marker_path[ZC_PATH_MAX];
+    snprintf(backed_list_path, sizeof(backed_list_path), "%s/%s", ctx->bak_dir, ZC_BACKED_LEVEL_DIRS);
+    snprintf(fg_marker_path, sizeof(fg_marker_path), "%s/%s", ctx->bak_dir, ZC_FULLGAME_MARKER);
+    ZcStrList backed_cache = {0};
+    zc_strlist_load(backed_list_path, &backed_cache);
+
+    ensure_parent_dir(fg_marker_path);
+    FILE *fm = fopen(fg_marker_path, "wb");
+    if (fm) {
+        fprintf(fm, "1\n");
+        fclose(fm);
+    }
+
+    char tgt_levels_actual[256] = "levels";
+    bool tl_is_dir = false;
+    bool tl_exists = path_exists_ci_entry(ctx->target_dir, "levels", tgt_levels_actual,
+                                          sizeof(tgt_levels_actual), &tl_is_dir) && tl_is_dir;
+    char tgt_levels_abs[ZC_PATH_MAX];
+    snprintf(tgt_levels_abs, sizeof(tgt_levels_abs), "%s/%s", ctx->target_dir, tgt_levels_actual);
+
+    bool ok = true;
+    struct dirent *ent;
+    while ((ent = readdir(sd)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        if (strcasecmp(ent->d_name, "cached_thumbnails") == 0 ||
+            strcasecmp(ent->d_name, "perm_thumbnails") == 0) {
+            continue;
+        }
+        char sub_src[ZC_PATH_MAX];
+        snprintf(sub_src, sizeof(sub_src), "%s/%s", src_levels, ent->d_name);
+        struct stat st;
+        if (stat(sub_src, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+
+        zc_strlist_append_line(backed_list_path, &backed_cache, ent->d_name);
+
+        if (!tl_exists) continue;
+
+        char matched_dirs[8][256];
+        int match_cnt = 0;
+        DIR *td = opendir(tgt_levels_abs);
+        if (td) {
+            struct dirent *te;
+            while ((te = readdir(td)) != NULL) {
+                if (strcmp(te->d_name, ".") == 0 || strcmp(te->d_name, "..") == 0) continue;
+                if (strcasecmp(te->d_name, ent->d_name) == 0 && match_cnt < 8) {
+                    char check_abs[ZC_PATH_MAX];
+                    snprintf(check_abs, sizeof(check_abs), "%s/%s", tgt_levels_abs, te->d_name);
+                    struct stat tst;
+                    if (stat(check_abs, &tst) == 0 && S_ISDIR(tst.st_mode)) {
+                        snprintf(matched_dirs[match_cnt++], 256, "%s", te->d_name);
+                    }
+                }
+            }
+            closedir(td);
+        }
+
+        if (match_cnt == 0) continue;
+
+        char bak_rel[ZC_PATH_MAX];
+        snprintf(bak_rel, sizeof(bak_rel), "levels/%s", ent->d_name);
+        if (!has_bak_entry(ctx->bak_dir, bak_rel, NULL, 0, NULL)) {
+            int pick = 0;
+            for (int m = 0; m < match_cnt; ++m) {
+                if (strcmp(matched_dirs[m], ent->d_name) != 0) {
+                    pick = m;
+                    break;
+                }
+            }
+            char rel_dir[ZC_PATH_MAX];
+            snprintf(rel_dir, sizeof(rel_dir), "%s/%s", tgt_levels_actual, matched_dirs[pick]);
+            if (!backup_dir_contents_recursive_once(ctx, rel_dir)) {
+                ok = false;
+                break;
+            }
+        }
+
+        for (int m = 0; m < match_cnt; ++m) {
+            char rm_abs[ZC_PATH_MAX];
+            snprintf(rm_abs, sizeof(rm_abs), "%s/%s", tgt_levels_abs, matched_dirs[m]);
+            remove_dir_recursive_posix(rm_abs);
+        }
+    }
+
+    closedir(sd);
+    zc_strlist_free(&backed_cache);
+    return ok;
+}
+
 static bool copy_dir_recursive_tracked(ZcBakCtx *ctx, const char *src_root, const char *rel_prefix,
                                        int *copied_count, bool *out_err) {
     char src_dir[ZC_PATH_MAX];
@@ -570,7 +782,7 @@ static bool copy_dir_recursive_tracked(ZcBakCtx *ctx, const char *src_root, cons
             }
         } else if (S_ISREG(st.st_mode)) {
             char resolved_rel[ZC_PATH_MAX];
-            if (!prepare_deploy_target_path(ctx, child_rel, resolved_rel, sizeof(resolved_rel))) {
+            if (!prepare_deploy_target_exact_leaf(ctx, child_rel, resolved_rel, sizeof(resolved_rel))) {
                 if (out_err) *out_err = true;
                 closedir(d);
                 return false;
@@ -692,8 +904,14 @@ static void restore_bak_tree_recursive(const char *bak_root, const char *rel_pre
                 rmdir(child_bak);
             }
         } else if (S_ISREG(st.st_mode)) {
-            char dst_abs[ZC_PATH_MAX];
+            char dst_abs[ZC_PATH_MAX], dst_parent[ZC_PATH_MAX];
             snprintf(dst_abs, sizeof(dst_abs), "%s/%s", target_root, child_rel);
+            snprintf(dst_parent, sizeof(dst_parent), "%s", dst_abs);
+            char *sl_p = strrchr(dst_parent, '/');
+            if (sl_p) {
+                *sl_p = '\0';
+                remove_ci_sibling_files(NULL, dst_parent, NULL, ent->d_name);
+            }
             if (!copy_file_atomic_posix(child_bak, dst_abs)) {
                 if (err_cnt) (*err_cnt)++;
                 if (logger) {
@@ -728,13 +946,13 @@ static const char *const k_legacy_rm_xmls[4] = {
     "properties/transitions.xml"
 };
 
-static const char *const k_sidecar_dlls[17] = {
+static const char *const k_sidecar_dlls[18] = {
     "zumadllchecker.dll", "zumacustommap.dll", "zumacplxcredit.dll",
     "zumatestingkit.dll", "zumadisplay.dll", "zumareshandler.dll",
     "zumapriority.dll", "zumablends.dll", "zumapathattr.dll",
-    "zumaextraoption.dll", "zumacolorblind.dll", "zumawebploader.dll",
-    "zumawebpplayer.dll", "zumaoverlay.dll", "zumatransition.dll",
-    "zumaextrapath.dll", "zumaextracolor.dll"
+    "zumaextraoption.dll", "zumacolorblind.dll", "zumaerrorreport.dll",
+    "zumawebploader.dll", "zumawebpplayer.dll", "zumaoverlay.dll",
+    "zumatransition.dll", "zumaextrapath.dll", "zumaextracolor.dll"
 };
 
 static const char *const k_legacy_dlls[4] = {
@@ -795,6 +1013,64 @@ static bool restore_assets_from_bak_internal(const char *dir_path, const char *b
         } else {
             err_cnt++;
         }
+    }
+
+    /* 3b. Windows-parity Full-Game level subdir wipe before restoring vanilla bak/levels/
+     * (ensures lowercase blackswirley/ or targetglyph.jpg is completely cleared). */
+    {
+        ZcStrList backed_levels = {0};
+        char backed_list_p[ZC_PATH_MAX];
+        snprintf(backed_list_p, sizeof(backed_list_p), "%s/%s", bak_dir, ZC_BACKED_LEVEL_DIRS);
+        zc_strlist_load(backed_list_p, &backed_levels);
+
+        char bak_lvl_actual[128] = {0};
+        bool bl_is_dir = false;
+        if (path_exists_ci_entry(bak_dir, "levels", bak_lvl_actual, sizeof(bak_lvl_actual), &bl_is_dir) && bl_is_dir) {
+            char bak_lvl_abs[ZC_PATH_MAX];
+            snprintf(bak_lvl_abs, sizeof(bak_lvl_abs), "%s/%s", bak_dir, bak_lvl_actual);
+            DIR *bd = opendir(bak_lvl_abs);
+            if (bd) {
+                struct dirent *be;
+                while ((be = readdir(bd)) != NULL) {
+                    if (strcmp(be->d_name, ".") == 0 || strcmp(be->d_name, "..") == 0) continue;
+                    if (strcasecmp(be->d_name, "cached_thumbnails") == 0 ||
+                        strcasecmp(be->d_name, "perm_thumbnails") == 0) continue;
+                    char sub_b[ZC_PATH_MAX];
+                    snprintf(sub_b, sizeof(sub_b), "%s/%s", bak_lvl_abs, be->d_name);
+                    struct stat bst;
+                    if (stat(sub_b, &bst) == 0 && S_ISDIR(bst.st_mode)) {
+                        zc_strlist_add_unique(&backed_levels, be->d_name);
+                    }
+                }
+                closedir(bd);
+            }
+        }
+
+        if (backed_levels.count > 0) {
+            char tgt_lvl_actual[128] = {0};
+            bool tl_is_dir = false;
+            if (path_exists_ci_entry(dir_path, "levels", tgt_lvl_actual, sizeof(tgt_lvl_actual), &tl_is_dir) && tl_is_dir) {
+                char tgt_lvl_abs[ZC_PATH_MAX];
+                snprintf(tgt_lvl_abs, sizeof(tgt_lvl_abs), "%s/%s", dir_path, tgt_lvl_actual);
+                DIR *td = opendir(tgt_lvl_abs);
+                if (td) {
+                    struct dirent *te;
+                    while ((te = readdir(td)) != NULL) {
+                        if (strcmp(te->d_name, ".") == 0 || strcmp(te->d_name, "..") == 0) continue;
+                        if (zc_strlist_contains_ci(&backed_levels, te->d_name)) {
+                            char rm_sub[ZC_PATH_MAX];
+                            snprintf(rm_sub, sizeof(rm_sub), "%s/%s", tgt_lvl_abs, te->d_name);
+                            struct stat tst;
+                            if (stat(rm_sub, &tst) == 0 && S_ISDIR(tst.st_mode)) {
+                                remove_dir_recursive_posix(rm_sub);
+                            }
+                        }
+                    }
+                    closedir(td);
+                }
+            }
+        }
+        zc_strlist_free(&backed_levels);
     }
 
     /* 4. Restore every original backed-up asset file from bak/ */
@@ -893,15 +1169,15 @@ static void inspect_pe_patch_state(const char *exe_path, bool *out_patched, bool
     }
     if (zdata && zdata->PointerToRawData + 64 <= pe.size) {
         const uint8_t *zd = pe.data + zdata->PointerToRawData;
-        /* Lite skips ExtraColor/ExtraPath; Full writes ZEC/ZEP DLL strings inside .zdata */
-        bool has_extracolor = false;
+        /* Lite omits WebP modules (zumawebploader/zumawebpplayer/zumaoverlay/zumatransition) */
+        bool has_webp_loader = false;
         for (DWORD off = 0; off + 18 <= zdata->SizeOfRawData && zdata->PointerToRawData + off + 18 <= pe.size; ++off) {
-            if (memcmp(zd + off, "zumaextracolor.dll", 18) == 0) {
-                has_extracolor = true;
+            if (memcmp(zd + off, "zumawebploader.dll", 18) == 0) {
+                has_webp_loader = true;
                 break;
             }
         }
-        *out_lite = !has_extracolor;
+        *out_lite = !has_webp_loader;
     }
     if (zres && zres->PointerToRawData + 0x50 <= pe.size) {
         const uint8_t *zr = pe.data + zres->PointerToRawData;
@@ -1077,13 +1353,12 @@ static bool prepare_generated_assets_backups(ZcBakCtx *ctx, const zc_android_pat
         "properties/resources_extra.xml"
     };
     for (size_t i = 0; i < 5; ++i) {
-        if (i == 3 && opts->is_lite) continue;
         if (!prepare_deploy_target_path(ctx, static_gen_files[i], dummy_res, sizeof(dummy_res))) {
             return false;
         }
     }
 
-    if (!opts->is_lite) {
+    {
         static const char *const dst_cols[6] = { "Orange", "Navy", "Cyan", "Black", "Cream", "Brown" };
         static const char *const pwr_types[5] = { "Accuracy", "Backwards", "Bomb", "Light", "Slow" };
         static const int comp_map[6][5] = {
@@ -1309,10 +1584,31 @@ bool zc_android_patch_game(const zc_android_patch_opts_t *opts, zc_android_patch
                 logger(log_buf);
             }
         }
+        /* Windows parity (zc_resource.c:233-237): replicate tut_mouse_r_.jpg -> tut_mouse_m_.jpg */
+        if (!opts->comp_checked || opts->comp_checked[51]) {
+            char src_mr_rel[ZC_PATH_MAX];
+            bool mr_is_dir = false;
+            if (resolve_rel_path_ci(opts->target_dir, "images/tut_mouse_r_.jpg", src_mr_rel, sizeof(src_mr_rel), &mr_is_dir) && !mr_is_dir) {
+                char dst_mm_rel[ZC_PATH_MAX];
+                if (prepare_deploy_target_exact_leaf(&bak_ctx, "images/tut_mouse_m_.jpg", dst_mm_rel, sizeof(dst_mm_rel))) {
+                    char src_mr_abs[ZC_PATH_MAX], dst_mm_abs[ZC_PATH_MAX];
+                    snprintf(src_mr_abs, sizeof(src_mr_abs), "%s/%s", opts->target_dir, src_mr_rel);
+                    snprintf(dst_mm_abs, sizeof(dst_mm_abs), "%s/%s", opts->target_dir, dst_mm_rel);
+                    copy_file_atomic_posix(src_mr_abs, dst_mm_abs);
+                }
+            }
+        }
         if (opts->full_game_mode) {
             char src_full_game[ZC_PATH_MAX];
             snprintf(src_full_game, sizeof(src_full_game), "%s/full-game", opts->assets_root_dir);
             if (stat(src_full_game, &fst) == 0 && S_ISDIR(fst.st_mode)) {
+                if (!prepare_fullgame_level_subdirs(&bak_ctx, src_full_game)) {
+                    zc_bak_ctx_free(&bak_ctx);
+                    const char *err = "Failed to back up or clean original level subdirectories.";
+                    if (out_result) snprintf(out_result->message, sizeof(out_result->message), "%s", err);
+                    logger("[ERROR] Full-Game level directory backup/cleanup failed.");
+                    return false;
+                }
                 int copied_fg = 0;
                 bool copy_err = false;
                 if (!copy_dir_recursive_tracked(&bak_ctx, src_full_game, "", &copied_fg, &copy_err) || copy_err) {
@@ -1340,10 +1636,8 @@ bool zc_android_patch_game(const zc_android_patch_opts_t *opts, zc_android_patch
 
     zc_android_generate_dialog_button_locked(opts->target_dir, logger);
     zc_android_generate_advtemple5_tut(opts->target_dir, logger);
-    if (!opts->is_lite) {
-        zc_android_generate_badotz_extra(opts->target_dir, logger);
-        zc_android_generate_powerups(opts->target_dir, opts->comp_checked, logger);
-    }
+    zc_android_generate_badotz_extra(opts->target_dir, logger);
+    zc_android_generate_powerups(opts->target_dir, opts->comp_checked, logger);
 
     zc_android_generate_resources_extra_xml(
         opts->target_dir, opts->is_lite, opts->full_game_mode,
@@ -1404,7 +1698,7 @@ bool zc_android_patch_game(const zc_android_patch_opts_t *opts, zc_android_patch
         const char *name;
         bool full_only;
         int comp_idx;
-    } sidecars[17] = {
+    } sidecars[18] = {
         { "zumadllchecker.dll",  false, 0   },
         { "zumacustommap.dll",   false, 4   },
         { "zumacplxcredit.dll",  false, 5   },
@@ -1416,12 +1710,13 @@ bool zc_android_patch_game(const zc_android_patch_opts_t *opts, zc_android_patch
         { "zumapathattr.dll",    false, 9   },
         { "zumaextraoption.dll", false, 135 },
         { "zumacolorblind.dll",  false, 136 },
+        { "zumaerrorreport.dll", false, 140 },
         { "zumawebploader.dll",  true,  10  },
         { "zumawebpplayer.dll",  true,  11  },
         { "zumaoverlay.dll",     true,  130 },
         { "zumatransition.dll",  true,  133 },
-        { "zumaextrapath.dll",   true,  2   },
-        { "zumaextracolor.dll",  true,  1   },
+        { "zumaextrapath.dll",   false, 2   },
+        { "zumaextracolor.dll",  false, 1   },
     };
 
     if (opts->assets_root_dir && opts->assets_root_dir[0]) {
@@ -1439,7 +1734,7 @@ bool zc_android_patch_game(const zc_android_patch_opts_t *opts, zc_android_patch
                 unlink(leg);
             }
             int deployed_dlls = 0;
-            for (size_t i = 0; i < 17; ++i) {
+            for (size_t i = 0; i < 18; ++i) {
                 char src_dll[ZC_PATH_MAX], rel_dll[256], resolved_dll[ZC_PATH_MAX], dst_dll[ZC_PATH_MAX];
                 snprintf(src_dll, sizeof(src_dll), "%s/%s", src_mod_root, sidecars[i].name);
                 snprintf(rel_dll, sizeof(rel_dll), "modules/%s", sidecars[i].name);

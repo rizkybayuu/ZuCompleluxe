@@ -14,6 +14,9 @@
 #include <gif_lib.h>
 #include <jpeglib.h>
 #include <png.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 #define SC_MAX_PATH 512
 #define SC_MAX_ITEMS 256
@@ -169,6 +172,15 @@ typedef struct {
 
 static void sc_jpeg_err_exit(j_common_ptr cinfo) {
     ScJpegErr *err = (ScJpegErr *)cinfo->err;
+    char msg[JMSG_LENGTH_MAX];
+    msg[0] = '\0';
+    if (cinfo && cinfo->err && cinfo->err->format_message) {
+        cinfo->err->format_message(cinfo, msg);
+    }
+    fprintf(stderr, "[SCALER] libjpeg error: %s\n", msg[0] ? msg : "(unknown)");
+#ifdef __ANDROID__
+    __android_log_print(ANDROID_LOG_ERROR, "ZcScaler", "libjpeg error: %s", msg[0] ? msg : "(unknown)");
+#endif
     longjmp(err->env, 1);
 }
 
@@ -1289,7 +1301,7 @@ bool zc_android_generate_resources_extra_xml(const char *target_dir, bool is_lit
         if (nx) { free(cur); cur = nx; }
     }
 
-    if (!is_lite) {
+    {
         char *p_white = strstr(cur, "<Image id=\"WHITE_BALL\"");
         if (p_white) {
             char *p_end = strchr(p_white, '>');
@@ -1402,7 +1414,7 @@ bool zc_android_generate_resources_extra_xml(const char *target_dir, bool is_lit
     free(cur);
     if (ok && logger) {
         char buf[160];
-        snprintf(buf, sizeof(buf), "  [OK] Generated properties/resources_extra.xml (%s)", is_lite ? "Lite" : "Full");
+        snprintf(buf, sizeof(buf), "  [OK] Generated properties/resources_extra.xml (%s: 12-color & 30 powerups)", is_lite ? "Lite" : "Full");
         logger(buf);
     }
     return ok;
@@ -1820,10 +1832,17 @@ bool zc_android_generate_scaled_ui_assets(const char *target_dir, int target_w, 
     }
 
     int scaled_ok = 0;
+    int scaled_fail = 0;
     for (int i = 0; i < item_count; ++i) {
         if (full_game_mode && is_fullgame_customres_override(items[i].rel_name)) continue;
         ScImage src = {0};
         if (!load_image_argb(items[i].full_path, &src) || src.w <= 0 || src.h <= 0) {
+            if (logger) {
+                char msg[600];
+                snprintf(msg, sizeof(msg), "  [WARN] Failed to decode image for scaling: %s", items[i].rel_name);
+                logger(msg);
+            }
+            scaled_fail++;
             sc_image_free(&src);
             continue;
         }
@@ -1866,12 +1885,22 @@ bool zc_android_generate_scaled_ui_assets(const char *target_dir, int target_w, 
             free(dst_argb);
         }
         sc_image_free(&src);
-        if (saved) scaled_ok++;
+        if (saved) {
+            scaled_ok++;
+        } else {
+            scaled_fail++;
+            if (logger) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "  [WARN] Failed to save scaled image: %s", items[i].rel_name);
+                logger(msg);
+            }
+        }
     }
 
     if (logger) {
         char buf[192];
-        snprintf(buf, sizeof(buf), "  [OK] Scaled and deployed %d menu UI asset(s) to imagescustomres/", scaled_ok);
+        snprintf(buf, sizeof(buf), "  [OK] Scaled and deployed %d menu UI asset(s) to imagescustomres/%s",
+                 scaled_ok, scaled_fail > 0 ? " (with warnings)" : "");
         logger(buf);
     }
     return true;

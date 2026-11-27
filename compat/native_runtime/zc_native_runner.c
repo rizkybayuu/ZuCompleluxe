@@ -1,14 +1,88 @@
 #include "zc_native_runner.h"
-#include "zc_arm64_jit.h"
+#include "zc_aot_loader.h"
 #include "zc_native_blitter_inject.h"
+#include "../common/zc_edition_caps.h"
+#if ZC_HAS_WEBP
 #include "zc_native_webp_inject.h"
+#endif
 #include "zc_x86_patch_exec.h"
 #include "../common/zc_platform.h"
+
+#if !defined(__ANDROID__) && defined(__x86_64__)
+#include "zc_aot_compiler.h"
+#include "zc_elf_emit.h"
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <stdio.h>
 #include <string.h>
 
 #define TAG "ZC_NAT_RUN"
+
+static char g_runner_native_lib_dir[1024] = {0};
+
+static void on_dll_loaded_pre_init(ZcWin32Native *shim, const ZcNativePeImage *img) {
+#if ZC_HAS_WEBP
+    zc_native_webp_on_dll_loaded(shim, img);
+#endif
+#if !defined(__ANDROID__) && defined(__x86_64__)
+    if (!img || !img->is_dll || !img->path[0]) return;
+    if (!zc_aot_loader_is_active()) return;
+    if (img->image_base == 0u || img->image_base != img->preferred_base) return;
+
+    const char *home = getenv("HOME");
+    if (!home || !home[0]) return;
+
+    uint8_t sha[32];
+    if (zc_sha256_file(img->path, sha) != 0) return;
+
+    char hex16[17];
+    for (int k = 0; k < 8; ++k) {
+        snprintf(hex16 + k * 2, 3, "%02x", sha[k]);
+    }
+    hex16[16] = '\0';
+
+    char dir_buf[1024], cache_so[1152], tmp_so[1200];
+    snprintf(dir_buf, sizeof(dir_buf), "%s/.cache", home);
+    mkdir(dir_buf, 0755);
+    snprintf(dir_buf, sizeof(dir_buf), "%s/.cache/ZuCompleluxe", home);
+    mkdir(dir_buf, 0755);
+    snprintf(dir_buf, sizeof(dir_buf), "%s/.cache/ZuCompleluxe/aot", home);
+    mkdir(dir_buf, 0755);
+
+    snprintf(cache_so, sizeof(cache_so), "%s/dll_%s.so", dir_buf, hex16);
+    if (zc_aot_loader_add_module(cache_so, img->path, img->image_base) == 0) {
+        return;
+    }
+
+    snprintf(tmp_so, sizeof(tmp_so), "%s.tmp.%ld", cache_so, (long)getpid());
+    ZcAotCompileStats st = {0};
+    char err[256] = {0};
+    if (zc_aot_compile_pe_to_elf(img->path, ZC_AOT_ARCH_X86_64, tmp_so, &st, err, sizeof(err)) == 0) {
+        chmod(tmp_so, 0755);
+        if (rename(tmp_so, cache_so) == 0) {
+            if (zc_aot_loader_add_module(cache_so, img->path, img->image_base) == 0) {
+                ZC_LOGI(TAG, "Cached sidecar AOT %s -> %s (%u blocks, %u ms)",
+                        img->module_name, cache_so, st.block_count, st.elapsed_ms);
+            }
+        } else {
+            unlink(tmp_so);
+        }
+    } else {
+        unlink(tmp_so);
+    }
+#endif
+}
+
+void zc_native_runner_set_native_lib_dir(const char *native_lib_dir) {
+    if (native_lib_dir && native_lib_dir[0]) {
+        snprintf(g_runner_native_lib_dir, sizeof(g_runner_native_lib_dir), "%s", native_lib_dir);
+    } else {
+        g_runner_native_lib_dir[0] = '\0';
+    }
+}
 
 int zc_native_runner_init(ZcNativeRunner *runner, const char *exe_path,
                           const char *game_root, int trace_calls) {
@@ -16,13 +90,11 @@ int zc_native_runner_init(ZcNativeRunner *runner, const char *exe_path,
     memset(runner, 0, sizeof(*runner));
 
     zc_aot_table_reset();
-    zc_jit_init();
-    zc_jit_reset();
 
     if (zc_win32_native_init(&runner->shim, game_root, trace_calls) != 0) {
         return -2;
     }
-    zc_win32_native_set_dll_hook(&runner->shim, zc_native_webp_on_dll_loaded);
+    zc_win32_native_set_dll_hook(&runner->shim, on_dll_loaded_pre_init);
     zc_win32_native_set_dll_post_init_hook(&runner->shim, zc_native_blitter_on_dll_loaded);
 
     if (zc_native_pe_load_file(&runner->shim.arena, exe_path, 0,
@@ -37,6 +109,15 @@ int zc_native_runner_init(ZcNativeRunner *runner, const char *exe_path,
     if (runner->shim.main_image.entry_va != 0u &&
         zc_rd8(runner->shim.arena.base, runner->shim.main_image.entry_va) == 0xE9u) {
         zc_arena_mark_patched(&runner->shim.arena, runner->shim.main_image.entry_va & ~0xFFFu, 0x1000u);
+    }
+
+    if (zc_aot_loader_init(g_runner_native_lib_dir, exe_path,
+                           runner->shim.main_image.image_base) != 0) {
+        ZC_LOGW(TAG, "libzuma_aot.so unavailable or SHA-256 mismatch; running x86 interpreter fallback");
+    }
+    if (runner->shim.main_image.entry_va != 0u &&
+        zc_rd8(runner->shim.arena.base, runner->shim.main_image.entry_va) == 0xE9u) {
+        zc_aot_loader_invalidate_range(runner->shim.main_image.entry_va & ~0xFFFu, 0x1000u);
     }
 
     zc_wr32(runner->shim.arena.base, ZC_GUEST_PEB_BASE + 0x08u,
@@ -128,6 +209,21 @@ int zc_native_runner_wait_copy_frame(ZcNativeRunner *runner, uint32_t *out_rgba,
 int zc_native_runner_poll_open_url(ZcNativeRunner *runner, char *out_url, size_t out_cap) {
     if (!runner || !runner->initialized) return 0;
     return zc_win32_native_poll_open_url(&runner->shim, out_url, out_cap);
+}
+
+void zc_native_runner_set_initial_fullscreen(ZcNativeRunner *runner, int is_fs) {
+    if (!runner || !runner->initialized) return;
+    zc_win32_native_set_initial_fullscreen(&runner->shim, is_fs);
+}
+
+int zc_native_runner_poll_fullscreen(ZcNativeRunner *runner, uint32_t *io_gen, int *out_fs) {
+    if (!runner || !runner->initialized) return 0;
+    return zc_win32_native_poll_fullscreen(&runner->shim, io_gen, out_fs);
+}
+
+void zc_native_runner_set_guest_fullscreen(ZcNativeRunner *runner, int is_fs) {
+    if (!runner || !runner->initialized) return;
+    zc_win32_native_set_guest_fullscreen(&runner->shim, is_fs);
 }
 
 void zc_native_runner_set_hw_pointer(ZcNativeRunner *runner, int active) {

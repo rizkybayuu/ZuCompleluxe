@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ZuCompleluxe
-    VERSION 0.7.4
+    VERSION 0.8.0
     DESCRIPTION "ZuCompleluxe - Reverse-Engineering & Standalone Patcher Framework for Zuma Deluxe"
     LANGUAGES C RC
 )
@@ -17,7 +17,7 @@ endif()
 option(ZUCOMPLELUXE_BUILD_SIDECARS "Build 32-bit sidecar DLL modules into bin/modules/" ON)
 set(ZUCOMPLELUXE_TARGET_W "1200" CACHE STRING "Default custom viewport width")
 set(ZUCOMPLELUXE_TARGET_H "675" CACHE STRING "Default custom viewport height")
-set(ZUCOMPLELUXE_VERSION_STR "v0.7.4" CACHE STRING "Embedded sidecar version string")
+set(ZUCOMPLELUXE_VERSION_STR "v0.8" CACHE STRING "Embedded sidecar version string")
 
 include(cmake/sources.cmake)
 
@@ -40,7 +40,7 @@ function(zc_add_sidecar_dll TARGET_NAME OUT_DIR)
     )
     target_compile_definitions(${TARGET_NAME} PRIVATE ${ARG_DEFS})
     if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(${TARGET_NAME} PRIVATE -m32 -O2 -s -Wall -Werror=int-conversion)
+        target_compile_options(${TARGET_NAME} PRIVATE -m32 -O2 -mstackrealign -s -Wall -Werror=int-conversion)
         target_link_options(${TARGET_NAME} PRIVATE
             -m32 -static -s
             -Wl,--kill-at
@@ -115,12 +115,17 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
         LIBS m
     )
     target_include_directories(zumacolorblind PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumaerrorreport "${ZC_MODULES_OUT}"
+        SOURCES src/zumaerrorreport.c src/zumaerrorreport.def res/zumaerrorreport.rc
+        LIBS user32 gdi32 shell32 advapi32 kernel32
+    )
+    target_include_directories(zumaerrorreport PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
     list(APPEND ZC_CORE_SIDECAR_TARGETS
         zumadllchecker zumaextrapath zumaextracolor zumacustommap
         zumacplxcredit zumatestingkit zumadisplay zumareshandler
         zumapriority zumablends zumapathattr zumaoverlay
-        zumaextraoption zumacolorblind
+        zumaextraoption zumacolorblind zumaerrorreport
     )
 
     set(_LOCAL_WEBP_INC "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include")
@@ -174,66 +179,83 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
     endif()
 endif()
 
-set(_FG_GEN_SOURCES builder/zc_fullgame_gen.c)
-set(_FG_GEN_DEFS "")
-set(_FG_GEN_INCS "")
-set(_FG_GEN_LIBS z)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include/webp/demux.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdemux.a" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdecoder.a")
-    list(APPEND _FG_GEN_SOURCES src/zumawebp_player.c)
-    list(APPEND _FG_GEN_DEFS ZC_HAS_WEBP)
-    list(APPEND _FG_GEN_INCS "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include")
-    set(_FG_GEN_LIBS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdemux.a" "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdecoder.a" z)
+set(ZC_HOST_FULLGAME_GEN "" CACHE FILEPATH "Optional prebuilt host zc_fullgame_gen executable for cross-compilation")
+set(ZC_HOST_ZDLL_PACK "" CACHE FILEPATH "Optional prebuilt host zc_zdll_pack executable for cross-compilation")
+
+if(ZC_HOST_FULLGAME_GEN)
+    set(_ZC_FULLGAME_GEN_CMD "${ZC_HOST_FULLGAME_GEN}")
+    set(_ZC_FULLGAME_GEN_DEP "")
+else()
+    set(_FG_GEN_SOURCES builder/zc_fullgame_gen.c)
+    set(_FG_GEN_DEFS "")
+    set(_FG_GEN_INCS "")
+    set(_FG_GEN_LIBS z)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include/webp/demux.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdemux.a" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdecoder.a")
+        list(APPEND _FG_GEN_SOURCES src/zumawebp_player.c)
+        list(APPEND _FG_GEN_DEFS ZC_HAS_WEBP)
+        list(APPEND _FG_GEN_INCS "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include")
+        set(_FG_GEN_LIBS "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdemux.a" "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/lib/libwebpdecoder.a" z)
+    endif()
+    add_executable(zc_fullgame_gen ${_FG_GEN_SOURCES})
+    set_target_properties(zc_fullgame_gen PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    )
+    if(_FG_GEN_DEFS)
+        target_compile_definitions(zc_fullgame_gen PRIVATE ${_FG_GEN_DEFS})
+    endif()
+    if(_FG_GEN_INCS)
+        target_include_directories(zc_fullgame_gen PRIVATE ${_FG_GEN_INCS})
+    endif()
+    if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(zc_fullgame_gen PRIVATE -O2 -s -Wall -Wextra -Werror)
+        target_link_options(zc_fullgame_gen PRIVATE -s)
+    endif()
+    target_link_libraries(zc_fullgame_gen PRIVATE ${_FG_GEN_LIBS})
+    set(_ZC_FULLGAME_GEN_CMD "$<TARGET_FILE:zc_fullgame_gen>")
+    set(_ZC_FULLGAME_GEN_DEP zc_fullgame_gen)
 endif()
-add_executable(zc_fullgame_gen ${_FG_GEN_SOURCES})
-set_target_properties(zc_fullgame_gen PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-)
-if(_FG_GEN_DEFS)
-    target_compile_definitions(zc_fullgame_gen PRIVATE ${_FG_GEN_DEFS})
-endif()
-if(_FG_GEN_INCS)
-    target_include_directories(zc_fullgame_gen PRIVATE ${_FG_GEN_INCS})
-endif()
-if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(zc_fullgame_gen PRIVATE -O2 -s -Wall -Wextra -Werror)
-    target_link_options(zc_fullgame_gen PRIVATE -s)
-endif()
-target_link_libraries(zc_fullgame_gen PRIVATE ${_FG_GEN_LIBS})
 
 set(ZC_FULLGAME_RC "${CMAKE_CURRENT_SOURCE_DIR}/.build/fullgame_full.rc")
 set(ZC_FULLGAME_INC "${CMAKE_CURRENT_SOURCE_DIR}/.build/zc_fullgame_full.inc")
 file(GLOB_RECURSE ZC_FULLGAME_ASSET_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/full-game/*")
 add_custom_command(
     OUTPUT "${ZC_FULLGAME_RC}" "${ZC_FULLGAME_INC}"
-    COMMAND $<TARGET_FILE:zc_fullgame_gen> full
+    COMMAND ${_ZC_FULLGAME_GEN_CMD} full
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    DEPENDS zc_fullgame_gen ${ZC_FULLGAME_ASSET_INPUTS}
+    DEPENDS ${_ZC_FULLGAME_GEN_DEP} ${ZC_FULLGAME_ASSET_INPUTS}
     COMMENT "Generating adaptive Full-Game manifest (.build/fullgame_full.rc, .build/zc_fullgame_full.inc)"
     VERBATIM
 )
 add_custom_target(ZcFullGameGen DEPENDS "${ZC_FULLGAME_RC}" "${ZC_FULLGAME_INC}")
 
-add_executable(zc_zdll_pack builder/zc_zdll_pack.c)
-set_target_properties(zc_zdll_pack PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-)
-if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(zc_zdll_pack PRIVATE -O2 -s -Wall -Wextra -Werror)
-    target_link_options(zc_zdll_pack PRIVATE -s)
+if(ZC_HOST_ZDLL_PACK)
+    set(_ZC_ZDLL_PACK_CMD "${ZC_HOST_ZDLL_PACK}")
+    set(_ZC_ZDLL_PACK_DEP "")
+else()
+    add_executable(zc_zdll_pack builder/zc_zdll_pack.c)
+    set_target_properties(zc_zdll_pack PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    )
+    if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(zc_zdll_pack PRIVATE -O2 -s -Wall -Wextra -Werror)
+        target_link_options(zc_zdll_pack PRIVATE -s)
+    endif()
+    target_link_libraries(zc_zdll_pack PRIVATE z)
+    set(_ZC_ZDLL_PACK_CMD "$<TARGET_FILE:zc_zdll_pack>")
+    set(_ZC_ZDLL_PACK_DEP zc_zdll_pack)
 endif()
-target_link_libraries(zc_zdll_pack PRIVATE z)
 
 set(ZC_PACKED_MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.build/packed_modules")
 set(ZC_FULL_PACK_MODULES
     zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextrapath zumaextracolor
     zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler
-    zumapriority zumablends zumapathattr zumaextraoption zumacolorblind
+    zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumaerrorreport
 )
 set(ZC_PACKED_ZDLL_OUTPUTS "")
 foreach(_mod IN LISTS ZC_FULL_PACK_MODULES)
     set(_in_dll "${CMAKE_CURRENT_SOURCE_DIR}/bin/modules/${_mod}.dll")
     set(_out_zdll "${ZC_PACKED_MODULES_DIR}/${_mod}.zdll")
-    set(_cmd_deps zc_zdll_pack)
+    set(_cmd_deps ${_ZC_ZDLL_PACK_DEP})
     if(TARGET ${_mod})
         set(_in_dll "$<TARGET_FILE:${_mod}>")
         list(APPEND _cmd_deps ${_mod})
@@ -243,7 +265,7 @@ foreach(_mod IN LISTS ZC_FULL_PACK_MODULES)
     add_custom_command(
         OUTPUT "${_out_zdll}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${ZC_PACKED_MODULES_DIR}"
-        COMMAND $<TARGET_FILE:zc_zdll_pack> pack "${_in_dll}" "${_out_zdll}"
+        COMMAND ${_ZC_ZDLL_PACK_CMD} pack "${_in_dll}" "${_out_zdll}"
         DEPENDS ${_cmd_deps}
         COMMENT "Packing ${_mod}.dll -> .build/packed_modules/${_mod}.zdll"
         VERBATIM
@@ -296,7 +318,7 @@ target_link_libraries(ZuCompleluxe PRIVATE
 add_dependencies(ZuCompleluxe ZcPackZdlls ZcFullGameGen ${ZC_CORE_SIDECAR_TARGETS})
 
 add_custom_command(TARGET ZuCompleluxe POST_BUILD
-    COMMAND $<TARGET_FILE:zc_zdll_pack> stamp $<TARGET_FILE:ZuCompleluxe>
+    COMMAND ${_ZC_ZDLL_PACK_CMD} stamp $<TARGET_FILE:ZuCompleluxe>
     COMMENT "Stamping PE TimeDateStamp and CheckSum on $<TARGET_FILE_NAME:ZuCompleluxe>"
     VERBATIM
 )

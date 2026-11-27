@@ -34,6 +34,15 @@ static uint32_t g_zrh_gaunt_frame_w_va = 0;
 static uint32_t g_zrh_gaunt_frame_h_va = 0;
 static uint32_t g_active_fs_cb_va = 0;
 static int      g_blitter_hooks_installed = 0;
+static char     g_blitter_native_lib_dir[1024] = {0};
+
+void zc_native_blitter_set_native_lib_dir(const char *native_lib_dir) {
+    if (native_lib_dir && native_lib_dir[0]) {
+        snprintf(g_blitter_native_lib_dir, sizeof(g_blitter_native_lib_dir), "%s", native_lib_dir);
+    } else {
+        g_blitter_native_lib_dir[0] = '\0';
+    }
+}
 
 #ifdef ZC_HOST_CLI
 static uint64_t g_blt_fast = 0, g_blt_pal8_fast = 0, g_blt_fb_patch = 0, g_blt_fb_range = 0, g_blt_fb_vt = 0, g_blt_fb_nolock = 0;
@@ -2352,6 +2361,14 @@ static inline uint32_t zbl_blend_pixel(int mode, uint32_t dst_px, uint32_t src_p
     return ((uint32_t)da << 24) | ((uint32_t)out_r << 16) | ((uint32_t)out_g << 8) | out_b;
 }
 
+static inline uint32_t zbl_scale_src_alpha(uint32_t s, int global_alpha) {
+    if (global_alpha >= 255) return s;
+    uint8_t sa = (uint8_t)(s >> 24);
+    if (sa == 0u || global_alpha <= 0) return 0u;
+    uint8_t eff_sa = zbl_div255((int)sa * global_alpha);
+    return ((uint32_t)eff_sa << 24) | (s & 0x00FFFFFFu);
+}
+
 #if defined(__aarch64__)
 static inline uint8x8_t neon_div255_u16(uint16x8_t v) {
     uint16x8_t t = vaddq_u16(v, vdupq_n_u16(128));
@@ -2396,9 +2413,10 @@ static inline uint8x8_t neon_blend_chan_8(int mode, uint8x8_t d, uint8x8_t s) {
     }
 }
 
-static void neon_blend_row32(uint32_t *dst, const uint32_t *src, int w, int mode) {
+static void neon_blend_row32(uint32_t *dst, const uint32_t *src, int w, int mode, int global_alpha) {
     int col = 0;
     uint8x8_t v255 = vdup_n_u8(255);
+    uint8x8_t vga  = vdup_n_u8((uint8_t)global_alpha);
     for (; col + 8 <= w; col += 8) {
         if (((src[col] | src[col+1] | src[col+2] | src[col+3] |
               src[col+4] | src[col+5] | src[col+6] | src[col+7]) & 0xFF000000u) == 0u) {
@@ -2407,6 +2425,9 @@ static void neon_blend_row32(uint32_t *dst, const uint32_t *src, int w, int mode
         uint8x8x4_t sp = vld4_u8((const uint8_t *)(src + col));
         uint8x8x4_t dp = vld4_u8((const uint8_t *)(dst + col));
         uint8x8_t sa = sp.val[3];
+        if (global_alpha < 255) {
+            sa = neon_div255_u16(vmull_u8(sa, vga));
+        }
         uint8x8_t inv = vsub_u8(v255, sa);
         uint8x8_t nonzero = vtst_u8(sa, v255);
 
@@ -2424,7 +2445,7 @@ static void neon_blend_row32(uint32_t *dst, const uint32_t *src, int w, int mode
         vst4_u8((uint8_t *)(dst + col), dp);
     }
     for (; col < w; ++col) {
-        uint32_t s = src[col];
+        uint32_t s = zbl_scale_src_alpha(src[col], global_alpha);
         if ((s >> 24) != 0u) dst[col] = zbl_blend_pixel(mode, dst[col], s);
     }
 }
@@ -2480,9 +2501,19 @@ static void hook_zumablends_blend_rect(ZcCpu *c) {
 
     BLIT_STAT(g_zbl_fast);
 
+    int32_t global_alpha = 255 - ((mode >> 8) & 0xFF);
+    mode &= 0xFF;
+    int32_t ok = 1;
+    if (global_alpha <= 0) {
+        c->eax = (uint32_t)ok;
+        uint32_t ret = zc_rd32(c->mem, c->esp);
+        c->esp += 4u;
+        c->eip = ret;
+        return;
+    }
+
     if (x1 + blit_w > surf_w) blit_w = surf_w - x1;
     if (y1 + blit_h > surf_h) blit_h = surf_h - y1;
-    int32_t ok = 1;
     if (blit_w > 0 && blit_h > 0) {
         int one_to_one = (dst_rw == src_rw && dst_rh == src_rh);
         int32_t src_sx = src_x + (x1 - draw_x);
@@ -2506,7 +2537,7 @@ static void hook_zumablends_blend_rect(ZcCpu *c) {
                     const uint32_t *src_row = src_bits + (size_t)(src_sy + row) * (size_t)img_w + src_sx;
 #if defined(__aarch64__)
                     if (is_neon_mode) {
-                        neon_blend_row32(dst_row, src_row, blit_w, mode);
+                        neon_blend_row32(dst_row, src_row, blit_w, mode, global_alpha);
                         continue;
                     }
 #endif
@@ -2517,12 +2548,12 @@ static void hook_zumablends_blend_rect(ZcCpu *c) {
                             continue;
                         }
                         for (int k = 0; k < 4; ++k, ++col) {
-                            uint32_t s = src_row[col];
+                            uint32_t s = zbl_scale_src_alpha(src_row[col], global_alpha);
                             if ((s >> 24) != 0u) dst_row[col] = zbl_blend_pixel(mode, dst_row[col], s);
                         }
                     }
                     for (; col < blit_w; ++col) {
-                        uint32_t s = src_row[col];
+                        uint32_t s = zbl_scale_src_alpha(src_row[col], global_alpha);
                         if ((s >> 24) != 0u) dst_row[col] = zbl_blend_pixel(mode, dst_row[col], s);
                     }
                 }
@@ -2537,7 +2568,8 @@ static void hook_zumablends_blend_rect(ZcCpu *c) {
                         int32_t sx_ = src_x + ((x1 + col - draw_x) * src_rw) / dst_rw;
                         if (sx_ < 0) sx_ = 0;
                         if (sx_ >= img_w) sx_ = img_w - 1;
-                        dst_row[col] = zbl_blend_pixel(mode, dst_row[col], src_row[sx_]);
+                        uint32_t s = zbl_scale_src_alpha(src_row[sx_], global_alpha);
+                        dst_row[col] = zbl_blend_pixel(mode, dst_row[col], s);
                     }
                 }
             }
@@ -3091,8 +3123,13 @@ static int ensure_libjpeg_loaded(void) {
     pthread_mutex_lock(&g_jpeg_init_mtx);
     if (!g_jpeg.attempted) {
         g_jpeg.attempted = 1;
-        void *h = dlopen("libjpeg.so", RTLD_NOW);
-        if (!h) h = dlopen("/data/data/com.termux/files/usr/lib/libjpeg.so", RTLD_NOW);
+        void *h = NULL;
+        if (g_blitter_native_lib_dir[0]) {
+            char path[1200];
+            snprintf(path, sizeof(path), "%s/libjpeg.so", g_blitter_native_lib_dir);
+            h = dlopen(path, RTLD_NOW);
+        }
+        if (!h) h = dlopen("libjpeg.so", RTLD_NOW);
         if (h) {
             g_jpeg.p_std_error         = (struct jpeg_error_mgr *(*)(struct jpeg_error_mgr *))dlsym(h, "jpeg_std_error");
             g_jpeg.p_CreateDecompress  = (void (*)(j_decompress_ptr, int, size_t))dlsym(h, "jpeg_CreateDecompress");
@@ -3705,8 +3742,13 @@ static int ensure_libpng_loaded(void) {
     pthread_mutex_lock(&g_png_init_mtx);
     if (!g_png.attempted) {
         g_png.attempted = 1;
-        void *h = dlopen("libpng16.so", RTLD_NOW);
-        if (!h) h = dlopen("/data/data/com.termux/files/usr/lib/libpng16.so", RTLD_NOW);
+        void *h = NULL;
+        if (g_blitter_native_lib_dir[0]) {
+            char path[1200];
+            snprintf(path, sizeof(path), "%s/libpng16.so", g_blitter_native_lib_dir);
+            h = dlopen(path, RTLD_NOW);
+        }
+        if (!h) h = dlopen("libpng16.so", RTLD_NOW);
         if (h) {
             g_png.p_create_read_struct  = dlsym(h, "png_create_read_struct");
             g_png.p_create_info_struct  = dlsym(h, "png_create_info_struct");
@@ -4122,14 +4164,22 @@ void zc_native_blitter_on_dll_loaded(ZcWin32Native *shim, const ZcNativePeImage 
             0x53, 0x81, 0xEC, 0x3C, 0x01, 0x00, 0x00, 0x8B,
             0x07, 0x8B, 0x35
         };
+        static const uint8_t sig_thumb_gcc15[] = {
+            0x55, 0x57, 0x56, 0x53, 0x81, 0xEC, 0x1C, 0x01, 0x00, 0x00,
+            0x8B, 0x84, 0x24, 0x30, 0x01, 0x00, 0x00,
+            0x89, 0x8C, 0x24, 0x80, 0x00, 0x00, 0x00,
+            0x89, 0x84, 0x24, 0xA4, 0x00, 0x00, 0x00
+        };
         for (uint32_t s = 0; s < img->section_count; ++s) {
             const ZcNativePeSection *sec = &img->sections[s];
             if (!(sec->chars & 0x20000000u) || sec->vsize < sizeof(sig_thumb) + 0xC0u ||
                 sec->va >= ZC_ARENA_SIZE) continue;
             const uint8_t *code = shim->arena.base + sec->va;
             size_t sz = sec->vsize;
-            for (size_t i = 0; i + sizeof(sig_thumb) + 0xC0u <= sz; ++i) {
-                if (code[i] == 0x57u && memcmp(code + i, sig_thumb, sizeof(sig_thumb)) == 0) {
+            for (size_t i = 0; i + sizeof(sig_thumb_gcc15) + 0xC0u <= sz; ++i) {
+                int match_legacy = (code[i] == 0x57u && memcmp(code + i, sig_thumb, sizeof(sig_thumb)) == 0);
+                int match_gcc15  = (!match_legacy && code[i] == 0x55u && memcmp(code + i, sig_thumb_gcc15, sizeof(sig_thumb_gcc15)) == 0);
+                if (match_legacy || match_gcc15) {
                     uint32_t fn_va = sec->va + (uint32_t)i;
                     for (size_t j = i + 0x60u; j + 9u <= i + 0xC0u; ++j) {
                         if (code[j] == 0xA1u && code[j + 5u] == 0x85u && code[j + 6u] == 0xC0u &&
@@ -4211,7 +4261,13 @@ void zc_native_blitter_on_dll_loaded(ZcWin32Native *shim, const ZcNativePeImage 
     } else if (strcasecmp(img->module_name, "zumablends.dll") == 0) {
         static const uint8_t sig[] = {
             0x57, 0x8D, 0x7C, 0x24, 0x08, 0x83, 0xE4, 0xF0,
-            0xFF, 0x77, 0xFC, 0x55, 0x89, 0xE5, 0x57, 0x56, 0x89, 0xC6, 0x53
+            0xFF, 0x77, 0xFC, 0x55, 0x89, 0xE5, 0x57, 0x56,
+            0x53, 0x89, 0xFB, 0x81, 0xEC, 0x8C, 0x00, 0x00, 0x00
+        };
+        static const uint8_t sig_gcc15[] = {
+            0x55, 0x57, 0x56, 0x53, 0x83, 0xEC, 0x7C,
+            0x8B, 0x9C, 0x24, 0xD8, 0x00, 0x00, 0x00,
+            0x89, 0x54, 0x24, 0x48, 0x89, 0xDF, 0xC1, 0xFF, 0x08
         };
         uint32_t found_va = 0;
         for (uint32_t s = 0; s < img->section_count && !found_va; ++s) {
@@ -4227,6 +4283,12 @@ void zc_native_blitter_on_dll_loaded(ZcWin32Native *shim, const ZcNativePeImage 
                 if (shim->arena.base[va] == sig[0] &&
                     zc_arena_is_va_committed(&shim->arena, va + sizeof(sig) - 1u) &&
                     memcmp(shim->arena.base + va, sig, sizeof(sig)) == 0) {
+                    found_va = va;
+                    break;
+                }
+                if (shim->arena.base[va] == sig_gcc15[0] &&
+                    zc_arena_is_va_committed(&shim->arena, va + sizeof(sig_gcc15) - 1u) &&
+                    memcmp(shim->arena.base + va, sig_gcc15, sizeof(sig_gcc15)) == 0) {
                     found_va = va;
                     break;
                 }
@@ -4270,10 +4332,12 @@ void zc_native_blitter_install(ZcWin32Native *shim) {
     if (g_syms.va_mem_fillrect)       zc_aot_register_native_hook(g_syms.va_mem_fillrect,       hook_MemoryImage_FillRect);
     if (g_syms.va_get_jpeg_image)     zc_aot_register_native_hook(g_syms.va_get_jpeg_image,     hook_GetJPEGImage);
     if (g_syms.va_get_png_image)      zc_aot_register_native_hook(g_syms.va_get_png_image,      hook_GetPNGImage);
+#ifdef __ANDROID__
     if (g_syms.va_opt_ctor)           zc_aot_register_native_hook(g_syms.va_opt_ctor,           hook_OptionsDialog_Ctor);
     if (g_syms.va_opt_cb_checked)     zc_aot_register_native_hook(g_syms.va_opt_cb_checked,     hook_OptionsDialog_CheckboxChecked);
     if (g_syms.va_finish_opt)         zc_aot_register_native_hook(g_syms.va_finish_opt,         hook_FinishOptionsDialog);
     if (g_syms.va_draw_cb_text)       zc_aot_register_native_hook(g_syms.va_draw_cb_text,       hook_DrawCheckboxText);
+#endif
     if (g_syms.va_png_filter_row)     zc_aot_register_native_hook(g_syms.va_png_filter_row,     hook_png_read_filter_row);
     if (g_syms.va_dd_stretch_blt)     zc_aot_register_native_hook(g_syms.va_dd_stretch_blt,     hook_DDImage_StretchBlt);
     if (g_syms.va_mem_stretch_blt)    zc_aot_register_native_hook(g_syms.va_mem_stretch_blt,    hook_MemoryImage_StretchBlt);

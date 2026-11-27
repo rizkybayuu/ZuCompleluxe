@@ -7,23 +7,55 @@ REPO_ROOT="$(cd "$COMPAT_DIR/.." && pwd)"
 PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
 ANDROID_JAR="${ANDROID_JAR:-$PREFIX_DIR/share/android-sdk/android-35/android.jar}"
 
+IS_LITE_ONLY_REPO=0
+if [ ! -f "$REPO_ROOT/src/zumawebploader.c" ] && [ ! -f "$REPO_ROOT/res/app.ico" ]; then
+    IS_LITE_ONLY_REPO=1
+fi
+
 DO_FULL=0
 DO_LITE=0
+DO_ZIP=1
 if [ $# -eq 0 ]; then
-    DO_FULL=1
-    DO_LITE=1
+    if [ "$IS_LITE_ONLY_REPO" -eq 1 ]; then
+        DO_FULL=0
+        DO_LITE=1
+    else
+        DO_FULL=1
+        DO_LITE=1
+    fi
 else
     for arg in "$@"; do
         case "$arg" in
             --full) DO_FULL=1 ;;
             --lite) DO_LITE=1 ;;
-            --all)  DO_FULL=1; DO_LITE=1 ;;
+            --all)
+                if [ "$IS_LITE_ONLY_REPO" -eq 1 ]; then
+                    DO_FULL=0
+                    DO_LITE=1
+                else
+                    DO_FULL=1
+                    DO_LITE=1
+                fi
+                ;;
+            --no-zip) DO_ZIP=0 ;;
             *)
-                echo "Unknown argument: $arg (use --full, --lite, or --all)" >&2
+                echo "Unknown argument: $arg (use --full, --lite, --all, or --no-zip)" >&2
                 exit 1
                 ;;
         esac
     done
+    if [ "$DO_FULL" -eq 0 ] && [ "$DO_LITE" -eq 0 ]; then
+        if [ "$IS_LITE_ONLY_REPO" -eq 1 ]; then
+            DO_LITE=1
+        else
+            DO_FULL=1
+            DO_LITE=1
+        fi
+    fi
+fi
+if [ "$IS_LITE_ONLY_REPO" -eq 1 ] && [ "$DO_FULL" -eq 1 ]; then
+    echo "ERROR: Lite-only repository detected ($REPO_ROOT): Full edition sources/assets are not present." >&2
+    exit 1
 fi
 
 if [ ! -f "$ANDROID_JAR" ]; then
@@ -34,11 +66,11 @@ fi
 BUILD_BASE="$SCRIPT_DIR/build"
 APP_VERSION="${APP_VERSION:-v0.8}"
 TOOLS_DIR="${TMPDIR:-/data/data/com.termux/files/usr/tmp}/zc_tools"
-RUNNER_DIR="$BUILD_BASE/runner"
-KEYSTORE="$BUILD_BASE/debug.keystore"
-RUNNER_TEMPLATE_APK="$RUNNER_DIR/runner_template.apk"
+KEYSTORE="${ANDROID_RELEASE_KEYSTORE:-$HOME/.zucompleluxe-release.keystore}"
+KEY_ALIAS="${ANDROID_KEY_ALIAS:-zucompleluxe}"
+KEY_PASS="${ANDROID_KEY_PASS:-zucompleluxe_rel_2026}"
 
-mkdir -p "$TOOLS_DIR" "$RUNNER_DIR"
+mkdir -p "$TOOLS_DIR" "$BUILD_BASE"
 
 echo "=== [TOOLS] Compiling zc_ico_tool ==="
 clang -O2 -Wall -Wextra -DZC_HOST_CLI \
@@ -275,44 +307,17 @@ print(f"Verified Android ELF cleanliness in {so_dir} ({len(files)} libs: {', '.j
 PYEOF
 }
 
-build_runner_template() {
-    echo "=== [RUNNER] Building Zuma Deluxe runner_template.apk ==="
-    rm -rf "$RUNNER_DIR"
-    mkdir -p "$RUNNER_DIR/res_src/mipmap-xxxhdpi-v4" \
-             "$RUNNER_DIR/res_src/mipmap-anydpi-v26" \
-             "$RUNNER_DIR/res_src/drawable" \
-             "$RUNNER_DIR/res_out" \
-             "$RUNNER_DIR/gen" "$RUNNER_DIR/classes" "$RUNNER_DIR/dex" \
-             "$RUNNER_DIR/obj" "$RUNNER_DIR/apk_stage/lib/arm64-v8a" \
-             "$RUNNER_DIR/apk_stage/assets"
-
-    build_placeholder_png "$RUNNER_DIR/res_src/mipmap-xxxhdpi-v4/ic_launcher.png"
-    "$TOOLS_DIR/zc_ico_tool" --pad-adaptive \
-        "$RUNNER_DIR/res_src/mipmap-xxxhdpi-v4/ic_launcher.png" \
-        "$RUNNER_DIR/res_src/mipmap-xxxhdpi-v4/ic_launcher_foreground.png"
-    cp "$SCRIPT_DIR/runner/res/drawable/ic_launcher_background.xml" \
-       "$RUNNER_DIR/res_src/drawable/ic_launcher_background.xml"
-    cp "$SCRIPT_DIR/runner/res/mipmap-anydpi-v26/ic_launcher.xml" \
-       "$RUNNER_DIR/res_src/mipmap-anydpi-v26/ic_launcher.xml"
-
-    aapt2 compile --no-crunch --dir "$RUNNER_DIR/res_src" -o "$RUNNER_DIR/res_out/res.zip"
-    aapt2 link \
-        -o "$RUNNER_DIR/base.apk_" \
-        --manifest "$SCRIPT_DIR/runner/AndroidManifest.xml" \
-        -I "$ANDROID_JAR" \
-        --java "$RUNNER_DIR/gen" \
-        "$RUNNER_DIR/res_out/res.zip"
-
-    local JAVA_FILES CLASS_FILES
-    JAVA_FILES=$(find "$SCRIPT_DIR/runner/java" "$RUNNER_DIR/gen" -name "*.java")
-    javac --release 8 -Xlint:-options -cp "$ANDROID_JAR" -d "$RUNNER_DIR/classes" $JAVA_FILES
-    CLASS_FILES=$(find "$RUNNER_DIR/classes" -name "*.class")
-    d8 --min-api 26 --lib "$ANDROID_JAR" --output "$RUNNER_DIR/dex" $CLASS_FILES
+build_runner_so() {
+    local LITE_RUNNER_FLAG="$1"
+    local BUILD_ROOT="$2"
+    mkdir -p "$BUILD_ROOT/obj_runner" "$BUILD_ROOT/apk_stage/lib/arm64-v8a"
 
     local C_SOURCES=(
         "$COMPAT_DIR/common/zc_vfs.c"
         "$COMPAT_DIR/common/zc_curv.c"
         "$COMPAT_DIR/native_runtime/zc_native_cpu.c"
+        "$COMPAT_DIR/native_runtime/zc_elf_emit.c"
+        "$COMPAT_DIR/native_runtime/zc_aot_loader.c"
         "$COMPAT_DIR/native_runtime/zc_arm64_jit.c"
         "$COMPAT_DIR/native_runtime/zc_guest_resolver.c"
         "$COMPAT_DIR/native_runtime/zc_pe_loader_native.c"
@@ -320,38 +325,43 @@ build_runner_template() {
         "$COMPAT_DIR/native_runtime/zc_win32_native.c"
         "$COMPAT_DIR/native_runtime/zc_native_runner.c"
         "$COMPAT_DIR/native_runtime/zc_native_blitter_inject.c"
-        "$COMPAT_DIR/native_runtime/zc_native_webp_inject.c"
         "$SCRIPT_DIR/runner/jni/zuma_runner_jni.c"
         "$SCRIPT_DIR/jni/zc_audio_openmpt.c"
     )
+    if [ "$LITE_RUNNER_FLAG" -eq 0 ]; then
+        C_SOURCES+=("$COMPAT_DIR/native_runtime/zc_native_webp_inject.c")
+    fi
     for src_path in "${C_SOURCES[@]}"; do
         local base_name
         base_name="$(basename "${src_path%.c}")"
         clang --target=aarch64-linux-android26 \
             -std=c11 -O2 -fPIC -fno-strict-aliasing -Wall -Wextra \
             -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable \
-            -DZUCOMPLELUXE_EDITION_LITE=0 \
+            -DZUCOMPLELUXE_EDITION_LITE="$LITE_RUNNER_FLAG" \
             -I"$COMPAT_DIR/common" \
             -I"$COMPAT_DIR/native_runtime" \
             -I"$SCRIPT_DIR/jni" \
             -I"$PREFIX_DIR/include" \
             -c "$src_path" \
-            -o "$RUNNER_DIR/obj/$base_name.o"
+            -o "$BUILD_ROOT/obj_runner/$base_name.o"
     done
 
     local RT_BUILTINS
     RT_BUILTINS=$(clang --target=aarch64-linux-android26 -print-libgcc-file-name)
-    local RUNNER_SO="$RUNNER_DIR/apk_stage/lib/arm64-v8a/libzumarunner.so"
-    rm -f "$RUNNER_DIR/apk_stage/lib/arm64-v8a/libzuma_recomp.so" \
-          "$RUNNER_DIR/apk_stage/lib/arm64-v8a/libmods_recomp.so"
+    local RUNNER_SO="$BUILD_ROOT/apk_stage/lib/arm64-v8a/libzumarunner.so"
+
+    local WEBP_LINK=()
+    if [ "$LITE_RUNNER_FLAG" -eq 0 ]; then
+        WEBP_LINK=("$PREFIX_DIR/lib/libwebpdecoder.so")
+    fi
 
     ld.lld -shared -soname libzumarunner.so --export-dynamic -z noexecstack --eh-frame-hdr --hash-style=gnu -s --no-undefined \
         -o "$RUNNER_SO" \
         "$PREFIX_DIR/lib/crtbegin_so.o" \
-        "$RUNNER_DIR/obj/"*.o \
+        "$BUILD_ROOT/obj_runner/"*.o \
         "$RT_BUILTINS" \
         "$PREFIX_DIR/lib/libunwind.a" \
-        "$PREFIX_DIR/lib/libwebpdecoder.so" \
+        "${WEBP_LINK[@]}" \
         /system/lib64/libz.so \
         /system/lib64/libandroid.so \
         /system/lib64/liblog.so \
@@ -363,15 +373,9 @@ build_runner_template() {
         /system/lib64/libc.so \
         "$PREFIX_DIR/lib/crtend_so.o"
 
-    if readelf -d "$RUNNER_SO" | grep -q "/data/data/com.termux"; then
-        echo "ERROR: Termux RUNPATH leaked into $RUNNER_SO" >&2
-        exit 1
+    if [ "$LITE_RUNNER_FLAG" -eq 0 ]; then
+        cp -L "$PREFIX_DIR/lib/libwebpdecoder.so" "$BUILD_ROOT/apk_stage/lib/arm64-v8a/libwebpdecoder.so"
     fi
-
-    cp -L "$PREFIX_DIR/lib/libwebpdecoder.so" "$RUNNER_DIR/apk_stage/lib/arm64-v8a/libwebpdecoder.so"
-    cp -L "$PREFIX_DIR/lib/libjpeg.so"        "$RUNNER_DIR/apk_stage/lib/arm64-v8a/libjpeg.so"
-    cp -L "$PREFIX_DIR/lib/libpng16.so"       "$RUNNER_DIR/apk_stage/lib/arm64-v8a/libpng16.so"
-    cp -L "$PREFIX_DIR/lib/libz.so.1"         "$RUNNER_DIR/apk_stage/lib/arm64-v8a/libz1.so"
     local OPENMPT_DEPS=(
         libmpg123.so
         libogg.so
@@ -381,56 +385,16 @@ build_runner_template() {
         libopenmpt.so
     )
     for lib in "${OPENMPT_DEPS[@]}"; do
-        cp -L "$PREFIX_DIR/lib/$lib" "$RUNNER_DIR/apk_stage/lib/arm64-v8a/$lib"
+        cp -L "$PREFIX_DIR/lib/$lib" "$BUILD_ROOT/apk_stage/lib/arm64-v8a/$lib"
     done
-
-    sanitize_android_so "$RUNNER_DIR/apk_stage/lib/arm64-v8a/"*.so
-    verify_android_so_dir "$RUNNER_DIR/apk_stage/lib/arm64-v8a"
-    rm -rf "$TOOLS_DIR/dlopen_stage_runner"
-    mkdir -p "$TOOLS_DIR/dlopen_stage_runner"
-    cp "$RUNNER_DIR/apk_stage/lib/arm64-v8a/"*.so "$TOOLS_DIR/dlopen_stage_runner/"
-    chmod 755 "$TOOLS_DIR/dlopen_stage_runner/"*.so
-    env -i LD_LIBRARY_PATH="$TOOLS_DIR/dlopen_stage_runner" \
-        "$TOOLS_DIR/dlopen_check" \
-        "$TOOLS_DIR/dlopen_stage_runner/libzumarunner.so" \
-        "$TOOLS_DIR/dlopen_stage_runner/libopenmpt.so" \
-        "$TOOLS_DIR/dlopen_stage_runner/libjpeg.so" \
-        "$TOOLS_DIR/dlopen_stage_runner/libpng16.so"
-    rm -rf "$TOOLS_DIR/dlopen_stage_runner"
-
-    cat > "$RUNNER_DIR/apk_stage/assets/zc_launch_config.txt" <<'EOF'
-game_dir=
-mode=full_game
-edition=full
-EOF
-
-    python3 - "$RUNNER_DIR/base.apk_" "$RUNNER_DIR/dex/classes.dex" \
-              "$RUNNER_DIR/apk_stage" "$RUNNER_TEMPLATE_APK" <<'PYEOF'
-import os, sys, zipfile
-base_apk, dex_path, stage_dir, out_apk = sys.argv[1:5]
-with zipfile.ZipFile(base_apk, "r") as zin, zipfile.ZipFile(out_apk, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-    for item in zin.infolist():
-        if item.filename == "resources.arsc" or item.filename.endswith(".png"):
-            zi = zipfile.ZipInfo(item.filename)
-            zi.compress_type = zipfile.ZIP_STORED
-            zout.writestr(zi, zin.read(item.filename))
-        else:
-            zout.writestr(item, zin.read(item.filename))
-    zout.write(dex_path, "classes.dex")
-    for dp, _, fns in os.walk(stage_dir):
-        for fn in sorted(fns):
-            full = os.path.join(dp, fn)
-            arc = os.path.relpath(full, stage_dir).replace("\\", "/")
-            zout.write(full, arc)
-PYEOF
-    ls -lh "$RUNNER_TEMPLATE_APK"
 }
 
 if [ ! -f "$KEYSTORE" ]; then
+    mkdir -p "$(dirname "$KEYSTORE")"
     keytool -genkeypair -v -keystore "$KEYSTORE" \
-        -storepass android -alias androiddebugkey -keypass android \
+        -storepass "$KEY_PASS" -alias "$KEY_ALIAS" -keypass "$KEY_PASS" \
         -keyalg RSA -keysize 2048 -validity 10000 \
-        -dname "CN=ZuCompleluxe Debug,O=ZuCompleluxe,C=ID" >/dev/null 2>&1
+        -dname "CN=Rizky Bayuu,OU=ZuCompleluxe,O=ZuCompleluxe,C=ID" >/dev/null 2>&1
 fi
 
 build_patcher_apk() {
@@ -482,7 +446,8 @@ assert fw >= w and fh >= h, f"{ed}: invalid padded foreground dims {fw}x{fh}"
 print(f"Verified {ed} icons: legacy={actual}, adaptive_fg={fw}x{fh}")
 PYEOF
 
-    sed "s/package=\"com.rizkybayuu.zucompleluxe\"/package=\"$PKG_NAME\"/" \
+    sed -e "s/package=\"com.rizkybayuu.zucompleluxe\"/package=\"$PKG_NAME\"/" \
+        -e "s/android:taskAffinity=\"com.rizkybayuu.zucompleluxe.game\"/android:taskAffinity=\"${PKG_NAME}.game\"/" \
         "$SCRIPT_DIR/patcher/AndroidManifest.xml" > "$BUILD_ROOT/AndroidManifest.xml"
 
     cat > "$BUILD_ROOT/res_src/values/strings.xml" <<EOF
@@ -501,10 +466,12 @@ EOF
         "$BUILD_ROOT/res_out/res.zip"
 
     local JAVA_FILES CLASS_FILES
-    JAVA_FILES=$(find "$SCRIPT_DIR/patcher/java" "$BUILD_ROOT/gen" -name "*.java")
+    JAVA_FILES=$(find "$SCRIPT_DIR/patcher/java" "$SCRIPT_DIR/runner/java" "$BUILD_ROOT/gen" -name "*.java" ! -name "ApkBuilderSigner.java")
     javac --release 8 -Xlint:-options -cp "$ANDROID_JAR" -d "$BUILD_ROOT/classes" $JAVA_FILES
     CLASS_FILES=$(find "$BUILD_ROOT/classes" -name "*.class")
     d8 --min-api 26 --lib "$ANDROID_JAR" --output "$BUILD_ROOT/dex" $CLASS_FILES
+
+    build_runner_so "$LITE_FLAG" "$BUILD_ROOT"
 
     local C_SOURCES=(
         "$COMPAT_DIR/common/zc_vfs.c"
@@ -512,6 +479,10 @@ EOF
         "$COMPAT_DIR/common/zc_ico_extract.c"
         "$COMPAT_DIR/common/zc_android_image_scaler.c"
         "$COMPAT_DIR/common/zc_android_pe_patcher.c"
+        "$COMPAT_DIR/native_runtime/zc_elf_emit.c"
+        "$COMPAT_DIR/native_runtime/zc_arm64_emit.c"
+        "$COMPAT_DIR/native_runtime/zc_x86_64_emit.c"
+        "$COMPAT_DIR/native_runtime/zc_aot_compiler.c"
         "$REPO_ROOT/src/app/zc_pe_core.c"
         "$REPO_ROOT/src/app/zc_pe_upx.c"
         "$REPO_ROOT/src/app/zc_site_resolver.c"
@@ -527,11 +498,12 @@ EOF
         local base_name
         base_name="$(basename "${src_path%.c}")"
         clang --target=aarch64-linux-android26 \
-            -std=c99 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \
+            -std=c11 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \
             -Wno-unused-variable -Wno-sign-compare -Wno-missing-field-initializers \
             -DZUCOMPLELUXE_EDITION_LITE="$LITE_FLAG" \
             -I"$COMPAT_DIR/common/win32_pe_compat" \
             -I"$COMPAT_DIR/common" \
+            -I"$COMPAT_DIR/native_runtime" \
             -I"$REPO_ROOT/src/app" \
             -I"$SCRIPT_DIR/patcher/jni" \
             -I"$PREFIX_DIR/include" \
@@ -579,7 +551,15 @@ EOF
         "$TOOLS_DIR/dlopen_stage_$EDITION/libzupatcher.so"
     rm -rf "$TOOLS_DIR/dlopen_stage_$EDITION"
 
-    cp "$RUNNER_TEMPLATE_APK" "$BUILD_ROOT/apk_stage/assets/runner_template.apk"
+    local ED_TAG="full"
+    if [ "$LITE_FLAG" -eq 1 ]; then
+        ED_TAG="lite"
+    fi
+    cat > "$BUILD_ROOT/apk_stage/assets/zc_launch_config.txt" <<EOF
+game_dir=
+mode=full_game
+edition=$ED_TAG
+EOF
     cp "$REPO_ROOT/res/fonts/"*.ttf "$BUILD_ROOT/apk_stage/assets/fonts/"
 
     echo "=== [$EDITION] Staging sidecar DLL modules (lite=$LITE_FLAG) ==="
@@ -600,6 +580,9 @@ lite_dlls = {
     "zumapathattr.dll",
     "zumaextraoption.dll",
     "zumacolorblind.dll",
+    "zumaerrorreport.dll",
+    "zumaextrapath.dll",
+    "zumaextracolor.dll",
 }
 os.makedirs(dst_dir, exist_ok=True)
 count = 0
@@ -615,7 +598,7 @@ with zipfile.ZipFile(zip_path, "r") as z:
             f.write(z.read(name))
         count += 1
 
-expected = 11 if lite_flag else 17
+expected = 14 if lite_flag else 18
 assert count == expected, f"Expected {expected} modules for lite={lite_flag}, extracted {count}"
 print(f"Staged {count} sidecar DLLs in assets/modules/")
 PYEOF
@@ -624,7 +607,7 @@ PYEOF
         cp -r "$REPO_ROOT/assets/patch-only" "$BUILD_ROOT/apk_stage/assets/"
         cp -r "$REPO_ROOT/assets/full-game" "$BUILD_ROOT/apk_stage/assets/"
     else
-        echo "=== [$EDITION] Filtering authentic Lite assets (excluding WebP, transitions/, 12-ball spheres) ==="
+        echo "=== [$EDITION] Filtering authentic Lite assets (excluding WebP & transitions/) ==="
         python3 - "$REPO_ROOT/assets" "$BUILD_ROOT/apk_stage/assets" "$BUILD_BASE/lite_fullgame_cache" <<'PYEOF'
 import os, shutil, subprocess, sys
 
@@ -646,22 +629,34 @@ lite_po_files = [
     "images/_baSymbol.jpg",
     "images/_baDotSymbol.jpg",
     "images/zumacompleluxelogo.png",
+    "images/baBallBlack.gif",
+    "images/baBallBrown.gif",
+    "images/baBallCream.gif",
+    "images/baBallCyan.gif",
+    "images/baBallNavy.gif",
+    "images/baBallOrange.gif",
 ]
 for rel in lite_po_files:
     sp = os.path.join(po_src, rel)
+    if not os.path.isfile(sp) and rel.startswith("images/"):
+        alt = os.path.join(po_src, "media", rel[len("images/"):])
+        if os.path.isfile(alt):
+            sp = alt
     if os.path.isfile(sp):
         dp = os.path.join(po_dst, rel)
         os.makedirs(os.path.dirname(dp), exist_ok=True)
         shutil.copy2(sp, dp)
-img_src = os.path.join(po_src, "images")
-if os.path.isdir(img_src):
-    for fn in os.listdir(img_src):
-        low = fn.lower()
-        if (low.startswith("menubar_") or low.startswith("_menubar_")) and low.endswith(".png"):
-            sp = os.path.join(img_src, fn)
-            dp = os.path.join(po_dst, "images", fn)
-            os.makedirs(os.path.dirname(dp), exist_ok=True)
-            shutil.copy2(sp, dp)
+for sub_img in ("images", "media"):
+    img_src = os.path.join(po_src, sub_img)
+    if os.path.isdir(img_src):
+        for fn in os.listdir(img_src):
+            low = fn.lower()
+            if (low.startswith("menubar_") or low.startswith("_menubar_")) and low.endswith(".png"):
+                sp = os.path.join(img_src, fn)
+                dp = os.path.join(po_dst, "images", fn)
+                if not os.path.isfile(dp):
+                    os.makedirs(os.path.dirname(dp), exist_ok=True)
+                    shutil.copy2(sp, dp)
 
 # 2. full-game: mirror builder/zc_fullgame_gen.c lite (skip transitions/ and convert .webp frame 0 -> .png if no .png sibling)
 fg_src = os.path.join(src_root, "full-game")
@@ -716,6 +711,8 @@ import os, sys, zipfile
 base_apk, dex_path, stage_dir, out_apk = sys.argv[1:5]
 with zipfile.ZipFile(base_apk, "r") as zin, zipfile.ZipFile(out_apk, "w", compression=zipfile.ZIP_DEFLATED) as zout:
     for item in zin.infolist():
+        if item.filename.startswith("META-INF/"):
+            continue
         if item.filename == "resources.arsc" or item.filename.endswith(".png"):
             zi = zipfile.ZipInfo(item.filename)
             zi.compress_type = zipfile.ZIP_STORED
@@ -727,29 +724,24 @@ with zipfile.ZipFile(base_apk, "r") as zin, zipfile.ZipFile(out_apk, "w", compre
         for fn in sorted(fns):
             full = os.path.join(dp, fn)
             arc = os.path.relpath(full, stage_dir).replace("\\", "/")
-            if arc == "assets/runner_template.apk":
-                zi = zipfile.ZipInfo(arc)
-                zi.compress_type = zipfile.ZIP_STORED
-                with open(full, "rb") as f:
-                    zout.writestr(zi, f.read())
-            else:
-                zout.write(full, arc)
+            zout.write(full, arc)
 PYEOF
 
     zipalign -f -p 4 "$BUILD_ROOT/unaligned.apk" "$BUILD_ROOT/aligned.apk"
     apksigner sign \
+        --v1-signing-enabled false \
+        --v2-signing-enabled true \
+        --v3-signing-enabled true \
         --ks "$KEYSTORE" \
-        --ks-pass pass:android \
-        --ks-key-alias androiddebugkey \
-        --key-pass pass:android \
+        --ks-pass "pass:$KEY_PASS" \
+        --ks-key-alias "$KEY_ALIAS" \
+        --key-pass "pass:$KEY_PASS" \
         --out "$OUT_APK" \
         "$BUILD_ROOT/aligned.apk"
 
-    apksigner verify --verbose "$OUT_APK" | tail -n 8
+    apksigner verify --print-certs --verbose "$OUT_APK" | head -n 14
     ls -lh "$OUT_APK"
 }
-
-build_runner_template
 
 package_release_zip() {
     local APK_NAME="$1"
@@ -783,17 +775,21 @@ if [ "$DO_FULL" -eq 1 ]; then
     rm -f "$BUILD_BASE/ZuCompleluxe-v0.8-arm64.apk"
     build_patcher_apk "full" 0 "com.rizkybayuu.zucompleluxe" "ZuCompleluxe" \
         "$REPO_ROOT/res/app.ico" "128x128" "ZuCompleluxe.apk"
-    package_release_zip "ZuCompleluxe.apk" "ZuCompleluxe-${APP_VERSION}-android.zip"
+    if [ "$DO_ZIP" -eq 1 ]; then
+        package_release_zip "ZuCompleluxe.apk" "ZuCompleluxe-${APP_VERSION}-android.zip"
+    fi
 fi
 
 if [ "$DO_LITE" -eq 1 ]; then
     rm -f "$BUILD_BASE/ZuCompleluxe-lite-v0.8-arm64.apk"
     build_patcher_apk "lite" 1 "com.rizkybayuu.zucompleluxe.lite" "ZuCompleluxe Lite" \
         "$REPO_ROOT/res/app_lite.ico" "256x256" "ZuCompleluxe-lite.apk"
-    package_release_zip "ZuCompleluxe-lite.apk" "ZuCompleluxe-lite-${APP_VERSION}-android.zip"
+    if [ "$DO_ZIP" -eq 1 ]; then
+        package_release_zip "ZuCompleluxe-lite.apk" "ZuCompleluxe-lite-${APP_VERSION}-android.zip"
+    fi
 fi
 
-if [ "$DO_FULL" -eq 1 ] && [ "$DO_LITE" -eq 1 ]; then
+if [ "$DO_FULL" -eq 1 ] && [ "$DO_LITE" -eq 1 ] && [ "$DO_ZIP" -eq 1 ]; then
     echo ""
     echo "=== [ASSERT] Verifying Full vs Lite APKs, Icons, and Release ZIPs ==="
     python3 - "$BUILD_BASE/ZuCompleluxe.apk" \
@@ -864,19 +860,17 @@ full_only_dlls = {
     "assets/modules/zumawebpplayer.dll",
     "assets/modules/zumaoverlay.dll",
     "assets/modules/zumatransition.dll",
-    "assets/modules/zumaextrapath.dll",
-    "assets/modules/zumaextracolor.dll",
 }
 assert len(full_mods) == 17, f"Full must have 17 modules, found {len(full_mods)}"
-assert len(lite_mods) == 11, f"Lite must have 11 modules, found {len(lite_mods)}"
-assert not any(m.lower() in full_only_dlls for m in lite_mods), f"Lite must not include full-only DLLs: {lite_mods}"
+assert len(lite_mods) == 13, f"Lite must have 13 modules, found {len(lite_mods)}"
+assert not any(m.lower() in full_only_dlls for m in lite_mods), f"Lite must not include WebP/overlay/transition DLLs: {lite_mods}"
 assert not lite_webp, f"Lite must have 0 .webp files, found {lite_webp[:5]}"
 assert not lite_trans, f"Lite must have 0 transitions/, found {lite_trans[:5]}"
-assert not lite_extra_balls, f"Lite must have 0 baBall*, found {lite_extra_balls[:5]}"
+assert len(lite_extra_balls) == 6, f"Lite must include 6 extra baBall*.gif spheres, found {lite_extra_balls}"
 assert not lite_ov_tr, f"Lite must omit overlay.xml/transitions.xml, found {lite_ov_tr}"
 full_webp = [n for n in full_names if n.lower().endswith(".webp")]
 assert len(full_webp) > 0, "Full must include .webp full-game assets"
-print(f"PASS: Full ({len(full_mods)} DLLs) & Lite ({len(lite_mods)} DLLs, 0 WebP/transitions/12-ball) verified ({len(lite_names)} vs {len(full_names)} zip entries).")
+print(f"PASS: Full ({len(full_mods)} DLLs) & Lite ({len(lite_mods)} DLLs, {len(lite_extra_balls)} extra balls, 0 WebP/transitions/overlay) verified ({len(lite_names)} vs {len(full_names)} zip entries).")
 
 for zpath, expected_apk in ((full_zip, "ZuCompleluxe.apk"), (lite_zip, "ZuCompleluxe-lite.apk")):
     with zipfile.ZipFile(zpath, "r") as zp:
