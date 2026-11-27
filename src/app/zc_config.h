@@ -49,6 +49,10 @@ extern zc_patch_preset_t g_zc_presets[ZC_MAX_PRESETS];
 extern int g_zc_preset_count;
 extern int g_zc_active_preset;
 
+bool zc_is_win10_dark_mode_supported(void);
+bool zc_is_win11_or_later(void);
+HRESULT zc_dwm_set_window_attribute(HWND hwnd, DWORD attr, LPCVOID val, DWORD cb);
+HRESULT zc_uxtheme_set_window_theme(HWND hwnd, LPCWSTR subapp, LPCWSTR subid);
 bool is_system_dark_mode(void);
 void update_window_theme_attributes(HWND hwnd, bool is_dark);
 void apply_control_dark_mode(HWND hwnd_ctrl, bool is_dark);
@@ -106,9 +110,10 @@ int  zc_safeguard_count_muted(void);
 const char *zc_safeguard_get_name(int idx);
 void zc_safeguard_beep(UINT beep_type);
 
-/* Settings & Preferences and Patch Presets Modals */
+/* Settings & Preferences, Patch Presets, and Game Folder Path Modals */
 void zc_show_preferences_dialog(HWND parent_hwnd);
 void zc_show_presets_dialog(HWND parent_hwnd);
+bool zc_show_dir_path_dialog(HWND parent_hwnd, const char *cur_dir, char *out_dir, size_t out_sz);
 
 #ifdef __cplusplus
 }

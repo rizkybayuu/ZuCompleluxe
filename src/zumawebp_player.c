@@ -11,6 +11,12 @@
 #include <windows.h>
 #endif
 
+#if defined(__GNUC__) && defined(__i386__)
+#define ZC_ALIGN_STACK __attribute__((force_align_arg_pointer))
+#else
+#define ZC_ALIGN_STACK
+#endif
+
 #define MIN_FRAME_MS 10
 
 typedef struct {
@@ -172,7 +178,7 @@ static inline __attribute__((target("sse2"), always_inline)) __m128i wp_sse2_div
     return _mm_srli_epi16(_mm_add_epi16(t, _mm_srli_epi16(t, 8)), 8);
 }
 
-static __attribute__((target("sse2"))) void blend_over_rect_sse2(
+static __attribute__((target("sse2"))) ZC_ALIGN_STACK void blend_over_rect_sse2(
     uint32_t *canvas, int cw, int fx, int fy, int fw, int fh, const uint32_t *src)
 {
     const __m128i zero   = _mm_setzero_si128();
@@ -527,7 +533,7 @@ static int decode_to_target_on_work(WebpPlayer *p, uint32_t want, int check_abor
 }
 
 #ifdef _WIN32
-static DWORD WINAPI wp_worker_proc(LPVOID param)
+static ZC_ALIGN_STACK DWORD WINAPI wp_worker_proc(LPVOID param)
 {
     WebpPlayer *p = (WebpPlayer *)param;
     for (;;) {
@@ -975,3 +981,86 @@ int wp_update(WebpPlayer *p, uint32_t now_ms)
     }
     return 1;
 }
+
+#ifdef _WIN32
+/* ========================================================================= */
+/* Windows XP Compatible Single-Threaded libwebp Worker Interface Override   */
+/* Prevents libwebpdecoder.a(thread_utils.c.obj) from linking Vista+ APIs    */
+/* (InitializeCriticalSectionEx / InitializeConditionVariable / etc.).       */
+/* ========================================================================= */
+typedef int (*ZC_WebPWorkerHook)(void *, void *);
+
+typedef struct {
+    void *impl_;
+    int status_;
+    ZC_WebPWorkerHook hook;
+    void *data1;
+    void *data2;
+    int had_error;
+} ZC_WebPWorker;
+
+typedef struct {
+    void (*Init)(ZC_WebPWorker *const worker);
+    int  (*Reset)(ZC_WebPWorker *const worker);
+    int  (*Sync)(ZC_WebPWorker *const worker);
+    void (*Launch)(ZC_WebPWorker *const worker);
+    void (*Execute)(ZC_WebPWorker *const worker);
+    void (*End)(ZC_WebPWorker *const worker);
+} ZC_WebPWorkerInterface;
+
+static void zc_webp_worker_init(ZC_WebPWorker *const worker) {
+    if (worker) {
+        memset(worker, 0, sizeof(*worker));
+    }
+}
+
+static int zc_webp_worker_sync(ZC_WebPWorker *const worker) {
+    return worker ? !worker->had_error : 1;
+}
+
+static int zc_webp_worker_reset(ZC_WebPWorker *const worker) {
+    if (!worker) return 0;
+    worker->had_error = 0;
+    worker->status_ = 1;
+    return 1;
+}
+
+static void zc_webp_worker_execute(ZC_WebPWorker *const worker) {
+    if (worker && worker->hook) {
+        worker->had_error |= !worker->hook(worker->data1, worker->data2);
+    }
+}
+
+static void zc_webp_worker_launch(ZC_WebPWorker *const worker) {
+    zc_webp_worker_execute(worker);
+}
+
+static void zc_webp_worker_end(ZC_WebPWorker *const worker) {
+    if (worker) {
+        worker->status_ = 0;
+    }
+}
+
+static ZC_WebPWorkerInterface s_zc_webp_worker_iface = {
+    zc_webp_worker_init,
+    zc_webp_worker_reset,
+    zc_webp_worker_sync,
+    zc_webp_worker_launch,
+    zc_webp_worker_execute,
+    zc_webp_worker_end
+};
+
+const ZC_WebPWorkerInterface *WebPGetWorkerInterface(void) {
+    return &s_zc_webp_worker_iface;
+}
+
+int WebPSetWorkerInterface(const ZC_WebPWorkerInterface *const winterface) {
+    if (!winterface || !winterface->Init || !winterface->Reset ||
+        !winterface->Sync || !winterface->Launch || !winterface->Execute ||
+        !winterface->End) {
+        return 0;
+    }
+    s_zc_webp_worker_iface = *winterface;
+    return 1;
+}
+#endif

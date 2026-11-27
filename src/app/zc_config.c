@@ -4,8 +4,6 @@
 #include "zc_update.h"
 #include "../zuma_conf_path.h"
 #include <shlobj.h>
-#include <dwmapi.h>
-#include <uxtheme.h>
 #include <aclapi.h>
 #ifndef ZC_BUILD_LITE
 #include <wincred.h>
@@ -136,7 +134,94 @@ typedef enum {
 typedef PreferredAppMode(WINAPI *pfnSetPreferredAppMode)(PreferredAppMode appMode);
 typedef void(WINAPI *pfnFlushMenuThemes)(void);
 
+static void zc_get_os_version(DWORD *out_maj, DWORD *out_min, DWORD *out_bld) {
+    static LONG s_init = 0;
+    static DWORD s_maj = 5, s_min = 1, s_bld = 2600;
+    if (InterlockedCompareExchange(&s_init, 1, 0) == 0) {
+        HMODULE hNtdll = GetModuleHandleA("ntdll.dll");
+        if (hNtdll) {
+            typedef struct {
+                ULONG dwOSVersionInfoSize;
+                ULONG dwMajorVersion;
+                ULONG dwMinorVersion;
+                ULONG dwBuildNumber;
+                ULONG dwPlatformId;
+                WCHAR szCSDVersion[128];
+            } ZC_RTL_OSVERSIONINFOW;
+            typedef LONG (WINAPI *pfnRtlGetVersion)(ZC_RTL_OSVERSIONINFOW *);
+            pfnRtlGetVersion pRtlGetVersion = (pfnRtlGetVersion)(void*)GetProcAddress(hNtdll, "RtlGetVersion");
+            if (pRtlGetVersion) {
+                ZC_RTL_OSVERSIONINFOW vi;
+                memset(&vi, 0, sizeof(vi));
+                vi.dwOSVersionInfoSize = sizeof(vi);
+                if (pRtlGetVersion(&vi) == 0) {
+                    s_maj = vi.dwMajorVersion;
+                    s_min = vi.dwMinorVersion;
+                    s_bld = vi.dwBuildNumber;
+                }
+            }
+        }
+        InterlockedExchange(&s_init, 2);
+    } else {
+        while (s_init == 1) Sleep(0);
+    }
+    if (out_maj) *out_maj = s_maj;
+    if (out_min) *out_min = s_min;
+    if (out_bld) *out_bld = s_bld;
+}
+
+bool zc_is_win10_dark_mode_supported(void) {
+    DWORD maj = 0, min = 0, bld = 0;
+    zc_get_os_version(&maj, &min, &bld);
+    (void)min;
+    return (maj > 10 || (maj == 10 && bld >= 18362));
+}
+
+bool zc_is_win11_or_later(void) {
+    DWORD maj = 0, min = 0, bld = 0;
+    zc_get_os_version(&maj, &min, &bld);
+    (void)min;
+    return (maj > 10 || (maj == 10 && bld >= 22000));
+}
+
+HRESULT zc_dwm_set_window_attribute(HWND hwnd, DWORD attr, LPCVOID val, DWORD cb) {
+    typedef HRESULT (WINAPI *pfnDwmSetWindowAttribute)(HWND, DWORD, LPCVOID, DWORD);
+    static LONG s_loaded = 0;
+    static pfnDwmSetWindowAttribute pFn = NULL;
+    if (InterlockedCompareExchange(&s_loaded, 1, 0) == 0) {
+        HMODULE hDwm = GetModuleHandleA("dwmapi.dll");
+        if (!hDwm) hDwm = LoadLibraryA("dwmapi.dll");
+        if (hDwm) {
+            pFn = (pfnDwmSetWindowAttribute)(void*)GetProcAddress(hDwm, "DwmSetWindowAttribute");
+        }
+        InterlockedExchange(&s_loaded, 2);
+    } else {
+        while (s_loaded == 1) Sleep(0);
+    }
+    if (!pFn) return E_NOTIMPL;
+    return pFn(hwnd, attr, val, cb);
+}
+
+HRESULT zc_uxtheme_set_window_theme(HWND hwnd, LPCWSTR subapp, LPCWSTR subid) {
+    typedef HRESULT (WINAPI *pfnSetWindowTheme)(HWND, LPCWSTR, LPCWSTR);
+    static LONG s_loaded = 0;
+    static pfnSetWindowTheme pFn = NULL;
+    if (InterlockedCompareExchange(&s_loaded, 1, 0) == 0) {
+        HMODULE hUx = GetModuleHandleA("uxtheme.dll");
+        if (!hUx) hUx = LoadLibraryA("uxtheme.dll");
+        if (hUx) {
+            pFn = (pfnSetWindowTheme)(void*)GetProcAddress(hUx, "SetWindowTheme");
+        }
+        InterlockedExchange(&s_loaded, 2);
+    } else {
+        while (s_loaded == 1) Sleep(0);
+    }
+    if (!pFn) return E_NOTIMPL;
+    return pFn(hwnd, subapp, subid);
+}
+
 bool is_system_dark_mode(void) {
+    if (!zc_is_win10_dark_mode_supported()) return false;
     HKEY hKey;
     DWORD value = 1;
     DWORD size = sizeof(value);
@@ -149,19 +234,23 @@ bool is_system_dark_mode(void) {
 
 void update_window_theme_attributes(HWND hwnd, bool is_dark) {
     if (!hwnd || !IsWindow(hwnd)) return;
+    zc_apply_menu_bar_theme(hwnd);
+    if (!zc_is_win10_dark_mode_supported()) return;
     static bool s_updating_attr = false;
     if (s_updating_attr) return;
     s_updating_attr = true;
 
     BOOL dwm_dark = is_dark ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dwm_dark, sizeof(dwm_dark));
-    DwmSetWindowAttribute(hwnd, 19 /* DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 */, &dwm_dark, sizeof(dwm_dark));
+    zc_dwm_set_window_attribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dwm_dark, sizeof(dwm_dark));
+    zc_dwm_set_window_attribute(hwnd, 19 /* DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 */, &dwm_dark, sizeof(dwm_dark));
 
-    /* Small clean rounded corners and borders (Exact parity with ZuPather) */
-    COLORREF border_col = is_dark ? RGB(55, 65, 82) : RGB(180, 190, 205);
-    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border_col, sizeof(border_col));
-    DWORD corner_pref = 3; /* DWMWCP_ROUNDSMALL */
-    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner_pref, sizeof(corner_pref));
+    /* Small clean rounded corners and borders (Windows 11+) */
+    if (zc_is_win11_or_later()) {
+        COLORREF border_col = is_dark ? RGB(55, 65, 82) : RGB(180, 190, 205);
+        zc_dwm_set_window_attribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border_col, sizeof(border_col));
+        DWORD corner_pref = 3; /* DWMWCP_ROUNDSMALL */
+        zc_dwm_set_window_attribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner_pref, sizeof(corner_pref));
+    }
 
     HMODULE hUxTheme = GetModuleHandleA("uxtheme.dll");
     if (!hUxTheme) hUxTheme = LoadLibraryA("uxtheme.dll");
@@ -188,9 +277,13 @@ void update_window_theme_attributes(HWND hwnd, bool is_dark) {
 
 void apply_control_dark_mode(HWND hwnd_ctrl, bool is_dark) {
     if (!hwnd_ctrl || !IsWindow(hwnd_ctrl)) return;
+    if (!zc_is_win10_dark_mode_supported()) {
+        zc_uxtheme_set_window_theme(hwnd_ctrl, L"Explorer", NULL);
+        return;
+    }
     BOOL dwm_dark = is_dark ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd_ctrl, 20, &dwm_dark, sizeof(dwm_dark));
-    DwmSetWindowAttribute(hwnd_ctrl, 19, &dwm_dark, sizeof(dwm_dark));
+    zc_dwm_set_window_attribute(hwnd_ctrl, 20, &dwm_dark, sizeof(dwm_dark));
+    zc_dwm_set_window_attribute(hwnd_ctrl, 19, &dwm_dark, sizeof(dwm_dark));
 
     HMODULE hUxTheme = GetModuleHandleA("uxtheme.dll");
     if (!hUxTheme) hUxTheme = LoadLibraryA("uxtheme.dll");
@@ -201,11 +294,11 @@ void apply_control_dark_mode(HWND hwnd_ctrl, bool is_dark) {
             pAllowDarkModeForWindow(hwnd_ctrl, dwm_dark);
         }
     }
-    SetWindowTheme(hwnd_ctrl, is_dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
+    zc_uxtheme_set_window_theme(hwnd_ctrl, is_dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
 }
 
 /* ========================================================================= */
-/* Path Resolution: properties/zucomplexconf.inf + Legacy INI Migration      */
+/* Path Resolution: properties/zucomplexconf.ini + Legacy Migration          */
 /* ========================================================================= */
 static void get_legacy_config_ini_path(bool is_lite, char *out_path, size_t sz) {
     char appdata[MAX_PATH];
@@ -261,9 +354,22 @@ void zc_config_get_file_path(bool is_lite, char *out_path, size_t sz) {
         snprintf(prop_dir, sizeof(prop_dir), "%s\\properties", exe_dir);
 
         char inf_candidate[MAX_PATH];
-        snprintf(inf_candidate, sizeof(inf_candidate), "%s\\zucomplexconf.inf", prop_dir);
+        snprintf(inf_candidate, sizeof(inf_candidate), "%s\\zucomplexconf.ini", prop_dir);
 
-        /* Use <exe_dir>\properties\zucomplexconf.inf only if writable by current token */
+        if (GetFileAttributesA(inf_candidate) == INVALID_FILE_ATTRIBUTES) {
+            char legacy_inf[MAX_PATH];
+            snprintf(legacy_inf, sizeof(legacy_inf), "%s\\zucomplexconf.inf", prop_dir);
+            if (GetFileAttributesA(legacy_inf) != INVALID_FILE_ATTRIBUTES &&
+                (test_dir_writable(prop_dir) || test_file_writable(legacy_inf))) {
+                if (CopyFileA(legacy_inf, inf_candidate, FALSE)) {
+                    SetFileAttributesA(inf_candidate, FILE_ATTRIBUTE_NORMAL);
+                    WritePrivateProfileStringA(NULL, NULL, NULL, inf_candidate);
+                    DeleteFileA(legacy_inf);
+                }
+            }
+        }
+
+        /* Use <exe_dir>\properties\zucomplexconf.ini only if writable by current token */
         if (GetFileAttributesA(inf_candidate) != INVALID_FILE_ATTRIBUTES) {
             if (test_file_writable(inf_candidate)) {
                 strncpy(out_path, inf_candidate, sz - 1);
@@ -277,7 +383,7 @@ void zc_config_get_file_path(bool is_lite, char *out_path, size_t sz) {
         }
     }
 
-    /* Read-only install fallback: %APPDATA%\ZuCompleluxe[-lite]\properties\zucomplexconf.inf */
+    /* Read-only install fallback: %APPDATA%\ZuCompleluxe[-lite]\properties\zucomplexconf.ini */
     char appdata[MAX_PATH] = {0};
     const char *folder_name = is_lite ? "ZuCompleluxe-lite" : "ZuCompleluxe";
     if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata))) {
@@ -286,9 +392,10 @@ void zc_config_get_file_path(bool is_lite, char *out_path, size_t sz) {
         CreateDirectoryA(app_sub, NULL);
         snprintf(prop_sub, sizeof(prop_sub), "%s\\properties", app_sub);
         CreateDirectoryA(prop_sub, NULL);
-        snprintf(out_path, sz, "%s\\zucomplexconf.inf", prop_sub);
+        snprintf(out_path, sz, "%s\\zucomplexconf.ini", prop_sub);
+        zuma_conf_migrate_legacy_inf(out_path);
     } else {
-        snprintf(out_path, sz, "properties\\zucomplexconf.inf");
+        snprintf(out_path, sz, "properties\\zucomplexconf.ini");
     }
 }
 
@@ -334,7 +441,8 @@ static const struct {
     { 131, "zumablends.dll"      },
     { 133, "zumatransition.dll"  },
     { 135, "zumaextraoption.dll" },
-    { 136, "zumacolorblind.dll"  }
+    { 136, "zumacolorblind.dll"  },
+    { 140, "zumaerrorreport.dll" }
 };
 
 static void read_sidecars_section(const char *inf_path, bool comp[ZC_COMP_COUNT]) {
@@ -462,23 +570,29 @@ void zc_config_push_sidecars_to_dir(const char *zuma_dir, const bool *comp_check
 }
 
 /* ========================================================================= */
-/* Load & Save Configuration (properties/zucomplexconf.inf)                  */
+/* Load & Save Configuration (properties/zucomplexconf.ini)                  */
 /* ========================================================================= */
 void load_zc_config(bool is_lite) {
     char inf_path[MAX_PATH] = {0};
     zc_config_get_file_path(is_lite, inf_path, sizeof(inf_path));
 
-    /* If properties/zucomplexconf.inf does not exist yet, fall back to legacy AppData INI once */
+    /* If properties/zucomplexconf.ini does not exist yet, check legacy .inf then AppData config.ini */
     char read_path[MAX_PATH] = {0};
     if (GetFileAttributesA(inf_path) != INVALID_FILE_ATTRIBUTES) {
         strncpy(read_path, inf_path, sizeof(read_path) - 1);
     } else {
-        char legacy_path[MAX_PATH] = {0};
-        get_legacy_config_ini_path(is_lite, legacy_path, sizeof(legacy_path));
-        if (legacy_path[0] && GetFileAttributesA(legacy_path) != INVALID_FILE_ATTRIBUTES) {
-            strncpy(read_path, legacy_path, sizeof(read_path) - 1);
+        char sibling_inf[MAX_PATH] = {0};
+        if (zuma_conf_make_legacy_inf_sibling(inf_path, sibling_inf, sizeof(sibling_inf)) &&
+            GetFileAttributesA(sibling_inf) != INVALID_FILE_ATTRIBUTES) {
+            strncpy(read_path, sibling_inf, sizeof(read_path) - 1);
         } else {
-            strncpy(read_path, inf_path, sizeof(read_path) - 1);
+            char legacy_path[MAX_PATH] = {0};
+            get_legacy_config_ini_path(is_lite, legacy_path, sizeof(legacy_path));
+            if (legacy_path[0] && GetFileAttributesA(legacy_path) != INVALID_FILE_ATTRIBUTES) {
+                strncpy(read_path, legacy_path, sizeof(read_path) - 1);
+            } else {
+                strncpy(read_path, inf_path, sizeof(read_path) - 1);
+            }
         }
     }
 
@@ -1333,10 +1447,8 @@ static PrefHitId pref_hit_test(const PrefModalData *data, const ZCClayPresetsLay
         if (PtInRect(&r->rc_res[2], pt)) return PHIT_RES_CUSTOM;
         if (PtInRect(&r->rc_edit_w, pt)) return PHIT_EDIT_W;
         if (PtInRect(&r->rc_edit_h, pt)) return PHIT_EDIT_H;
-        if (!g_ui_state.is_lite) {
-            if (PtInRect(&r->rc_sph[0], pt)) return PHIT_SPH_OFFICIAL;
-            if (PtInRect(&r->rc_sph[1], pt)) return PHIT_SPH_LEGACY;
-        }
+        if (PtInRect(&r->rc_sph[0], pt)) return PHIT_SPH_OFFICIAL;
+        if (PtInRect(&r->rc_sph[1], pt)) return PHIT_SPH_LEGACY;
     }
 
     if (PtInRect(&r->rc_btn_sync_main, pt)) return PHIT_BTN_LOAD_MAIN;
@@ -1547,7 +1659,7 @@ static bool pref_save_draft_to_selected(PrefModalData *data, HWND hwnd) {
     snprintf(data->name_buf, sizeof(data->name_buf), "%s", clean);
     data->dirty = false;
     save_zc_config(g_ui_state.is_lite);
-    snprintf(data->footer_note, sizeof(data->footer_note), "Saved \"%s\" to properties\\zucomplexconf.inf", clean);
+    snprintf(data->footer_note, sizeof(data->footer_note), "Saved \"%s\" to properties\\zucomplexconf.ini", clean);
     return true;
 }
 
@@ -1574,7 +1686,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
             ZCClayPresetsLayout pr_rects;
             presets_compute_layout(&rc, &pr_rects);
             pref_ensure_sel_visible(data, &pr_rects);
-            snprintf(data->footer_note, sizeof(data->footer_note), "Config: properties\\zucomplexconf.inf");
+            snprintf(data->footer_note, sizeof(data->footer_note), "Config: properties/zucomplexconf.ini");
             return 0;
         }
 
@@ -1763,7 +1875,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
                     InvalidateRect(hwnd, NULL, FALSE);
                     return 0;
                 }
-                if ((h_id == PHIT_SPH_OFFICIAL || h_id == PHIT_SPH_LEGACY) && !g_ui_state.is_lite) {
+                if (h_id == PHIT_SPH_OFFICIAL || h_id == PHIT_SPH_LEGACY) {
                     bool off = (h_id == PHIT_SPH_OFFICIAL);
                     if (data->draft.official_spheres != off) {
                         data->draft.official_spheres = off;
@@ -1898,7 +2010,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
                     snprintf(deleted_name, sizeof(deleted_name), "%s", g_zc_presets[data->selected_idx].name);
                     char msg_txt[256];
                     snprintf(msg_txt, sizeof(msg_txt),
-                             "Delete saved preset \"%s\" from properties/zucomplexconf.inf?", deleted_name);
+                             "Delete saved preset \"%s\" from properties/zucomplexconf.ini?", deleted_name);
                     if (zc_show_safeguard_confirm_dialog(hwnd, ZC_SAFE_DELETE_PRESET,
                                                          "Delete Preset", "Delete Saved Preset?", msg_txt)) {
                         zc_preset_delete(data->selected_idx);
@@ -2219,9 +2331,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
             SelectObject(mem, hf_reg);
             SetTextColor(mem, th->text_secondary);
             DrawTextA(mem, "Ball Spheres:", -1, &r.rc_lbl_sph, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-            if (g_ui_state.is_lite) {
-                pref_draw_pill(mem, r.rc_sph_lite, "Lite: 6 Vanilla Spheres", false, false, true, is_dark, th, hf_bold, hf_reg);
-            } else {
+            {
                 bool off_sph = data ? data->draft.official_spheres : true;
                 pref_draw_pill(mem, r.rc_sph[0], "Official", off_sph,
                                data && data->hovered_hit == PHIT_SPH_OFFICIAL, full_mode, is_dark, th, hf_bold, hf_reg);
@@ -2263,7 +2373,7 @@ static LRESULT CALLBACK PresetsModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
             /* Footer */
             SelectObject(mem, hf_reg);
             SetTextColor(mem, th->text_dim);
-            DrawTextA(mem, (data && data->footer_note[0]) ? data->footer_note : "Config: properties\\zucomplexconf.inf",
+            DrawTextA(mem, (data && data->footer_note[0]) ? data->footer_note : "Config: properties/zucomplexconf.ini",
                       -1, &r.rc_footer_txt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
             pref_draw_action_btn(mem, r.rc_btn_close, "Close", 0,
@@ -3210,4 +3320,426 @@ void zc_show_preferences_dialog(HWND parent_hwnd) {
         SetForegroundWindow(hwnd_owner);
         SetFocus(hwnd_owner);
     }
+}
+
+/* =========================================================================
+ * GAME FOLDER PATH MODAL DIALOG
+ * ========================================================================= */
+#define ID_DIR_EDIT_PATH    6101
+#define ID_DIR_BTN_APPLY    6102
+#define ID_DIR_BTN_CLEAR    6103
+#define ID_DIR_BTN_CANCEL   6104
+
+typedef struct {
+    HWND hwnd;
+    HWND hwnd_owner;
+    HWND h_edit;
+    HWND h_btn_apply;
+    HWND h_btn_clear;
+    HWND h_btn_cancel;
+    WNDPROC orig_edit_proc;
+    HBRUSH hbr_dlg_bg;
+    HBRUSH hbr_edit_bg;
+    RECT rc_input_box;
+    char *out_dir;
+    size_t out_sz;
+    bool applied;
+    bool is_done;
+} DirPathModalData;
+
+static LRESULT CALLBACK DirPathEditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    HWND hdlg = GetParent(hwnd);
+    DirPathModalData *data = hdlg ? (DirPathModalData*)GetWindowLongPtrA(hdlg, GWLP_USERDATA) : NULL;
+
+    if (msg == WM_KEYDOWN) {
+        if (wParam == VK_RETURN) {
+            if (hdlg) PostMessageA(hdlg, WM_COMMAND, MAKEWPARAM(ID_DIR_BTN_APPLY, BN_CLICKED), (LPARAM)hwnd);
+            return 0;
+        }
+        if (wParam == VK_ESCAPE) {
+            if (hdlg) PostMessageA(hdlg, WM_COMMAND, MAKEWPARAM(ID_DIR_BTN_CANCEL, BN_CLICKED), (LPARAM)hwnd);
+            return 0;
+        }
+        if (wParam == 'A' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+            SendMessageA(hwnd, EM_SETSEL, 0, -1);
+            return 0;
+        }
+    } else if (msg == WM_CHAR) {
+        if (wParam == '\r' || wParam == '\n' || wParam == VK_ESCAPE || wParam == 0x01) {
+            return 0;
+        }
+    }
+
+    if (data && data->orig_edit_proc) {
+        return CallWindowProcA(data->orig_edit_proc, hwnd, msg, wParam, lParam);
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+static void dir_path_commit_apply(DirPathModalData *data, HWND hwnd) {
+    if (!data || !data->out_dir || data->out_sz == 0) {
+        if (data) data->is_done = true;
+        zc_modal_close_and_restore_owner(hwnd);
+        return;
+    }
+
+    char raw[MAX_PATH * 2];
+    memset(raw, 0, sizeof(raw));
+    if (data->h_edit && IsWindow(data->h_edit)) {
+        GetWindowTextA(data->h_edit, raw, (int)sizeof(raw));
+    }
+
+    char *p = raw;
+    while (*p && isspace((unsigned char)*p)) p++;
+    size_t len = strlen(p);
+    while (len > 0 && isspace((unsigned char)p[len - 1])) {
+        p[--len] = '\0';
+    }
+    if (len >= 2 && p[0] == '"' && p[len - 1] == '"') {
+        p[len - 1] = '\0';
+        p++;
+        while (*p && isspace((unsigned char)*p)) p++;
+        len = strlen(p);
+        while (len > 0 && isspace((unsigned char)p[len - 1])) {
+            p[--len] = '\0';
+        }
+    }
+
+    snprintf(data->out_dir, data->out_sz, "%s", p);
+    data->applied = true;
+    data->is_done = true;
+    zc_modal_close_and_restore_owner(hwnd);
+}
+
+static LRESULT CALLBACK DirPathModalWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    DirPathModalData *data = (DirPathModalData*)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+    const zc_theme_colors_t *th = zc_get_theme();
+    bool is_dark = (g_ui_state.theme == ZC_THEME_DARK);
+
+    switch (msg) {
+        case WM_CREATE: {
+            CREATESTRUCTA *cs = (CREATESTRUCTA*)lParam;
+            data = (DirPathModalData*)cs->lpCreateParams;
+            SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)data);
+            if (!data) return 0;
+            data->hwnd = hwnd;
+            update_window_theme_attributes(hwnd, is_dark);
+
+            COLORREF dlg_bg = is_dark ? RGB(22, 24, 28) : RGB(238, 240, 244);
+            COLORREF edit_bg = is_dark ? RGB(20, 22, 27) : RGB(255, 255, 255);
+            data->hbr_dlg_bg = CreateSolidBrush(dlg_bg);
+            data->hbr_edit_bg = CreateSolidBrush(edit_bg);
+
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+            int cw = rc.right - rc.left;
+            if (cw <= 0) cw = 440;
+
+            data->rc_input_box.left = 20;
+            data->rc_input_box.top = 50;
+            data->rc_input_box.right = cw - 20;
+            data->rc_input_box.bottom = 84;
+
+            HFONT hf_mono = g_ui_state.font_mono_regular
+                ? g_ui_state.font_mono_regular
+                : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+            int edit_h = 18;
+            HDC hdc_tmp = GetDC(hwnd);
+            if (hdc_tmp) {
+                HFONT old_f = (HFONT)SelectObject(hdc_tmp, hf_mono);
+                TEXTMETRICA tm;
+                if (GetTextMetricsA(hdc_tmp, &tm) && tm.tmHeight > 0) {
+                    edit_h = tm.tmHeight + 2;
+                    if (edit_h > 26) edit_h = 26;
+                }
+                SelectObject(hdc_tmp, old_f);
+                ReleaseDC(hwnd, hdc_tmp);
+            }
+            int box_h = data->rc_input_box.bottom - data->rc_input_box.top;
+            int edit_y = data->rc_input_box.top + (box_h - edit_h) / 2;
+
+            HINSTANCE hi = GetModuleHandle(NULL);
+            data->h_edit = CreateWindowExA(
+                0, "EDIT", data->out_dir ? data->out_dir : "",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+                data->rc_input_box.left + 10, edit_y,
+                (data->rc_input_box.right - data->rc_input_box.left) - 20, edit_h,
+                hwnd, (HMENU)(UINT_PTR)ID_DIR_EDIT_PATH, hi, NULL
+            );
+            SendMessageA(data->h_edit, WM_SETFONT, (WPARAM)hf_mono, TRUE);
+            SendMessageA(data->h_edit, EM_LIMITTEXT, MAX_PATH - 1, 0);
+            data->orig_edit_proc = (WNDPROC)SetWindowLongPtrA(
+                data->h_edit, GWLP_WNDPROC, (LONG_PTR)DirPathEditSubclassProc
+            );
+
+            int gap = 11;
+            int total_w = cw - 40;
+            int bw = (total_w - 2 * gap) / 3;
+            int by = 102;
+            int bh = 32;
+
+            data->h_btn_apply = CreateWindowA(
+                "BUTTON", "Apply",
+                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | BS_DEFPUSHBUTTON | WS_TABSTOP,
+                20, by, bw, bh,
+                hwnd, (HMENU)(UINT_PTR)ID_DIR_BTN_APPLY, hi, NULL
+            );
+            data->h_btn_clear = CreateWindowA(
+                "BUTTON", "Clear",
+                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                20 + bw + gap, by, bw, bh,
+                hwnd, (HMENU)(UINT_PTR)ID_DIR_BTN_CLEAR, hi, NULL
+            );
+            data->h_btn_cancel = CreateWindowA(
+                "BUTTON", "Cancel",
+                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP,
+                20 + (bw + gap) * 2, by, total_w - (bw + gap) * 2, bh,
+                hwnd, (HMENU)(UINT_PTR)ID_DIR_BTN_CANCEL, hi, NULL
+            );
+
+            SetFocus(data->h_edit);
+            int cur_len = GetWindowTextLengthA(data->h_edit);
+            SendMessageA(data->h_edit, EM_SETSEL, cur_len, cur_len);
+            return 0;
+        }
+
+        case WM_ERASEBKGND:
+            return 1;
+
+        case WM_CTLCOLOREDIT: {
+            if (data && data->hbr_edit_bg) {
+                SetBkColor((HDC)wParam, is_dark ? RGB(20, 22, 27) : RGB(255, 255, 255));
+                SetTextColor((HDC)wParam, th->text_primary);
+                return (LRESULT)data->hbr_edit_bg;
+            }
+            break;
+        }
+
+        case WM_DRAWITEM: {
+            DRAWITEMSTRUCT *dis = (DRAWITEMSTRUCT*)lParam;
+            if (!dis || dis->CtlType != ODT_BUTTON) break;
+
+            bool is_primary = (dis->CtlID == ID_DIR_BTN_APPLY);
+            bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+
+            COLORREF bg, bd, fg;
+            if (is_primary) {
+                bg = pressed ? (is_dark ? RGB(74, 148, 212) : RGB(18, 72, 145)) : th->text_accent_blue;
+                bd = th->text_accent_blue;
+                fg = is_dark ? RGB(12, 15, 20) : RGB(255, 255, 255);
+            } else {
+                bg = pressed
+                    ? (is_dark ? RGB(54, 62, 76) : RGB(222, 228, 238))
+                    : (is_dark ? RGB(40, 46, 58) : RGB(246, 248, 252));
+                bd = is_dark ? RGB(70, 78, 92) : RGB(185, 195, 210);
+                fg = th->text_primary;
+            }
+
+            HBRUSH clear_br = CreateSolidBrush(is_dark ? RGB(22, 24, 28) : RGB(238, 240, 244));
+            FillRect(dis->hDC, &dis->rcItem, clear_br);
+            DeleteObject(clear_br);
+
+            HBRUSH br = CreateSolidBrush(bg);
+            HPEN pen = CreatePen(PS_SOLID, 1, bd);
+            HBRUSH ob = (HBRUSH)SelectObject(dis->hDC, br);
+            HPEN op = (HPEN)SelectObject(dis->hDC, pen);
+            RoundRect(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom, 6, 6);
+            SelectObject(dis->hDC, ob);
+            SelectObject(dis->hDC, op);
+            DeleteObject(br);
+            DeleteObject(pen);
+
+            char btxt[64] = {0};
+            GetWindowTextA(dis->hwndItem, btxt, sizeof(btxt));
+            SetBkMode(dis->hDC, TRANSPARENT);
+            SetTextColor(dis->hDC, fg);
+            HFONT hf = is_primary
+                ? (g_ui_state.font_primary_bold ? g_ui_state.font_primary_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT))
+                : (g_ui_state.font_primary_regular ? g_ui_state.font_primary_regular : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            HFONT old_f = (HFONT)SelectObject(dis->hDC, hf);
+            DrawTextA(dis->hDC, btxt, -1, &dis->rcItem, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+            SelectObject(dis->hDC, old_f);
+            return TRUE;
+        }
+
+        case WM_COMMAND: {
+            if (!data) break;
+            int id = LOWORD(wParam);
+            int code = HIWORD(wParam);
+            if (id == ID_DIR_BTN_APPLY && code == BN_CLICKED) {
+                dir_path_commit_apply(data, hwnd);
+                return 0;
+            }
+            if (id == ID_DIR_BTN_CLEAR && code == BN_CLICKED) {
+                if (data->h_edit && IsWindow(data->h_edit)) {
+                    SetWindowTextA(data->h_edit, "");
+                    SetFocus(data->h_edit);
+                }
+                return 0;
+            }
+            if (id == ID_DIR_BTN_CANCEL && code == BN_CLICKED) {
+                data->applied = false;
+                data->is_done = true;
+                zc_modal_close_and_restore_owner(hwnd);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+
+            HDC mem = CreateCompatibleDC(hdc);
+            HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            HBITMAP old_bmp = (HBITMAP)SelectObject(mem, bmp);
+
+            COLORREF dlg_bg = is_dark ? RGB(22, 24, 28) : RGB(238, 240, 244);
+            HBRUSH bg_br = CreateSolidBrush(dlg_bg);
+            FillRect(mem, &rc, bg_br);
+            DeleteObject(bg_br);
+
+            SetBkMode(mem, TRANSPARENT);
+            HFONT hf_title = g_ui_state.font_title_bold
+                ? g_ui_state.font_title_bold
+                : (g_ui_state.font_primary_bold ? g_ui_state.font_primary_bold : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+            SelectObject(mem, hf_title);
+            SetTextColor(mem, th->text_accent_blue);
+            RECT rc_title = { 20, 14, rc.right - 20, 42 };
+            DrawTextA(mem, "Game Folder Path", -1, &rc_title, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+
+            if (data) {
+                COLORREF edit_bg = is_dark ? RGB(20, 22, 27) : RGB(255, 255, 255);
+                HBRUSH br_box = CreateSolidBrush(edit_bg);
+                HPEN pen_box = CreatePen(PS_SOLID, 1, th->text_accent_blue);
+                HBRUSH ob = (HBRUSH)SelectObject(mem, br_box);
+                HPEN op = (HPEN)SelectObject(mem, pen_box);
+                RoundRect(mem, data->rc_input_box.left, data->rc_input_box.top,
+                          data->rc_input_box.right, data->rc_input_box.bottom, 6, 6);
+                SelectObject(mem, ob);
+                SelectObject(mem, op);
+                DeleteObject(br_box);
+                DeleteObject(pen_box);
+            }
+
+            BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, old_bmp);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        case WM_CLOSE:
+            if (data) {
+                data->applied = false;
+                data->is_done = true;
+            }
+            zc_modal_close_and_restore_owner(hwnd);
+            return 0;
+
+        case WM_DESTROY:
+            if (data) {
+                if (data->h_edit && IsWindow(data->h_edit) && data->orig_edit_proc) {
+                    SetWindowLongPtrA(data->h_edit, GWLP_WNDPROC, (LONG_PTR)data->orig_edit_proc);
+                    data->orig_edit_proc = NULL;
+                }
+                if (data->hbr_dlg_bg)  { DeleteObject(data->hbr_dlg_bg);  data->hbr_dlg_bg = NULL; }
+                if (data->hbr_edit_bg) { DeleteObject(data->hbr_edit_bg); data->hbr_edit_bg = NULL; }
+                data->hwnd = NULL;
+            }
+            break;
+    }
+    return DefWindowProcA(hwnd, msg, wParam, lParam);
+}
+
+bool zc_show_dir_path_dialog(HWND parent_hwnd, const char *cur_dir, char *out_dir, size_t out_sz) {
+    if (!out_dir || out_sz == 0) return false;
+    snprintf(out_dir, out_sz, "%s", cur_dir ? cur_dir : "");
+
+    HINSTANCE hinst = GetModuleHandle(NULL);
+    static bool s_dir_modal_registered = false;
+    if (!s_dir_modal_registered) {
+        WNDCLASSA wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.lpfnWndProc   = DirPathModalWndProc;
+        wc.hInstance     = hinst;
+        wc.lpszClassName = "ZCGameFolderPathModal";
+        wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
+        wc.hIcon         = LoadIconA(hinst, MAKEINTRESOURCEA(101));
+        RegisterClassA(&wc);
+        s_dir_modal_registered = true;
+    }
+
+    int client_w = 440;
+    int client_h = 154;
+    RECT rc_dlg = { 0, 0, client_w, client_h };
+    AdjustWindowRectEx(&rc_dlg, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
+    int final_w = rc_dlg.right - rc_dlg.left;
+    int final_h = rc_dlg.bottom - rc_dlg.top;
+
+    HWND hwnd_owner = (parent_hwnd && IsWindow(parent_hwnd)) ? parent_hwnd : g_ui_state.hwnd;
+    RECT rc_parent = {0};
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        GetWindowRect(hwnd_owner, &rc_parent);
+    } else {
+        GetWindowRect(GetDesktopWindow(), &rc_parent);
+    }
+    int cx = rc_parent.left + ((rc_parent.right - rc_parent.left) - final_w) / 2;
+    int cy = rc_parent.top  + ((rc_parent.bottom - rc_parent.top) - final_h) / 2;
+
+    DirPathModalData data;
+    memset(&data, 0, sizeof(data));
+    data.hwnd_owner = hwnd_owner;
+    data.out_dir = out_dir;
+    data.out_sz = out_sz;
+
+    BOOL parent_was_enabled = TRUE;
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        parent_was_enabled = IsWindowEnabled(hwnd_owner);
+        if (parent_was_enabled) EnableWindow(hwnd_owner, FALSE);
+    }
+
+    HWND hdlg = CreateWindowExA(
+        WS_EX_DLGMODALFRAME, "ZCGameFolderPathModal", "Game Folder Path",
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+        cx, cy, final_w, final_h,
+        hwnd_owner, NULL, hinst, &data
+    );
+
+    MSG msg;
+    while (!data.is_done && IsWindow(hdlg) && GetMessageA(&msg, NULL, 0, 0)) {
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+            data.applied = false;
+            data.is_done = true;
+            zc_modal_close_and_restore_owner(hdlg);
+            break;
+        }
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN) {
+            HWND h_foc = GetFocus();
+            if (h_foc == data.h_btn_clear) {
+                SendMessageA(hdlg, WM_COMMAND, MAKEWPARAM(ID_DIR_BTN_CLEAR, BN_CLICKED), (LPARAM)h_foc);
+                continue;
+            }
+            if (h_foc == data.h_btn_cancel) {
+                SendMessageA(hdlg, WM_COMMAND, MAKEWPARAM(ID_DIR_BTN_CANCEL, BN_CLICKED), (LPARAM)h_foc);
+                continue;
+            }
+            SendMessageA(hdlg, WM_COMMAND, MAKEWPARAM(ID_DIR_BTN_APPLY, BN_CLICKED), (LPARAM)h_foc);
+            continue;
+        }
+        if (data.is_done) break;
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+
+    if (hwnd_owner && IsWindow(hwnd_owner)) {
+        if (parent_was_enabled && !IsWindowEnabled(hwnd_owner)) EnableWindow(hwnd_owner, TRUE);
+        SetForegroundWindow(hwnd_owner);
+        SetFocus(hwnd_owner);
+    }
+
+    return data.applied;
 }
