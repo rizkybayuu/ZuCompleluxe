@@ -784,6 +784,7 @@ static void draw_overlays_common(
     const ZBL_Rect *dst_r, const ZBL_Rect *src_r)
 {
     if (!g || !parent_img || t_overlay_drawing > 0) return;
+    if (g_total_parents == 0 && t_in_drawscreen) return;
 
     int is_loadlevel_bg = 0;
     if (!t_in_drawscreen && mode_kind == 0 && ix == 0 && iy == 0 && t_loadlevel_bg_dst &&
