@@ -43,7 +43,7 @@ build_windows:
     - cmake --build .ci_build_win32 --parallel
     - test -f ZuCompleluxe.exe
     - cp -f ZuCompleluxe.exe dist/windows/ZuCompleluxe.exe
-    - sha256sum dist/windows/ZuCompleluxe.exe > dist/windows/SHA256SUMS-windows.txt
+    - (cd dist/windows && sha256sum ZuCompleluxe.exe > SHA256SUMS-windows.txt)
   artifacts:
     expire_in: 14 days
     paths:
@@ -67,7 +67,7 @@ build_linux:
       apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake pkg-config ca-certificates curl squashfs-tools file \
         libsdl2-dev libgles2-mesa-dev libfreetype6-dev libjpeg-dev libpng-dev \
-        zlib1g-dev libgif-dev libwebp-dev python3
+        zlib1g-dev libgif-dev libwebp-dev libopenmpt0 python3
     - bash compat/linux/build_linux.sh --full --appimage
     - mkdir -p dist/linux
     - cp -f compat/linux/build/ZuCompleluxe.AppImage dist/linux/ZuCompleluxe.AppImage
