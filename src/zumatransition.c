@@ -30,6 +30,12 @@
 #include "zumawebp_player.h"
 #include "zuma_hook_util.h"
 
+__declspec(dllexport) __attribute__((noinline, regparm(3))) void *ZT_FindUniquePattern(
+    const char *pattern, const char *name, ZHU_LogFn log_fn)
+{
+    return zhu_find_unique_pattern(pattern, name, log_fn);
+}
+
 #define MAX_TRANSITION_RULES 64
 
 typedef enum ZtrPanel {
@@ -603,7 +609,9 @@ static int ensure_surface(void *app, int w, int h)
     return 1;
 }
 
-static void upload_player_to_surface(void)
+__declspec(dllexport) void * const ZT_HookAddrs[2] = { (void *)&g_tr.player, (void *)&g_tr.surface };
+
+__declspec(dllexport) __attribute__((noinline)) void ZT_UploadPlayerToSurface(void)
 {
     if (!g_tr.player || !g_tr.surface) return;
     const uint32_t *src = wp_pixels(g_tr.player);
@@ -1086,7 +1094,7 @@ static uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm)
 
         int updated = wp_set_frame(g_tr.player, file_frame, 0, next_hint);
         if (updated > 0 || !g_tr.surf_has_frame) {
-            upload_player_to_surface();
+            ZT_UploadPlayerToSurface();
         }
 
         /* Pre-warm destination WebP slot shortly before landing so u=1.0 has zero hitch */
@@ -1120,7 +1128,7 @@ static uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm)
     if (g_tr.player) {
         uint32_t last_frame = g_tr.slice_offset + g_tr.plan.clip_frames - 1u;
         if (wp_set_frame(g_tr.player, last_frame, 0, -1) > 0 || !g_tr.surf_has_frame) {
-            upload_player_to_surface();
+            ZT_UploadPlayerToSurface();
         }
     }
 
@@ -1182,11 +1190,11 @@ static void install_hooks(void)
     s_fn_dd_ctor = (DDImageCtorFn)(uintptr_t)zhu_get_ddimage_ctor(logf_);
     s_gf = zhu_get_graphics_fns(logf_);
 
-    s_fn_graphics_ctor = (GraphicsCtorFn)(uintptr_t)zhu_find_unique_pattern(
+    s_fn_graphics_ctor = (GraphicsCtorFn)(uintptr_t)ZT_FindUniquePattern(
         "55 8B EC 8B 45 08 8B D1 53 33 DB C7 02 ?? ?? ?? ?? 89 42 04 89 5A 08 89 5A 0C 56 57 8D 4A 20",
         "Graphics::Graphics(Image*)", logf_);
 
-    s_fn_mover_remove = (MoverRemoveFn)(uintptr_t)zhu_find_unique_pattern(
+    s_fn_mover_remove = (MoverRemoveFn)(uintptr_t)ZT_FindUniquePattern(
         "55 8B EC 56 8B 75 08 85 F6 74 25 8D 45 08 50 83 C1 04 E8 ?? ?? ?? ?? 8B 4E 24 85 C9 74 06 56 E8",
         "WidgetMover::RemoveWidget", logf_);
 
@@ -1196,7 +1204,7 @@ static void install_hooks(void)
                                (void *)(uintptr_t)hk_DrawScreen, "WidgetManager::DrawScreen", logf_);
     }
 
-    void *p_md = zhu_find_unique_pattern(
+    void *p_md = ZT_FindUniquePattern(
         "55 8B EC 53 56 57 8B F1 FF 15 ?? ?? ?? ?? 8B 5D 0C 8B 7D 08 53 57 8B CE 89 86 64 01 00 00",
         "WidgetManager::MouseDown", logf_);
     if (p_md) {
@@ -1204,7 +1212,7 @@ static void install_hooks(void)
                                (void *)(uintptr_t)hk_MouseDown, "WidgetManager::MouseDown", logf_);
     }
 
-    void *p_mover = zhu_find_unique_pattern(
+    void *p_mover = ZT_FindUniquePattern(
         "55 8B EC 83 EC 24 8B 45 E0 8A 55 F4 53 56 8B 75 08 57 89 45 E0 8D 45 DC 33 FF",
         "WidgetMover::MoveWidget", logf_);
     if (p_mover) {
@@ -1212,7 +1220,7 @@ static void install_hooks(void)
                                (void *)(uintptr_t)hk_MoverMove, "WidgetMover::MoveWidget", logf_);
     }
 
-    void *p_mm = zhu_find_unique_pattern(
+    void *p_mm = ZT_FindUniquePattern(
         "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 56 8B F1 8B 86 EC 05 00 00 57 33 FF 3B C7",
         "ZumaApp::ShowMainMenu", logf_);
     if (p_mm) {
@@ -1220,7 +1228,7 @@ static void install_hooks(void)
                                (void *)(uintptr_t)hk_ShowMainMenu, "ZumaApp::ShowMainMenu", logf_);
     }
 
-    void *p_adv = zhu_find_unique_pattern(
+    void *p_adv = ZT_FindUniquePattern(
         "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 8A 45 08 84 C0 56 8B F1 C6 86 64 06 00 00 00",
         "ZumaApp::ShowAdventureScreen", logf_);
     if (p_adv) {
@@ -1236,7 +1244,7 @@ static void install_hooks(void)
                                (void *)(uintptr_t)hk_ShowAdventureScreen, "ZumaApp::ShowAdventureScreen", logf_);
     }
 
-    void *p_gaunt = zhu_find_unique_pattern(
+    void *p_gaunt = ZT_FindUniquePattern(
         "55 8B EC 64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 8A 45 08 84 C0 64 89 25 00 00 00 00 53 56 8B F1 C6 86 64 06 00 00 01",
         "ZumaApp::ShowGauntletScreen", logf_);
     if (p_gaunt) {
@@ -1244,7 +1252,7 @@ static void install_hooks(void)
                                (void *)(uintptr_t)hk_ShowGauntletScreen, "ZumaApp::ShowGauntletScreen", logf_);
     }
 
-    void *p_mg = zhu_find_unique_pattern(
+    void *p_mg = ZT_FindUniquePattern(
         "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 5C A1 ?? ?? ?? ?? 33 45 04 53 56 89 45 F0",
         "ZumaApp::ShowMoreGames", logf_);
     if (p_mg) {

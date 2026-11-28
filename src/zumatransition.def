@@ -1,3 +1,7 @@
 EXPORTS
     ZTR_IsActive
     ZTR_IsTransitioning
+    ZWP_DecodeFrameOntoWork
+    ZT_UploadPlayerToSurface
+    ZT_HookAddrs DATA
+    ZT_FindUniquePattern

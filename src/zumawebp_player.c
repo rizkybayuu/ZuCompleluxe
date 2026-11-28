@@ -411,7 +411,7 @@ static int scan_riff_index(
     return 1;
 }
 
-static int decode_frame_onto_work(WebpPlayer *p, uint32_t idx)
+__declspec(dllexport) __attribute__((noinline, regparm(2))) int ZWP_DecodeFrameOntoWork(WebpPlayer *p, uint32_t idx)
 {
     if (!p || idx >= p->frames) return 0;
     const WebpFrameEntry *e = &p->entries[idx];
@@ -499,7 +499,7 @@ static int decode_to_target_on_work(WebpPlayer *p, uint32_t want, int check_abor
             fill_rect_bgra(p->work_canvas, p->w, 0, 0, p->w, p->h, 0);
         }
         p->has_prev_disp = 0;
-        return decode_frame_onto_work(p, want);
+        return ZWP_DecodeFrameOntoWork(p, want);
     }
 
     /* Find nearest standalone keyframe <= want */
@@ -527,7 +527,7 @@ static int decode_to_target_on_work(WebpPlayer *p, uint32_t want, int check_abor
 #else
         (void)check_abort_target;
 #endif
-        if (!decode_frame_onto_work(p, i)) return 0;
+        if (!ZWP_DecodeFrameOntoWork(p, i)) return 0;
     }
     return 1;
 }
@@ -729,7 +729,7 @@ WebpPlayer *wp_open(const char *path)
     }
 
     /* Decode frame 0 immediately so wp_update(p, 0) / frame 0 has 0 stall */
-    if (!decode_frame_onto_work(p, 0)) {
+    if (!ZWP_DecodeFrameOntoWork(p, 0)) {
         FAIL("failed decoding frame 0: %s", path);
         wp_close(p);
         return NULL;

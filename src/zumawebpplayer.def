@@ -8,3 +8,4 @@ EXPORTS
     ZWP_GetSlotInfo
     ZWP_SetSlotFrame
     ZWP_SetSlotPaused
+    ZWP_DecodeFrameOntoWork

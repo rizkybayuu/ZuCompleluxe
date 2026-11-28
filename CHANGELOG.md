@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.0.2] - 2026-11-28
+
+### Fixed
+- **Android / Sidecar Native Hook Resilience (`v0.8.0.1 -> v0.8.0.2`)**: Exported explicit symbols (`ZBL_BlendRectToSurfacePixels`, `ZWP_DecodeFrameOntoWork`, `ZT_UploadPlayerToSurface`, `ZT_HookAddrs`, `ZT_FindUniquePattern`, `ZRH_DrawGauntletThumbnail`, `ZRH_GauntletDimsAddrs`, `ZRH_FindPattern`) from `zumablends.dll`, `zumawebpplayer.dll`, `zumatransition.dll`, and `zumareshandler.dll`, and updated `zc_native_blitter_inject.c` / `zc_native_webp_inject.c` to resolve hooks via PE export lookup before prologue signature fallback so compiler upgrades never drop ARM64/NEON acceleration back to x86 loops.
+- **Android Automatic Soft Keyboard Popup**: Replaced manual `"KB"` toggle button and hover-only `IDC_IBEAM` heuristic with direct `EditWidget` focus monitoring (`WidgetManager::mFocusWidget` against dynamically resolved `EditWidget` vtable + `CURSOR_TEXT` fallback), automatically opening the Android soft keyboard when typing dialogs (`RENAME USER`, `NEW USER`, high score entry) receive focus and hiding it on blur or gameplay entry.
+
+### Changed
+- **Linux AppImage Packaging**: Switched AppImage SquashFS compression in `compat/linux/build_linux.sh` from `gzip` to `zstd` (`-Xcompression-level 19 -b 1M`) so Full release archives stay comfortably under the 125 MiB mirror upload cap.
+
+---
+
 ## [0.8.0.1] - 2026-11-28
 
 ### Added

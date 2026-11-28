@@ -1,6 +1,6 @@
-# ZuCompleluxe (v0.8.0.1)
+# ZuCompleluxe (v0.8.0.2)
 
-> **Version:** 0.8.0.1  
+> **Version:** 0.8.0.2  
 > **Target Game:** *Zuma Deluxe* v1.0.0.1 (GameHouse / PopCap / Steam / RealArcade / UPX PE Builds)  
 > **Architecture:** 32-bit x86 Pure-C Dynamic PE Binary Patching + Modular Sidecar DLLs + Native Linux `x86_64` & Android (`arm64-v8a` / `x86_64`) Patch-Time AOT ELF64 Runtime  
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
@@ -11,7 +11,7 @@
 
 **ZuCompleluxe** is an advanced reverse-engineering and modding framework for *Zuma Deluxe* (v1.0.0.1). It modernizes the original 2003 PopCap engine through non-invasive runtime PE code caves, struct memory layout extensions, dynamic signature scanning (AOB + x86 instruction analysis), automated asset synthesis, a mandatory pre-launch integrity gatekeeper (`zumadllchecker.dll`), and 17 modular, optional feature, display, and diagnostic sidecar DLLs (**18 total sidecars**).
 
-This framework represents the foundational engine layer (**v0.8.0.1**) across **Windows (XP SP3+, x86/x64)**, **Linux (`x86_64` `.AppImage` / `.tar.gz`)**, and **Android (`8.0+`, API 26+, `arm64-v8a` + `x86_64` Unified Single-APK)**, engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
+This framework represents the foundational engine layer (**v0.8.0.2**) across **Windows (XP SP3+, x86/x64)**, **Linux (`x86_64` `.AppImage` / `.tar.gz`)**, and **Android (`8.0+`, API 26+, `arm64-v8a` + `x86_64` Unified Single-APK)**, engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 > [!NOTE]
 > **Repository Status:**  
@@ -24,8 +24,8 @@ This framework represents the foundational engine layer (**v0.8.0.1**) across **
 | Platform | Supported OS Versions | CPU / ABI & Binary Packaging | Runtime Engine & Key Requirements |
 | :--- | :--- | :--- | :--- |
 | **Windows** | **Windows XP SP3+** (XP SP3 and newer, 32-bit & 64-bit editions) | **32-bit x86** native (`x64` supported via WoW64); `ZuCompleluxe.exe` + `modules\*.dll` (`PE Subsystem 5.1`, `-march=i686 -mno-sse -mno-sse2 -mstackrealign`) | Native Win32 PE execution with CPUID-dispatched SSE2 + pre-SSE2 scalar fallback, zero Vista+ static imports, on-demand UAC (`asInvoker`), and zero Windows Registry writes (`properties/zucomplexconf.ini`). |
-| **Linux** | Modern **`x86_64` glibc distributions** (Ubuntu, Debian, Fedora, Arch, Void Linux, SteamOS, etc.) | **`x86_64`** (`ZuCompleluxe.AppImage` or `ZuCompleluxe-v0.8.0.1-linux-x86_64.tar.gz`) | Native **Patch-Time AOT ELF64** (`libzuma_aot.so`) + SDL2 / OpenGL ES 2.0 / GL 2.1 (`0` Wine, `0` Box64, `0` runtime JIT), OpenMPT audio, and on-demand Auto-Root (`pkexec` / `kdesu`). |
-| **Android** | **Android 8.0+** (Oreo and newer, `API 26+`, `targetSdk 35`) | Multi-ABI **`arm64-v8a` + `x86_64`** **Unified Single-APK** (`ZuCompleluxe.apk` inside `ZuCompleluxe-v0.8.0.1-android.zip`), **`16 KB` ELF page-aligned** (Android 15+ compliant) | Native **Patch-Time AOT ELF64** + OpenGL ES 2.0 + OpenMPT/AAudio (`0` nested APKs, `0 REQUEST_INSTALL_PACKAGES`, `0` Wine/Box64, `0` RWX). Requires `MANAGE_EXTERNAL_STORAGE` to patch user-owned external game folders. |
+| **Linux** | Modern **`x86_64` glibc distributions** (Ubuntu, Debian, Fedora, Arch, Void Linux, SteamOS, etc.) | **`x86_64`** (`ZuCompleluxe.AppImage` or `ZuCompleluxe-v0.8.0.2-linux-x86_64.tar.gz`) | Native **Patch-Time AOT ELF64** (`libzuma_aot.so`) + SDL2 / OpenGL ES 2.0 / GL 2.1 (`0` Wine, `0` Box64, `0` runtime JIT), OpenMPT audio, and on-demand Auto-Root (`pkexec` / `kdesu`). |
+| **Android** | **Android 8.0+** (Oreo and newer, `API 26+`, `targetSdk 35`) | Multi-ABI **`arm64-v8a` + `x86_64`** **Unified Single-APK** (`ZuCompleluxe.apk` inside `ZuCompleluxe-v0.8.0.2-android.zip`), **`16 KB` ELF page-aligned** (Android 15+ compliant) | Native **Patch-Time AOT ELF64** + OpenGL ES 2.0 + OpenMPT/AAudio (`0` nested APKs, `0 REQUEST_INSTALL_PACKAGES`, `0` Wine/Box64, `0` RWX). Requires `MANAGE_EXTERNAL_STORAGE` to patch user-owned external game folders. |
 | **macOS & iOS** | *Scaffolding Only* | `compat/macos/`, `compat/ios/` | Architecture layout & build scaffolding for planned future native Apple targets. |
 
 > **Supported Retail *Zuma Deluxe* Builds:** *Zuma Deluxe* v1.0.0.1 across **GameHouse** (with or without `zumares.dll`), **PopCap Retail**, **Steam**, **RealArcade**, and **UPX-packed** executables.
@@ -46,7 +46,7 @@ Modifications are isolated cleanly from vanilla game files:
 Unlike the 17 optional feature and diagnostic sidecars, `modules\zumadllchecker.dll` is a **strictly binding dependency**:
 - **Hard Gatekeeper Enforcement in `.zldr` (`0x0058C000`)**: Before loading any optional feature modules or executing game code, `.zldr` enforces `modules\zumadllchecker.dll`. If `zumadllchecker.dll` is missing or fails to load, `Zuma.exe` displays a modal error dialog and immediately terminates via `ExitProcess(1)`.
 - **Dynamic PE Version Metadata Extraction**: Reads `ProductName`, `CompanyName`, `FileVersion`, `SpecialBuild`, and `FileName` dynamically from `Zuma.exe`'s Win32 PE Version Resource (`VS_FIXEDFILEINFO` and `\VarFileInfo\Translation`) with zero hardcoded game strings.
-- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.8.0.1`), developer link (**Rizky Bayuu** with clickable GitHub & GitLab vector icons), license (`GPLv3 License`), aspect ratio, resolution, and real-time presence checks for all 18 modules in `modules\` (with interactive `[Sidecars]` toggles synced 3-way with the Patcher & `zumaextraoption.dll` via unified `properties/zucomplexconf.ini`), adapting automatically to Windows/Linux/Android Light & Dark modes.
+- **Classic Adaptive Diagnostic Dialog**: Displays game metadata, patch version (`ZuCompleluxe v0.8.0.2`), developer link (**Rizky Bayuu** with clickable GitHub & GitLab vector icons), license (`GPLv3 License`), aspect ratio, resolution, and real-time presence checks for all 18 modules in `modules\` (with interactive `[Sidecars]` toggles synced 3-way with the Patcher & `zumaextraoption.dll` via unified `properties/zucomplexconf.ini`), adapting automatically to Windows/Linux/Android Light & Dark modes.
 
 ### 3. 100% Independent & Optional Feature Sidecars (Zero-Dependency Graceful Degradation)
 Every feature sidecar DLL in ZuCompleluxe is completely optional and independent:
@@ -99,7 +99,7 @@ Legacy patches rely on brittle hardcoded virtual addresses that break across bin
 
 - **Pre-Launch Module & Dependency Checker (`zumadllchecker.dll`)**:
   - Mandatory gatekeeper dialog executed prior to engine initialization, powered by `nicbarker/clay` (`src/app/clay.h` v0.14) declarative flexbox auto-layout (`ZDC_BuildClayLayout`, `ZDC_RenderClayCommandsGdi`) with dynamic window height calculation (`656px` width fitting all 18 module rows — 16 gameplay/diagnostic + 2 `.zres` — cleanly inside their groupboxes with zero bottom-border clipping), uniform `92px` key-value label columns across `Game & Patch Information`, and word-wrapped descriptions and footer tips.
-  - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.8.0.1` metadata, `GPLv3 License` notice, and [Rizky Bayuu](https://github.com/rizkybayuu) paired with clickable **GitHub** and **GitLab** vector icons.
+  - Dynamically queries PE version resources (`Product`, `Publisher`, `Version`, `Special Build`, `Target File`) alongside `ZuCompleluxe v0.8.0.2` metadata, `GPLv3 License` notice, and [Rizky Bayuu](https://github.com/rizkybayuu) paired with clickable **GitHub** and **GitLab** vector icons.
   - Verifies the status of all 18 sidecar modules inside `modules\` (`[OK] Required`, `[OK] Present`, `[MISSING]`), exports `ZDC_IsModuleEnabled`, and shares `[Sidecars]` + `CompMask` 3-way with the Patcher & `zumaextraoption.dll` in `properties/zucomplexconf.ini`.
 - **Cross-Platform Crash & Error Reporter (`zumaerrorreport.dll`, `zuma_linux_error_ui.c`, `ZumaRunnerActivity.java`)**:
   - Replaces legacy PopCap Win32 SEH / `MessageBoxA` fatal crash popups with an adaptive Light/Dark Hybrid dialog sharing `zumadllchecker.dll`'s outer chrome (GroupBoxes, Checker buttons, balanced `Crash & Fault Summary`) and a 1:1 `DIAGNOSTIC CONSOLE` inner viewport (`JetBrains Mono` 12px, syntax-colored lines, 6px vertical right & horizontal bottom scrollbars with mouse-wheel and 2D click/touch-drag panning).
@@ -316,7 +316,7 @@ ZuCompleluxe/
 
 > [!TIP]
 > **Separate Folder or Directly Inside Your *Zuma Deluxe* Folder — Both Work!**  
-> You can extract `ZuCompleluxe-v0.8.0.1-windows.zip` into its own separate folder (e.g. `Downloads\ZuCompleluxe\`) **or directly into your *Zuma Deluxe* folder** alongside `Zuma.exe`. Placing `ZuCompleluxe.exe` inside the game folder is completely safe and lets the patcher auto-detect and pre-select that folder immediately on startup!
+> You can extract `ZuCompleluxe-v0.8.0.2-windows.zip` into its own separate folder (e.g. `Downloads\ZuCompleluxe\`) **or directly into your *Zuma Deluxe* folder** alongside `Zuma.exe`. Placing `ZuCompleluxe.exe` inside the game folder is completely safe and lets the patcher auto-detect and pre-select that folder immediately on startup!
 
 1. **Close the Game**: Ensure *Zuma Deluxe* (`Zuma.exe`) is completely closed (or use the built-in **`Quit Game`** button inside ZuCompleluxe).
 2. **Run `ZuCompleluxe.exe`**:
@@ -336,7 +336,7 @@ ZuCompleluxe/
 
 1. **Extract & Make Executable**:
    ```bash
-   tar -xzf ZuCompleluxe-v0.8.0.1-linux-x86_64.tar.gz
+   tar -xzf ZuCompleluxe-v0.8.0.2-linux-x86_64.tar.gz
    chmod +x ZuCompleluxe.AppImage
    ./ZuCompleluxe.AppImage
    ```
@@ -356,7 +356,7 @@ ZuCompleluxe/
 ### Android Installation & Patching (`Android 8.0+ / API 26+`, Unified Single-APK)
 
 1. **Copy Retail Game Files**: Copy your legally owned *Zuma Deluxe* v1.0.0.1 desktop folder (containing `Zuma.exe` and retail assets) onto your device storage (e.g. `/sdcard/Games/Zuma Deluxe`).
-2. **Install the Single APK**: Extract `ZuCompleluxe-v0.8.0.1-android.zip` and install **`ZuCompleluxe.apk`** (one unified Multi-ABI APK supporting `arm64-v8a` + `x86_64` with `16 KB` page alignment — **no separate Runner APK install required**).
+2. **Install the Single APK**: Extract `ZuCompleluxe-v0.8.0.2-android.zip` and install **`ZuCompleluxe.apk`** (one unified Multi-ABI APK supporting `arm64-v8a` + `x86_64` with `16 KB` page alignment — **no separate Runner APK install required**).
 3. **Grant Storage Permission & Select Folder**: Open **ZuCompleluxe**, grant All Files Access (`MANAGE_EXTERNAL_STORAGE`) when prompted so the patcher can back up and patch your external game folder non-destructively, then pick your *Zuma Deluxe* folder.
 4. **Configure & Patch**:
    - Select **Full-Game** (`1200x675` HD 16:9) or **Patch-Only** (presets, custom `W x H >= 480x320`, Official/Legacy spheres, module toggles).
@@ -388,7 +388,7 @@ cmake --build build --parallel
 *(Pass `-DZUCOMPLELUXE_BUILD_SIDECARS=OFF` to recompile only `ZuCompleluxe.exe` against existing sidecars.)*
 
 #### 2. Linux (`compat/linux/build_linux.sh`)
-Builds `ZuCompleluxe.AppImage` and `ZuCompleluxe-v0.8.0.1-linux-x86_64.tar.gz` (plus optional Lite edition with `--all`):
+Builds `ZuCompleluxe.AppImage` and `ZuCompleluxe-v0.8.0.2-linux-x86_64.tar.gz` (plus optional Lite edition with `--all`):
 ```bash
 bash compat/linux/build_linux.sh --full --appimage --tarball
 ```

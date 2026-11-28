@@ -660,6 +660,27 @@ void zc_native_webp_on_dll_loaded(ZcWin32Native *shim, const ZcNativePeImage *im
     if (is_reshandler || is_trans) {
         int found_findpat = 0;
         int found_unique  = 0;
+        if (is_reshandler) {
+            uint32_t exp_fp = zc_native_pe_find_export(img, "ZRH_FindPattern");
+            if (exp_fp != 0u) {
+                zc_aot_register_native_hook(exp_fp, hook_zrh_find_pattern);
+                ZC_LOGI(TAG, "Injected native ARM64 FindPattern @ 0x%08x (%s, export)", exp_fp, img->module_name);
+                found_findpat = 1;
+            }
+            uint32_t exp_uq = zc_native_pe_find_export(img, "ZRH_FindUniquePattern");
+            if (exp_uq != 0u) {
+                zc_aot_register_native_hook(exp_uq, hook_zhu_find_unique_pattern);
+                ZC_LOGI(TAG, "Injected native ARM64 zhu_find_unique_pattern @ 0x%08x (%s, export)", exp_uq, img->module_name);
+                found_unique = 1;
+            }
+        } else if (is_trans) {
+            uint32_t exp_uq = zc_native_pe_find_export(img, "ZT_FindUniquePattern");
+            if (exp_uq != 0u) {
+                zc_aot_register_native_hook(exp_uq, hook_zhu_find_unique_pattern);
+                ZC_LOGI(TAG, "Injected native ARM64 zhu_find_unique_pattern @ 0x%08x (%s, export)", exp_uq, img->module_name);
+                found_unique = 1;
+            }
+        }
         static const uint8_t sig_zrh_find[] = {
             0x55, 0x57, 0x56, 0x89, 0xC6, 0x53, 0x81, 0xEC, 0x3C, 0x01, 0x00, 0x00,
             0xC7, 0x04, 0x24, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x15
@@ -672,7 +693,7 @@ void zc_native_webp_on_dll_loaded(ZcWin32Native *shim, const ZcNativePeImage *im
             0x55, 0x57, 0x89, 0xC7, 0x56, 0x53, 0x81, 0xEC, 0xDC, 0x04, 0x00, 0x00,
             0x89, 0x54, 0x24, 0x38
         };
-        for (uint32_t s = 0; s < img->section_count; ++s) {
+        for (uint32_t s = 0; s < img->section_count && (!found_findpat || !found_unique); ++s) {
             const ZcNativePeSection *sec = &img->sections[s];
             if (!(sec->chars & 0x20000000u) || sec->vsize < 64u || sec->va >= ZC_ARENA_SIZE) continue;
             const uint8_t *code = shim->arena.base + sec->va;
@@ -705,6 +726,22 @@ void zc_native_webp_on_dll_loaded(ZcWin32Native *shim, const ZcNativePeImage *im
 
     int found_decode_bgra = 0;
     int found_canvas_fn   = 0;
+
+    if (is_player || is_trans) {
+        uint32_t exp_canvas = zc_native_pe_find_export(img, "ZWP_DecodeFrameOntoWork");
+        if (exp_canvas != 0u) {
+            if (is_player) {
+                g_player_hooks.decode_canvas_va = exp_canvas;
+                zc_aot_register_native_hook(exp_canvas, hook_decode_canvas_player);
+            } else {
+                g_trans_hooks.decode_canvas_va = exp_canvas;
+                zc_aot_register_native_hook(exp_canvas, hook_decode_canvas_trans);
+            }
+            ZC_LOGI(TAG, "Injected native ARM64 WebP canvas compositor @ 0x%08x (%s, export)",
+                    exp_canvas, img->module_name);
+            found_canvas_fn = 1;
+        }
+    }
 
     for (uint32_t s = 0; s < img->section_count; ++s) {
         const ZcNativePeSection *sec = &img->sections[s];

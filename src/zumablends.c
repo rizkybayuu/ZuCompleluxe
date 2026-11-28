@@ -997,7 +997,7 @@ static __attribute__((target("sse2"))) ZC_ALIGN_STACK void sse2_blend_rect_32_fa
     }
 }
 
-static int blend_rect_to_surface_pixels(
+__declspec(dllexport) __attribute__((noinline, regparm(3))) int ZBL_BlendRectToSurfacePixels(
     uint8_t *surf_ptr, LONG pitch, int bpp, int is_565, int surf_w, int surf_h,
     const uint32_t *src_bits, int img_w, int img_h,
     int draw_x, int draw_y, int dst_rw, int dst_rh,
@@ -1133,7 +1133,7 @@ static int blend_to_dd_surface_rect(
         if (!pfnDDLock || !pfnDDUnlock || !pfnDDLock(dst_img)) return 0;
 
         ZBL_DDSURFACEDESC2 *desc = (ZBL_DDSURFACEDESC2 *)((char *)dst_img + 0x54);
-        int ok = blend_rect_to_surface_pixels(
+        int ok = ZBL_BlendRectToSurfacePixels(
             (uint8_t *)desc->lpSurface, desc->lPitch, (int)desc->ddpfPixelFormat.dwRGBBitCount,
             (desc->ddpfPixelFormat.dwGBitMask == 0x07E0), (int)desc->dwWidth, (int)desc->dwHeight,
             src_bits, img_w, img_h,
@@ -1179,7 +1179,7 @@ static int blend_to_dd_surface_rect(
         return 0;
     }
 
-    int ok = blend_rect_to_surface_pixels(
+    int ok = ZBL_BlendRectToSurfacePixels(
         (uint8_t *)desc3d.lpSurface, desc3d.lPitch, (int)desc3d.ddpfPixelFormat.dwRGBBitCount,
         (desc3d.ddpfPixelFormat.dwGBitMask == 0x07E0), (int)desc3d.dwWidth, (int)desc3d.dwHeight,
         src_bits, img_w, img_h,
@@ -1219,7 +1219,7 @@ static void blend_to_mem_image_rect(
     compute_clipped_dst_bounds(g, dst_w, dst_h, dst_x, dst_y, dst_rw, dst_rh, &x0, &y0, &bw, &bh);
     if (bw <= 0 || bh <= 0) return;
 
-    blend_rect_to_surface_pixels(
+    ZBL_BlendRectToSurfacePixels(
         (uint8_t *)dst_bits, (LONG)(dst_w * 4), 32, 0, dst_w, dst_h,
         src_bits, img_w, img_h,
         draw_x, draw_y, dst_rw, dst_rh, src_x, src_y, src_rw, src_rh,
