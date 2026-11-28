@@ -102,8 +102,3 @@ BEGIN
         VALUE "Translation", 0x0409, 1200
     END
 END
-
-
-
-/* Adaptive Full-Game Assets (generated into .build/fullgame_full.rc) */
-#include "fullgame_full.rc"

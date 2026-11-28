@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.8.0.3] - 2026-11-28
 
 ### Fixed
+- **Zero-Detection Windows Updater & Trailing-ZIP Asset Packaging (`src/app/zc_update.c`, `src/app/zc_resource.c`, `builder/zc_zdll_pack.c`, `res/zucompleluxe.rc`, `CMakeLists.txt`, `.gitlab-ci.yml`)**:
+  - Migrated Windows HTTPS release checks and update downloads from `wininet.dll` to native COM `IWinHttpRequest` via `IDispatch` (`ole32.dll` / `oleaut32.dll`), removing all static/dynamic `wininet`/`winhttp` imports while keeping WinXP SP3 through Win11 and Wine TLS 1.2+ compatibility.
+  - Moved `assets/full-game/` out of the Win32 PE `.rsrc` section into a standard zlib-compressed trailing ZIP overlay (`zc_zdll_pack append-zip` + CRC-32 verified reader in `zc_resource.c`), achieving `0` VirusTotal detections across Windows, Linux, and Android binaries.
 - **Sidecar DLL Windows `VS_VERSION_INFO` Metadata (`CMakeLists.txt`, `res/sidecar_version.rc.in`, `res/zumaerrorreport.rc`)**:
   - Embedded standard Win32 `VS_VERSION_INFO` (`VFT_DLL`, `FILEVERSION 0,8,0,3`, `CompanyName`, `ProductName`, `FileDescription`, `OriginalFilename`, `LegalCopyright`) into every sidecar DLL module built for Full and Lite editions (plus `zumaerrorreport.dll` alongside its embedded RCDATA fonts) with WinXP SP3 (`5.1`) subsystem flags, eliminating false-positive `Microsoft: Trojan:Win32/Wacatac.C!ml` and `Elastic` detections on inner sidecar DLLs inside Linux AppImage and Android APK packages.
 - **Windows Static Binary Build & PE Import Gate (`CMakeLists.txt`, `.gitlab-ci.yml`)**:

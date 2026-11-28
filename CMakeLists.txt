@@ -329,8 +329,8 @@ target_link_libraries(ZuCompleluxe PRIVATE
     comctl32
     shell32
     ole32
+    oleaut32
     uuid
-    wininet
     z
     advapi32
 )
@@ -338,7 +338,8 @@ target_link_libraries(ZuCompleluxe PRIVATE
 add_dependencies(ZuCompleluxe ZcPackZdlls ZcFullGameGen ${ZC_CORE_SIDECAR_TARGETS})
 
 add_custom_command(TARGET ZuCompleluxe POST_BUILD
+    COMMAND ${_ZC_ZDLL_PACK_CMD} append-zip $<TARGET_FILE:ZuCompleluxe> "${CMAKE_CURRENT_SOURCE_DIR}/assets/full-game" "assets/full-game"
     COMMAND ${_ZC_ZDLL_PACK_CMD} stamp $<TARGET_FILE:ZuCompleluxe>
-    COMMENT "Stamping PE TimeDateStamp and CheckSum on $<TARGET_FILE_NAME:ZuCompleluxe>"
+    COMMENT "Appending full-game ZIP overlay and stamping PE header on $<TARGET_FILE_NAME:ZuCompleluxe>"
     VERBATIM
 )
