@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ZuCompleluxe
-    VERSION 0.8.0.2
+    VERSION 0.8.0.3
     DESCRIPTION "ZuCompleluxe - Reverse-Engineering & Standalone Patcher Framework for Zuma Deluxe"
     LANGUAGES C RC
 )
@@ -17,7 +17,7 @@ endif()
 option(ZUCOMPLELUXE_BUILD_SIDECARS "Build 32-bit sidecar DLL modules into bin/modules/" ON)
 set(ZUCOMPLELUXE_TARGET_W "1200" CACHE STRING "Default custom viewport width")
 set(ZUCOMPLELUXE_TARGET_H "675" CACHE STRING "Default custom viewport height")
-set(ZUCOMPLELUXE_VERSION_STR "v0.8.0.2" CACHE STRING "Embedded sidecar version string")
+set(ZUCOMPLELUXE_VERSION_STR "v0.8.0.3" CACHE STRING "Embedded sidecar version string")
 
 include(cmake/sources.cmake)
 
@@ -58,7 +58,7 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
     zc_add_sidecar_dll(zumadllchecker "${ZC_MODULES_OUT}"
         SOURCES src/zumadllchecker.dll.c
         DEFS "ZUCOMPLELUXE_VERSION=\"${ZUCOMPLELUXE_VERSION_STR}\"" TARGET_W=${ZUCOMPLELUXE_TARGET_W} TARGET_H=${ZUCOMPLELUXE_TARGET_H}
-        LIBS version uxtheme dwmapi gdi32 user32 advapi32 shell32 kernel32
+        LIBS version gdi32 user32 advapi32 shell32 kernel32
     )
     zc_add_sidecar_dll(zumaextrapath "${ZC_MODULES_OUT}"
         SOURCES src/zumaextrapath.dll.c
@@ -292,11 +292,17 @@ set_target_properties(ZuCompleluxe PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-target_compile_definitions(ZuCompleluxe PRIVATE _WIN32_WINNT=0x0600)
+target_compile_definitions(ZuCompleluxe PRIVATE
+    _WIN32_WINNT=0x0501
+    WINVER=0x0501
+)
 
 if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(ZuCompleluxe PRIVATE -O2 -s)
-    target_link_options(ZuCompleluxe PRIVATE -s -mwindows)
+    target_compile_options(ZuCompleluxe PRIVATE -O2 -s -march=i686 -mno-sse -mno-sse2 -mstackrealign)
+    target_link_options(ZuCompleluxe PRIVATE
+        -static -s -mwindows
+        -Wl,--major-os-version=5,--minor-os-version=1,--major-subsystem-version=5,--minor-subsystem-version=1
+    )
 endif()
 
 target_link_libraries(ZuCompleluxe PRIVATE
@@ -306,12 +312,8 @@ target_link_libraries(ZuCompleluxe PRIVATE
     shell32
     ole32
     uuid
-    dwmapi
-    uxtheme
     wininet
     z
-    gdiplus
-    shlwapi
     advapi32
 )
 
