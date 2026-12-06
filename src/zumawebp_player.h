@@ -15,14 +15,19 @@ int         wp_decode_first_frame(const char *path,
                                   uint32_t **out_pixels);
 
 /* Open file with streaming RIFF index + background decode thread (for frames > 1).
+ * When need_front_copy == 0, omits internal front_pixels buffer and writes directly
+ * to caller surfaces via wp_consume_ready_to_surface() / wp_set_frame_to_surface().
  * Returns NULL on failure. */
 WebpPlayer *wp_open(const char *path);
+WebpPlayer *wp_open_ex(const char *path, int need_front_copy);
 void        wp_close(WebpPlayer *p);
 /* Reason for last failure (for logging). */
 const char *wp_last_error(void);
 
 int         wp_width(const WebpPlayer *p);
 int         wp_height(const WebpPlayer *p);
+int         wp_has_alpha(const WebpPlayer *p);
+int         wp_is_due(const WebpPlayer *p, uint32_t now_ms);
 uint32_t    wp_frame_count(const WebpPlayer *p);
 uint32_t    wp_current_frame(const WebpPlayer *p);
 uint32_t    wp_frame_duration_ms(const WebpPlayer *p, uint32_t idx);
@@ -33,6 +38,16 @@ int         wp_is_standalone_frame(const WebpPlayer *p, uint32_t idx);
  * Returns 1 if displayed frame changed since previous call (or first call), else 0. */
 int         wp_update(WebpPlayer *p, uint32_t now_ms);
 
+/* Direct-to-surface consume with ZuPather-style catch-up frame skipping (works with need_front_copy == 0 or 1).
+ * Returns 1 if dst was updated with a new frame, else 0. */
+int         wp_consume_ready_to_surface(WebpPlayer *p, uint32_t now_ms,
+                                        uint32_t *dst, int dst_w, int dst_h, int flatten);
+
+/* Direct-to-surface seek/set-frame (safe when need_front_copy == 0). */
+int         wp_set_frame_to_surface(WebpPlayer *p, uint32_t target_idx, uint32_t now_ms,
+                                    int prefetch_next, uint32_t *dst, int dst_w, int dst_h,
+                                    int flatten, int force_copy);
+
 /* Jump directly to target_idx (modulo frame_count) with fast keyframe/incremental decode.
  * If now_ms != 0, resynchronizes the loop timer so subsequent wp_update() calls continue
  * seamlessly at 1.0x from target_idx.
@@ -41,7 +56,7 @@ int         wp_update(WebpPlayer *p, uint32_t now_ms);
 int         wp_set_frame(WebpPlayer *p, uint32_t target_idx, uint32_t now_ms, int prefetch_next);
 
 /* Current frame pixels: w*h uint32 format 0xAARRGGBB (BGRA byte-order little-endian).
- * Valid until next wp_update / wp_set_frame call. NULL if no frame yet. */
+ * Front buffer owned by main thread between wp_update/wp_set_frame calls. NULL if no frame yet. */
 const uint32_t *wp_pixels(const WebpPlayer *p);
 
 #endif

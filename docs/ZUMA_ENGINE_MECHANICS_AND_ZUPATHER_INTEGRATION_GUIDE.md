@@ -1,7 +1,7 @@
 # Zuma Engine Mechanics & ZuPather Integration Master Specification
 
 > **Target Audience**: AI Coding Assistants, Engine Reverse Engineers, and Developers working on **ZuPather** (`ZuPather - Zuma Deluxe Path Maker`).
-> **Authority**: Sourced directly from decompiled vanilla `Zuma.exe` (PopCap Games v1.0.0.1) and the **ZuCompleluxe** native runtime hooks (`zumareshandler.dll`, `zumapriolayer.dll`, `zumawebpsprite.dll`, `zumaextrapath.dll`, `zumaextracolor.dll`).
+> **Authority**: Sourced directly from decompiled vanilla `Zuma.exe` (PopCap Games v1.0.0.1) and the **ZuCompleluxe** native runtime hooks (`zumareshandler.dll`, `zumapriolayer.dll`, `zumawebpsprite.dll`, `zumaextracurve.dll`, `zumaextracolor.dll`).
 > **Goal**: Provide the complete engineering context, mathematical formulas, memory layout conventions, and UI implementation requirements so that ZuPather seamlessly mirrors Zuma Deluxe and ZuCompleluxe runtime behavior.
 
 ---

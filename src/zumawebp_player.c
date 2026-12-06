@@ -2,7 +2,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__i386__) || defined(__x86_64__)
 #include <emmintrin.h>
+#endif
 #include <webp/decode.h>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -17,7 +19,7 @@
 #define ZC_ALIGN_STACK
 #endif
 
-#define MIN_FRAME_MS 10
+#define MIN_FRAME_MS 16
 
 typedef struct {
     uint32_t file_off;   /* file offset of ANMF frame payload (sub-chunks start, +16 past ANMF header) */
@@ -69,7 +71,27 @@ struct WebpPlayer {
     volatile int     decode_failed;
     volatile uint32_t target_idx; /* frame index worker should decode next into work_canvas -> back_pixels */
 #endif
+    int             direct_back;  /* 1 = all frames standalone; 2-buffer zero-copy front<->work swap (appended last for ABI) */
+    int             no_front_copy;/* 1 = no front_pixels alloc; caller receives completed frames directly onto dst surface */
 };
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && defined(__i386__)
+_Static_assert(__builtin_offsetof(struct WebpPlayer, fp)            == 0x00u, "ABI fp offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, w)             == 0x04u, "ABI w offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, h)             == 0x08u, "ABI h offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, frames)        == 0x0Cu, "ABI frames offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, entries)       == 0x1Cu, "ABI entries offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, front_pixels)  == 0x28u, "ABI front_pixels offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, work_canvas)   == 0x2Cu, "ABI work_canvas offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, back_pixels)   == 0x30u, "ABI back_pixels offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, decoded_idx)   == 0x50u, "ABI decoded_idx offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, has_prev_disp) == 0x54u, "ABI has_prev_disp offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, prev_x)        == 0x58u, "ABI prev_x offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, prev_y)        == 0x5Au, "ABI prev_y offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, prev_w)        == 0x5Cu, "ABI prev_w offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, prev_h)        == 0x5Eu, "ABI prev_h offset");
+_Static_assert(__builtin_offsetof(struct WebpPlayer, prev_dispose)  == 0x60u, "ABI prev_dispose offset");
+#endif
 
 static char g_err[200] = "";
 const char *wp_last_error(void) { return g_err[0] ? g_err : "(no info)"; }
@@ -411,7 +433,10 @@ static int scan_riff_index(
     return 1;
 }
 
-__declspec(dllexport) __attribute__((noinline, regparm(2))) int ZWP_DecodeFrameOntoWork(WebpPlayer *p, uint32_t idx)
+#ifdef _WIN32
+__declspec(dllexport) __attribute__((noinline, regparm(2)))
+#endif
+int ZWP_DecodeFrameOntoWork(WebpPlayer *p, uint32_t idx)
 {
     if (!p || idx >= p->frames) return 0;
     const WebpFrameEntry *e = &p->entries[idx];
@@ -551,9 +576,15 @@ static ZC_ALIGN_STACK DWORD WINAPI wp_worker_proc(LPVOID param)
 
             int ok = decode_to_target_on_work(p, want, 1);
 
+#ifdef _WIN32
+            if (ok && !p->stop_flag && p->back_pixels && (!p->direct_back || p->no_front_copy) &&
+                p->target_idx == want && !p->back_ready) {
+                memcpy(p->back_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+            }
+#endif
+
             EnterCriticalSection(&p->cs);
             if (ok && !p->stop_flag && p->target_idx == want && !p->back_ready) {
-                memcpy(p->back_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
                 p->back_ready = 1;
                 p->decode_failed = 0;
                 if (p->hDoneEvent) SetEvent(p->hDoneEvent);
@@ -697,7 +728,7 @@ int wp_decode_first_frame(
     return 1;
 }
 
-WebpPlayer *wp_open(const char *path)
+WebpPlayer *wp_open_ex(const char *path, int need_front_copy)
 {
     g_err[0] = 0;
     FILE *f = fopen(path, "rb");
@@ -710,6 +741,7 @@ WebpPlayer *wp_open(const char *path)
     WebpPlayer *p = (WebpPlayer *)calloc(1, sizeof(*p));
     if (!p) { fclose(f); return NULL; }
     p->fp = f;
+    p->no_front_copy = need_front_copy ? 0 : 1;
 
     if (!scan_riff_index(f, sz, &p->w, &p->h, &p->frames, &p->bg_color,
                          &p->has_alpha, &p->is_anim, &p->entries, &p->max_chunk_len)) {
@@ -718,32 +750,58 @@ WebpPlayer *wp_open(const char *path)
         return NULL;
     }
 
+    int all_standalone = 1;
+    if (p->frames > 1) {
+        for (uint32_t i = 0; i < p->frames; i++) {
+            if (!wp_is_standalone_frame(p, i)) {
+                all_standalone = 0;
+                break;
+            }
+        }
+    }
+    p->direct_back = all_standalone;
+
     size_t canvas_bytes = (size_t)p->w * (size_t)p->h * 4u;
     p->chunk_buf    = (uint8_t *)malloc(32u + (size_t)p->max_chunk_len);
-    p->front_pixels = (uint32_t *)malloc(canvas_bytes);
+    p->front_pixels = p->no_front_copy ? NULL : (uint32_t *)malloc(canvas_bytes);
     p->work_canvas  = (uint32_t *)malloc(canvas_bytes);
-    if (!p->chunk_buf || !p->front_pixels || !p->work_canvas) {
+    p->back_pixels  = NULL;
+    if (!p->chunk_buf || (!p->no_front_copy && !p->front_pixels) || !p->work_canvas) {
         FAIL("canvas alloc failed (%dx%d)", p->w, p->h);
         wp_close(p);
         return NULL;
     }
 
-    /* Decode frame 0 immediately so wp_update(p, 0) / frame 0 has 0 stall */
+    /* Decode frame 0 immediately onto work_canvas so frame 0 has zero stall */
     if (!ZWP_DecodeFrameOntoWork(p, 0)) {
         FAIL("failed decoding frame 0: %s", path);
         wp_close(p);
         return NULL;
     }
-    memcpy(p->front_pixels, p->work_canvas, canvas_bytes);
+    if (!p->no_front_copy) {
+        if (p->direct_back) {
+            uint32_t *tmp = p->front_pixels;
+            p->front_pixels = p->work_canvas;
+            p->work_canvas = tmp;
+            p->has_prev_disp = 0;
+        } else {
+            memcpy(p->front_pixels, p->work_canvas, canvas_bytes);
+        }
+    }
     p->have = 1;
     p->cur_idx = 0;
 
     if (p->frames > 1) {
-        p->back_pixels = (uint32_t *)malloc(canvas_bytes);
-        if (!p->back_pixels) {
-            FAIL("back buffer alloc failed");
-            wp_close(p);
-            return NULL;
+        if (!p->direct_back || p->no_front_copy) {
+            p->back_pixels = (uint32_t *)malloc(canvas_bytes);
+            if (!p->back_pixels) {
+                FAIL("back buffer alloc failed");
+                wp_close(p);
+                return NULL;
+            }
+            if (p->no_front_copy) {
+                memcpy(p->back_pixels, p->work_canvas, canvas_bytes);
+            }
         }
 #ifdef _WIN32
         InitializeCriticalSection(&p->cs);
@@ -755,7 +813,7 @@ WebpPlayer *wp_open(const char *path)
         p->decode_failed = 0;
         if (p->hWakeEvent) {
             p->hThread = CreateThread(NULL, 0, wp_worker_proc, p, 0, NULL);
-            if (p->hThread) {
+            if (p->hThread && !p->no_front_copy) {
                 SetEvent(p->hWakeEvent);
             }
         }
@@ -767,6 +825,11 @@ WebpPlayer *wp_open(const char *path)
     }
 
     return p;
+}
+
+WebpPlayer *wp_open(const char *path)
+{
+    return wp_open_ex(path, 1);
 }
 
 void wp_close(WebpPlayer *p)
@@ -787,15 +850,28 @@ void wp_close(WebpPlayer *p)
     if (p->fp) fclose(p->fp);
     free(p->entries);
     free(p->chunk_buf);
-    free(p->front_pixels);
+    if (p->front_pixels && p->front_pixels != p->work_canvas) {
+        free(p->front_pixels);
+    }
+    if (p->back_pixels && p->back_pixels != p->work_canvas && p->back_pixels != p->front_pixels) {
+        free(p->back_pixels);
+    }
     free(p->work_canvas);
-    free(p->back_pixels);
     free(p->scratch_tile);
     free(p);
 }
 
 int      wp_width(const WebpPlayer *p)       { return p ? p->w : 0; }
 int      wp_height(const WebpPlayer *p)      { return p ? p->h : 0; }
+int      wp_has_alpha(const WebpPlayer *p)   { return p ? p->has_alpha : 0; }
+int      wp_is_due(const WebpPlayer *p, uint32_t now_ms)
+{
+    if (!p || p->frames == 0) return 0;
+    if (!p->started) return 1;
+    if (p->frames <= 1) return 0;
+    uint32_t t = now_ms - p->base_ms;
+    return ((int)t >= p->cur_end) ? 1 : 0;
+}
 uint32_t wp_frame_count(const WebpPlayer *p) { return p ? p->frames : 0; }
 uint32_t wp_current_frame(const WebpPlayer *p) { return p ? p->cur_idx : 0; }
 uint32_t wp_frame_duration_ms(const WebpPlayer *p, uint32_t idx)
@@ -804,6 +880,128 @@ uint32_t wp_frame_duration_ms(const WebpPlayer *p, uint32_t idx)
     return p->entries[idx].dur_ms;
 }
 const uint32_t *wp_pixels(const WebpPlayer *p) { return (p && p->have) ? p->front_pixels : NULL; }
+
+static inline uint32_t wp_flat_pixel_scalar(uint32_t p)
+{
+    uint32_t a = p >> 24;
+    if (a == 255u) return p;
+    if (a == 0u)   return 0xFF000000u;
+    uint32_t r = wp_div255(((p >> 16) & 0xFFu) * a);
+    uint32_t g = wp_div255(((p >>  8) & 0xFFu) * a);
+    uint32_t b = wp_div255(( p        & 0xFFu) * a);
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+#if defined(__i386__) || defined(__x86_64__)
+static __attribute__((target("sse2"))) ZC_ALIGN_STACK void wp_flatten_to_dst_sse2(
+    uint32_t *dst, int dw, const uint32_t *src, int sw,
+    int copy_w, int copy_h, int src_has_alpha)
+{
+    const __m128i x_amask = _mm_set1_epi32((int)0xFF000000u);
+    if (!src_has_alpha) {
+        for (int y = 0; y < copy_h; y++) {
+            const uint32_t *srow = src + (size_t)y * sw;
+            uint32_t *drow = dst + (size_t)y * dw;
+            int x = 0;
+            for (; x + 4 <= copy_w; x += 4) {
+                __m128i v = _mm_loadu_si128((const __m128i *)(srow + x));
+                _mm_storeu_si128((__m128i *)(drow + x), _mm_or_si128(v, x_amask));
+            }
+            for (; x < copy_w; x++) drow[x] = srow[x] | 0xFF000000u;
+            for (int px = copy_w; px < dw; px++) drow[px] = 0xFF000000u;
+        }
+    } else {
+        const __m128i x_zero = _mm_setzero_si128();
+        for (int y = 0; y < copy_h; y++) {
+            const uint32_t *srow = src + (size_t)y * sw;
+            uint32_t *drow = dst + (size_t)y * dw;
+            int x = 0;
+            for (; x + 4 <= copy_w; x += 4) {
+                __m128i v = _mm_loadu_si128((const __m128i *)(srow + x));
+                int m255 = _mm_movemask_epi8(_mm_cmpeq_epi8(v, x_amask)) & 0x8888;
+                if (m255 == 0x8888) {
+                    _mm_storeu_si128((__m128i *)(drow + x), v);
+                    continue;
+                }
+                int m0 = _mm_movemask_epi8(_mm_cmpeq_epi8(v, x_zero)) & 0x8888;
+                if (m0 == 0x8888) {
+                    _mm_storeu_si128((__m128i *)(drow + x), x_amask);
+                    continue;
+                }
+                for (int k = 0; k < 4; k++) drow[x + k] = wp_flat_pixel_scalar(srow[x + k]);
+            }
+            for (; x < copy_w; x++) drow[x] = wp_flat_pixel_scalar(srow[x]);
+            for (int px = copy_w; px < dw; px++) drow[px] = 0xFF000000u;
+        }
+    }
+}
+#endif
+
+static void wp_copy_or_flatten_to_dst(uint32_t *dst, int dw, int dh,
+                                      const uint32_t *src, int sw, int sh,
+                                      int flatten, int src_has_alpha)
+{
+    if (!dst || !src || dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+    int copy_w = (sw < dw) ? sw : dw;
+    int copy_h = (sh < dh) ? sh : dh;
+    if (!flatten) {
+        if (dw == sw && dh == sh) {
+            memcpy(dst, src, (size_t)dw * (size_t)dh * sizeof(uint32_t));
+            return;
+        }
+        for (int y = 0; y < copy_h; y++) {
+            const uint32_t *srow = src + (size_t)y * sw;
+            uint32_t *drow = dst + (size_t)y * dw;
+            memcpy(drow, srow, (size_t)copy_w * sizeof(uint32_t));
+            if (copy_w < dw) memset(drow + copy_w, 0, (size_t)(dw - copy_w) * sizeof(uint32_t));
+        }
+        for (int y = copy_h; y < dh; y++) {
+            memset(dst + (size_t)y * dw, 0, (size_t)dw * sizeof(uint32_t));
+        }
+        return;
+    }
+
+#if defined(__i386__) || defined(__x86_64__)
+    if (has_sse2_wp()) {
+        wp_flatten_to_dst_sse2(dst, dw, src, sw, copy_w, copy_h, src_has_alpha);
+    } else
+#endif
+    if (!src_has_alpha) {
+        for (int y = 0; y < copy_h; y++) {
+            const uint32_t *srow = src + (size_t)y * sw;
+            uint32_t *drow = dst + (size_t)y * dw;
+            for (int x = 0; x < copy_w; x++) drow[x] = srow[x] | 0xFF000000u;
+            for (int px = copy_w; px < dw; px++) drow[px] = 0xFF000000u;
+        }
+    } else {
+        for (int y = 0; y < copy_h; y++) {
+            const uint32_t *srow = src + (size_t)y * sw;
+            uint32_t *drow = dst + (size_t)y * dw;
+            for (int x = 0; x < copy_w; x++) drow[x] = wp_flat_pixel_scalar(srow[x]);
+            for (int px = copy_w; px < dw; px++) drow[px] = 0xFF000000u;
+        }
+    }
+    for (int y = copy_h; y < dh; y++) {
+        uint32_t *drow = dst + (size_t)y * dw;
+        for (int x = 0; x < dw; x++) drow[x] = 0xFF000000u;
+    }
+}
+
+#ifdef _WIN32
+static void wp_swap_front_and_back_locked(WebpPlayer *p)
+{
+    if (p->no_front_copy) return;
+    uint32_t *tmp = p->front_pixels;
+    if (p->direct_back) {
+        p->front_pixels = p->work_canvas;
+        p->work_canvas = tmp;
+        p->has_prev_disp = 0;
+    } else {
+        p->front_pixels = p->back_pixels;
+        p->back_pixels = tmp;
+    }
+}
+#endif
 
 static void wp_sync_timer_to_frame(WebpPlayer *p, uint32_t idx, uint32_t now_ms)
 {
@@ -819,8 +1017,12 @@ int wp_set_frame(WebpPlayer *p, uint32_t target_idx, uint32_t now_ms, int prefet
 {
     if (!p || p->frames == 0) return -1;
     target_idx %= p->frames;
+#ifdef _WIN32
     uint32_t next_hint = (prefetch_next >= 0) ? ((uint32_t)prefetch_next % p->frames)
                                               : ((target_idx + 1u) % p->frames);
+#else
+    (void)prefetch_next;
+#endif
 
     if (p->have && p->cur_idx == target_idx) {
         if (now_ms != 0) wp_sync_timer_to_frame(p, target_idx, now_ms);
@@ -851,9 +1053,7 @@ int wp_set_frame(WebpPlayer *p, uint32_t target_idx, uint32_t now_ms, int prefet
         int need_wait = 0;
         EnterCriticalSection(&p->cs);
         if (p->back_ready && p->target_idx == target_idx) {
-            uint32_t *tmp = p->front_pixels;
-            p->front_pixels = p->back_pixels;
-            p->back_pixels = tmp;
+            wp_swap_front_and_back_locked(p);
             p->cur_idx = target_idx;
             p->have = 1;
             if (now_ms != 0) wp_sync_timer_to_frame(p, target_idx, now_ms);
@@ -881,9 +1081,7 @@ int wp_set_frame(WebpPlayer *p, uint32_t target_idx, uint32_t now_ms, int prefet
                 WaitForSingleObject(p->hDoneEvent, 250);
                 EnterCriticalSection(&p->cs);
                 if (p->back_ready && p->target_idx == target_idx) {
-                    uint32_t *tmp = p->front_pixels;
-                    p->front_pixels = p->back_pixels;
-                    p->back_pixels = tmp;
+                    wp_swap_front_and_back_locked(p);
                     p->cur_idx = target_idx;
                     p->have = 1;
                     if (now_ms != 0) wp_sync_timer_to_frame(p, target_idx, now_ms);
@@ -906,11 +1104,157 @@ int wp_set_frame(WebpPlayer *p, uint32_t target_idx, uint32_t now_ms, int prefet
 #endif
 
     if (!decode_to_target_on_work(p, target_idx, 0)) return -1;
-    memcpy(p->front_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+    if (p->no_front_copy) {
+        if (p->back_pixels) memcpy(p->back_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+    } else if (p->front_pixels) {
+        memcpy(p->front_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+    }
     p->cur_idx = target_idx;
     p->have = 1;
     if (now_ms != 0) wp_sync_timer_to_frame(p, target_idx, now_ms);
     return 1;
+}
+
+static uint32_t wp_advance_timer_catchup(WebpPlayer *p, uint32_t shown_idx, uint32_t now_ms)
+{
+    uint32_t t = now_ms - p->base_ms;
+    p->cur_idx = shown_idx;
+    if (shown_idx == 0u) {
+        uint32_t L = (uint32_t)p->cur_end;
+        uint32_t loops = L ? (t / L) : 1u;
+        if (loops < 1u) loops = 1u;
+        p->base_ms += loops * L;
+        p->cur_end = (int)p->entries[0].dur_ms;
+    } else {
+        p->cur_end += (int)p->entries[shown_idx].dur_ms;
+    }
+
+    /* Catch-up frame skipping (matching ZuPather): skip intermediate frame slots if game/OS stalled,
+     * and re-anchor cleanly if still behind after a full loop to prevent fast-forward bursts. */
+    uint32_t catchup_idx = shown_idx;
+    uint32_t steps = 0u;
+    while ((int)(now_ms - p->base_ms) >= p->cur_end && steps < p->frames) {
+        catchup_idx = (catchup_idx + 1u) % p->frames;
+        if (catchup_idx == 0u) {
+            p->base_ms += (uint32_t)p->cur_end;
+            p->cur_end = (int)p->entries[0].dur_ms;
+        } else {
+            p->cur_end += (int)p->entries[catchup_idx].dur_ms;
+        }
+        steps++;
+    }
+    if ((int)(now_ms - p->base_ms) >= p->cur_end) {
+        p->base_ms = now_ms;
+        p->cur_end = (int)p->entries[catchup_idx].dur_ms;
+    }
+    return (catchup_idx + 1u) % p->frames;
+}
+
+int wp_consume_ready_to_surface(WebpPlayer *p, uint32_t now_ms,
+                                uint32_t *dst, int dst_w, int dst_h, int flatten)
+{
+    if (!p || !dst || p->frames == 0) return 0;
+
+    if (!p->started) {
+        p->started = 1;
+        p->base_ms = now_ms;
+        p->cur_idx = 0;
+        p->cur_end = (int)p->entries[0].dur_ms;
+        const uint32_t *src = p->no_front_copy
+                                  ? (p->back_pixels ? p->back_pixels : p->work_canvas)
+                                  : p->front_pixels;
+        wp_copy_or_flatten_to_dst(dst, dst_w, dst_h, src, p->w, p->h, flatten, p->has_alpha);
+#ifdef _WIN32
+        if (p->no_front_copy && p->hThread && p->hWakeEvent && p->frames > 1) {
+            EnterCriticalSection(&p->cs);
+            p->target_idx = 1;
+            p->back_ready = 0;
+            p->decode_failed = 0;
+            if (p->hDoneEvent) ResetEvent(p->hDoneEvent);
+            SetEvent(p->hWakeEvent);
+            LeaveCriticalSection(&p->cs);
+        }
+#endif
+        return 1;
+    }
+
+    if (p->frames <= 1) return 0;
+    if ((int)(now_ms - p->base_ms) < p->cur_end) return 0;
+
+#ifdef _WIN32
+    if (p->hThread) {
+        int updated = 0;
+        EnterCriticalSection(&p->cs);
+        if (p->back_ready && p->target_idx != p->cur_idx) {
+            uint32_t shown = p->target_idx;
+            const uint32_t *src;
+            if (p->no_front_copy) {
+                src = p->back_pixels;
+            } else {
+                wp_swap_front_and_back_locked(p);
+                src = p->front_pixels;
+            }
+            if (src) {
+                wp_copy_or_flatten_to_dst(dst, dst_w, dst_h, src, p->w, p->h, flatten, p->has_alpha);
+                updated = 1;
+            }
+            p->target_idx = wp_advance_timer_catchup(p, shown, now_ms);
+            p->back_ready = 0;
+            p->decode_failed = 0;
+            if (p->hDoneEvent) ResetEvent(p->hDoneEvent);
+            SetEvent(p->hWakeEvent);
+        }
+        LeaveCriticalSection(&p->cs);
+        return updated;
+    }
+#endif
+
+    uint32_t nxt = (p->cur_idx + 1u) % p->frames;
+    if (!decode_to_target_on_work(p, nxt, 0)) return 0;
+    if (!p->no_front_copy && p->front_pixels) {
+        memcpy(p->front_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+    } else if (p->no_front_copy && p->back_pixels) {
+        memcpy(p->back_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+    }
+    wp_copy_or_flatten_to_dst(dst, dst_w, dst_h, p->work_canvas, p->w, p->h, flatten, p->has_alpha);
+    wp_advance_timer_catchup(p, nxt, now_ms);
+    return 1;
+}
+
+int wp_set_frame_to_surface(WebpPlayer *p, uint32_t target_idx, uint32_t now_ms,
+                            int prefetch_next, uint32_t *dst, int dst_w, int dst_h,
+                            int flatten, int force_copy)
+{
+    if (!p || !dst || p->frames == 0) return -1;
+    target_idx %= p->frames;
+    int was_started = p->started;
+    if (p->have && p->cur_idx == target_idx && (!force_copy || was_started)) {
+        if (now_ms != 0) wp_sync_timer_to_frame(p, target_idx, now_ms);
+        if (force_copy) {
+            const uint32_t *src = p->no_front_copy
+                                      ? (p->back_pixels ? p->back_pixels : p->work_canvas)
+                                      : p->front_pixels;
+            if (src) wp_copy_or_flatten_to_dst(dst, dst_w, dst_h, src, p->w, p->h, flatten, p->has_alpha);
+        }
+        if (force_copy) return 1;
+        return 0;
+    }
+    int r = wp_set_frame(p, target_idx, now_ms, prefetch_next);
+    if (r < 0) return -1;
+    if (r > 0 || force_copy) {
+        const uint32_t *src = NULL;
+#ifdef _WIN32
+        if (p->no_front_copy && p->hThread) EnterCriticalSection(&p->cs);
+#endif
+        src = p->no_front_copy
+                  ? (p->back_pixels ? p->back_pixels : p->work_canvas)
+                  : p->front_pixels;
+        if (src) wp_copy_or_flatten_to_dst(dst, dst_w, dst_h, src, p->w, p->h, flatten, p->has_alpha);
+#ifdef _WIN32
+        if (p->no_front_copy && p->hThread) LeaveCriticalSection(&p->cs);
+#endif
+    }
+    return (r > 0 || force_copy) ? 1 : 0;
 }
 
 int wp_update(WebpPlayer *p, uint32_t now_ms)
@@ -936,9 +1280,7 @@ int wp_update(WebpPlayer *p, uint32_t now_ms)
         EnterCriticalSection(&p->cs);
         if (p->back_ready && p->target_idx != p->cur_idx) {
             uint32_t nxt = p->target_idx;
-            uint32_t *tmp = p->front_pixels;
-            p->front_pixels = p->back_pixels;
-            p->back_pixels = tmp;
+            wp_swap_front_and_back_locked(p);
             p->cur_idx = nxt;
             if (nxt == 0) {
                 uint32_t L = (uint32_t)p->cur_end;

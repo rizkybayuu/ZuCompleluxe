@@ -8,7 +8,7 @@
 
 1. **Patcher App (`ZuCompleluxe.apk` / `ZuCompleluxe-lite.apk`)**:
    - Carries `ZuCompleluxe` branding (`res/app.ico` for Full, `res/app_lite.ico` for Lite) with a `nicbarker/clay` OpenGL ES 2.0 interface.
-   - Lets the user choose their legal *Zuma Deluxe* folder and select **Full-Game** (`1200x675`) or **Patch-Only** (modifies `Zuma.exe` in place + deploys `modules/*.dll` sidecars: `17` in Full, `13` in Lite incl. `zumaextracolor.dll` & `zumaextrapath.dll` with WebP/overlay/transition omitted when `ZUCOMPLELUXE_EDITION_LITE=1`).
+   - Lets the user choose their legal *Zuma Deluxe* folder and select **Full-Game** (`1200x675`) or **Patch-Only** (modifies `Zuma.exe` in place + deploys `modules/*.dll` sidecars: `17` in Full, `13` in Lite incl. `zumaextracolor.dll` & `zumaextracurve.dll` with WebP/overlay/transition omitted when `ZUCOMPLELUXE_EDITION_LITE=1`).
    - Uses `zc_android_pe_patcher` + `zc_android_image_scaler` for dynamic UPX unpacking, PE stage injection, high-resolution asset synthesis, and non-destructive `bak/` backup & restore.
    - Extracts `Zuma.exe`'s embedded `RT_ICON` resource via `zc_ico_extract`, packages it into `runner_template.apk`, signs the resulting standalone **`Zuma Deluxe`** Runner APK on-device (`ApkBuilderSigner`), and triggers installation — **with zero PopCap assets or retail machine code bundled inside**.
 

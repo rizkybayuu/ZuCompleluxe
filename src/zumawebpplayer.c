@@ -47,15 +47,13 @@ static int s_log_count = 0;
 static void logf_(const char *fmt, ...)
 {
     if (s_log_count >= 100) return;
-    char logpath[MAX_PATH];
-    DWORD len = GetModuleFileNameA(NULL, logpath, MAX_PATH);
+    char gdir[MAX_PATH] = {0};
+    char logpath[MAX_PATH] = {0};
+    zuma_get_game_dir(gdir, MAX_PATH);
     FILE *f = NULL;
-    if (len > 0 && len < MAX_PATH) {
-        char *slash = strrchr(logpath, '\\');
-        if (slash && (size_t)(slash + 1 - logpath) + sizeof("zumatest.log") <= MAX_PATH) {
-            strcpy(slash + 1, "zumatest.log");
-            if (GetFileAttributesA(logpath) != INVALID_FILE_ATTRIBUTES) f = fopen(logpath, "a");
-        }
+    if (gdir[0] && strlen(gdir) + 16 < MAX_PATH) {
+        snprintf(logpath, sizeof(logpath), "%s\\zumatest.log", gdir);
+        if (GetFileAttributesA(logpath) != INVALID_FILE_ATTRIBUTES) f = fopen(logpath, "a");
     }
     if (!f && GetFileAttributesA("zumatest.log") != INVALID_FILE_ATTRIBUTES) {
         f = fopen("zumatest.log", "a");
@@ -128,6 +126,88 @@ static uint32_t calc_bits_crc(const uint32_t *bits, int w, int h)
         hval *= 16777619u;
     }
     return hval ? hval : 1;
+}
+
+static void sync_webp_surface_fast(void *dd_img, const uint32_t *bits, int w, int h, int is_opaque, uint32_t slot_ticks)
+{
+    if (!dd_img || !bits || w <= 0 || h <= 0) return;
+    if (!zhu_is_ddimage(dd_img, NULL)) {
+        zhu_img_bits_changed(dd_img);
+        return;
+    }
+
+    const int vc80 = zuma_abi_is_vc80();
+    uint8_t *img = (uint8_t *)dd_img;
+    void *dd_surf = *(void *const *)(img + (vc80 ? 0x70u : 0x48u));
+    uint8_t no_lock = img[vc80 ? 0x75u : 0x4Cu];
+    void **vt = *(void ***)img;
+
+    if (is_opaque && dd_surf != NULL && no_lock == 0u && vt != NULL) {
+        typedef uint8_t (__attribute__((thiscall)) *LockFn)(void *self);
+        typedef uint8_t (__attribute__((thiscall)) *UnlockFn)(void *self);
+        size_t lock_slot   = vc80 ? 47u : 34u;
+        size_t unlock_slot = vc80 ? 48u : 35u;
+        if (!IsBadReadPtr(vt, (unlock_slot + 1u) * sizeof(void *))) {
+            LockFn fn_lock     = (LockFn)(uintptr_t)vt[lock_slot];
+            UnlockFn fn_unlock = (UnlockFn)(uintptr_t)vt[unlock_slot];
+            if (fn_lock && fn_unlock &&
+                !IsBadCodePtr((FARPROC)(uintptr_t)fn_lock) &&
+                !IsBadCodePtr((FARPROC)(uintptr_t)fn_unlock)) {
+                int32_t lock_cnt = *(const int32_t *)(img + (vc80 ? 0x7Cu : 0x50u));
+                const uint8_t *desc = img + (vc80 ? 0x80u : 0x54u);
+                int did_lock = 0;
+                if (lock_cnt > 0 && *(const void *const *)(desc + 0x24u) != NULL) {
+                    did_lock = 0;
+                } else if (fn_lock(dd_img)) {
+                    did_lock = 1;
+                } else {
+                    did_lock = -1;
+                }
+                if (did_lock >= 0) {
+                    void *lp_surf = *(void *const *)(desc + 0x24u);
+                    LONG l_pitch  = *(const LONG *)(desc + 0x10u);
+                    DWORD bpp     = *(const DWORD *)(desc + 0x54u);
+                    DWORD rmask   = *(const DWORD *)(desc + 0x58u);
+                    if (lp_surf && bpp == 32u && rmask == 0x00FF0000u && l_pitch >= (LONG)(w * 4)) {
+                        if (l_pitch == (LONG)(w * 4)) {
+                            memcpy(lp_surf, bits, (size_t)w * (size_t)h * 4u);
+                        } else {
+                            uint8_t *drow = (uint8_t *)lp_surf;
+                            const uint8_t *srow = (const uint8_t *)bits;
+                            size_t rb = (size_t)w * 4u;
+                            for (int y = 0; y < h; y++) {
+                                memcpy(drow, srow, rb);
+                                drow += (size_t)l_pitch;
+                                srow += rb;
+                            }
+                        }
+                        if (did_lock == 1) fn_unlock(dd_img);
+                        img[vc80 ? 0x51u : 0x2Du] = 0u; /* mHasTrans */
+                        img[vc80 ? 0x52u : 0x2Eu] = 0u; /* mHasAlpha */
+                        img[vc80 ? 0x64u : 0x3Cu] = 0u; /* mBitsChanged */
+                        (*(uint32_t *)(img + (vc80 ? 0x3Cu : 0x18u)))++; /* mBitsChangedCount */
+                        return;
+                    }
+                    if (did_lock == 1) fn_unlock(dd_img);
+                }
+            }
+        }
+    }
+
+    if (!is_opaque && slot_ticks > 0u && dd_surf == NULL) {
+        const uint32_t rle_off = vc80 ? 0x58u : 0x30u;
+        if (*(void *const *)(img + rle_off + 0u) == NULL &&
+            *(void *const *)(img + rle_off + 4u) == NULL &&
+            *(void *const *)(img + rle_off + 8u) == NULL) {
+            img[vc80 ? 0x51u : 0x2Du] = 1u; /* mHasTrans */
+            img[vc80 ? 0x52u : 0x2Eu] = 1u; /* mHasAlpha */
+            img[vc80 ? 0x64u : 0x3Cu] = 0u; /* mBitsChanged */
+            (*(uint32_t *)(img + (vc80 ? 0x3Cu : 0x18u)))++; /* mBitsChangedCount */
+            return;
+        }
+    }
+
+    zhu_img_bits_changed(dd_img);
 }
 
 /* ------------------------------ Dynamic Animation Slots ------------------------------ */
@@ -389,11 +469,13 @@ static void invalidate_holemgr_slots_if_changed(void *level_ptr, const char *cur
 static int tick_single_slot(AnimSlot *s, DWORD now)
 {
     if (!s || !s->dd_img || !s->path[0] || s->failed) return 0;
-    uint8_t *img = (uint8_t *)s->dd_img;
-    if (IsBadReadPtr(img, 0x20)) return 0;
+    if (s->player && s->ticks > 0u && !s->dirty && !wp_is_due(s->player, now)) return 0;
 
-    int w = *(int *)(img + 0x04);
-    int h = *(int *)(img + 0x08);
+    uint8_t *img = (uint8_t *)s->dd_img;
+    if (IsBadReadPtr(img, zhu_img_min_bytes())) return 0;
+
+    int w = zhu_img_width(img);
+    int h = zhu_img_height(img);
     uint32_t *bits = zhu_img_get_bits(img);
     if (!bits || w <= 0 || h <= 0) return 0;
     if (IsBadWritePtr(bits, (UINT_PTR)w * (UINT_PTR)h * 4u)) return 0;
@@ -411,7 +493,7 @@ static int tick_single_slot(AnimSlot *s, DWORD now)
     }
 
     if (!s->player) {
-        WebpPlayer *np = wp_open(s->path);
+        WebpPlayer *np = wp_open_ex(s->path, 0);
         if (!np) {
             s->failed = 1;
             rebuild_fast_filter_locked();
@@ -431,20 +513,13 @@ static int tick_single_slot(AnimSlot *s, DWORD now)
               s->path, wp_width(np), wp_height(np), wp_frame_count(np), s->dd_img, s->flatten);
     }
 
-    int changed = wp_update(s->player, now);
-    if (!changed && s->bits == bits && !s->dirty) return 0;
+    int changed = wp_consume_ready_to_surface(s->player, now, bits, w, h, s->flatten);
+    if (!changed) return 0;
 
-    const uint32_t *src = wp_pixels(s->player);
-    if (!src) return 0;
-    if (s->flatten) {
-        blit_flat(bits, w, h, src, wp_width(s->player), wp_height(s->player));
-    } else {
-        blit_rgba(bits, w, h, src, wp_width(s->player), wp_height(s->player));
-    }
     s->bits = bits;
     s->dirty = 0;
     s->last_blit_crc = calc_bits_crc(bits, w, h);
-    zhu_img_bits_changed(s->dd_img);
+    sync_webp_surface_fast(s->dd_img, bits, w, h, s->flatten || !wp_has_alpha(s->player), s->ticks);
     s->needs_frame0_reset = (wp_current_frame(s->player) != 0) ? 1 : 0;
     s->ticks++;
     return 1;
@@ -505,16 +580,15 @@ static const uint8_t *get_level_desc_for_holemgr(const void *hole_mgr)
     if (!hole_mgr) return NULL;
     void **app_ptr = zhu_get_app_ptr(logf_);
     if (!app_ptr || IsBadReadPtr(app_ptr, sizeof(void *)) || !*app_ptr) return NULL;
-    uint8_t *app = (uint8_t *)*app_ptr;
-    if (IsBadReadPtr(app + 0x5E4, sizeof(void *))) return NULL;
-    uint8_t *board = *(uint8_t **)(app + 0x5E4);
-    if (!board || IsBadReadPtr(board, 0x100)) return NULL;
+    uint8_t *board = zhu_app_board(*app_ptr);
+    uint32_t wb = zuma_abi_widget_bias();
+    if (!board || IsBadReadPtr(board + wb, 0x100u)) return NULL;
 
-    const void *active_hm  = *(const void **)(board + 0x74);
-    const void *staging_hm = *(const void **)(board + 0x78);
+    const void *active_hm  = *(const void **)(board + 0x74u + wb);
+    const void *staging_hm = *(const void **)(board + 0x78u + wb);
     const uint8_t *desc = NULL;
-    if (hole_mgr == active_hm)       desc = *(const uint8_t **)(board + 0xF8);
-    else if (hole_mgr == staging_hm) desc = *(const uint8_t **)(board + 0xFC);
+    if (hole_mgr == active_hm)       desc = *(const uint8_t **)(board + 0xF8u + wb);
+    else if (hole_mgr == staging_hm) desc = *(const uint8_t **)(board + 0xFCu + wb);
     if (!desc || IsBadReadPtr(desc, 0x90)) return NULL;
     return desc;
 }
@@ -557,6 +631,9 @@ static int find_sprite_webp_in_leveldesc(
                 if (resolve_level_webp(hZwl, img_name, out_path, cap)) return 1;
                 if (cur_level_id && cur_level_id[0]) {
                     char prefixed[300];
+                    if (zhu_zcp_resolve_asset(cur_level_id, img_name, prefixed, (int)sizeof(prefixed))) {
+                        if (resolve_level_webp(hZwl, prefixed, out_path, cap)) return 1;
+                    }
                     snprintf(prefixed, sizeof(prefixed), "levels/%s/%s", cur_level_id, img_name);
                     prefixed[sizeof(prefixed) - 1] = 0;
                     if (resolve_level_webp(hZwl, prefixed, out_path, cap)) return 1;
@@ -624,30 +701,22 @@ static void reset_slot_to_first_frame_locked(AnimSlot *s, DWORD now)
 {
     if (!s || !s->dd_img || !s->path[0] || s->failed) return;
     uint8_t *img = (uint8_t *)s->dd_img;
-    if (IsBadReadPtr(img, 0x20)) return;
+    if (IsBadReadPtr(img, zhu_img_min_bytes())) return;
 
-    int w = *(int *)(img + 0x04);
-    int h = *(int *)(img + 0x08);
+    int w = zhu_img_width(img);
+    int h = zhu_img_height(img);
     uint32_t *bits = zhu_img_get_bits(img);
     if (!bits || w <= 0 || h <= 0) return;
     if (IsBadWritePtr(bits, (UINT_PTR)w * (UINT_PTR)h * 4u)) return;
 
     if (s->player) {
         if (wp_current_frame(s->player) != 0 || s->needs_frame0_reset || s->dirty || s->bits != bits) {
-            int r = wp_set_frame(s->player, 0, now, 0);
+            int r = wp_set_frame_to_surface(s->player, 0, now, -1, bits, w, h, s->flatten, 1);
             if (r >= 0) {
-                const uint32_t *src = wp_pixels(s->player);
-                if (src) {
-                    if (s->flatten) {
-                        blit_flat(bits, w, h, src, wp_width(s->player), wp_height(s->player));
-                    } else {
-                        blit_rgba(bits, w, h, src, wp_width(s->player), wp_height(s->player));
-                    }
-                    s->bits = bits;
-                    s->dirty = 0;
-                    s->last_blit_crc = calc_bits_crc(bits, w, h);
-                    zhu_img_bits_changed(s->dd_img);
-                }
+                s->bits = bits;
+                s->dirty = 0;
+                s->last_blit_crc = calc_bits_crc(bits, w, h);
+                sync_webp_surface_fast(s->dd_img, bits, w, h, s->flatten || !wp_has_alpha(s->player), s->ticks);
             }
         }
         s->needs_frame0_reset = 0;
@@ -700,7 +769,19 @@ int ZWP_API __cdecl ZWP_IsGlobalEnabled(void)
     return (int)s_global_enabled;
 }
 
-static uint8_t __attribute__((thiscall)) hk_WidgetMgrDrawScreen(void *self)
+static __attribute__((used)) uint8_t __attribute__((thiscall)) hk_WidgetMgrDrawScreen(void *self);
+
+__attribute__((naked)) static void hk_WidgetMgrDrawScreen_Steam(void)
+{
+    __asm__ __volatile__(
+        "movl %%edi, %%ecx\n\t"
+        "jmp %P0\n\t"
+        :
+        : "i"(hk_WidgetMgrDrawScreen)
+    );
+}
+
+static __attribute__((used)) uint8_t __attribute__((thiscall)) hk_WidgetMgrDrawScreen(void *self)
 {
     if (s_global_enabled) {
         HMODULE hZwl = ensure_loader_subscribed();
@@ -726,7 +807,7 @@ static uint8_t __attribute__((thiscall)) hk_WidgetMgrDrawScreen(void *self)
                 DWORD age = now - s->last_drawn_ms;
                 if (age <= 200u) {
                     tick_single_slot(s, now);
-                } else if (s->player && age > 2500u) {
+                } else if (s->player && age > 600u) {
                     logf_("Hibernating off-screen WebP: %s (img=%p)", s->path, s->dd_img);
                     reset_slot(s);
                     s->hibernated = 1;
@@ -738,7 +819,12 @@ static uint8_t __attribute__((thiscall)) hk_WidgetMgrDrawScreen(void *self)
 
     t_in_drawscreen++;
     DrawScreenFn orig = (DrawScreenFn)(uintptr_t)s_hk_drawscreen.trampoline;
-    uint8_t ret = orig ? orig(self) : 0;
+    uint8_t ret = 0;
+    if (orig) {
+        ret = zuma_abi_is_steam()
+            ? zhu_call_wm_drawscreen((void *)(uintptr_t)orig, self)
+            : orig(self);
+    }
     t_in_drawscreen--;
     return ret;
 }
@@ -845,14 +931,14 @@ int ZWP_API __cdecl ZWP_SetSlotFrame(const char *stem, uint32_t frame_idx, int p
     int ok = 0;
     EnterCriticalSection(&g_cs);
     AnimSlot *s = find_slot_by_stem_locked(stem);
-    if (s && s->dd_img && !IsBadReadPtr(s->dd_img, 0x20)) {
+    if (s && s->dd_img && !IsBadReadPtr(s->dd_img, zhu_img_min_bytes())) {
         uint8_t *img = (uint8_t *)s->dd_img;
-        int w = *(int *)(img + 0x04);
-        int h = *(int *)(img + 0x08);
+        int w = zhu_img_width(img);
+        int h = zhu_img_height(img);
         uint32_t *bits = zhu_img_get_bits(img);
         if (bits && w > 0 && h > 0 && !IsBadWritePtr(bits, (UINT_PTR)w * (UINT_PTR)h * 4u)) {
             if (!s->player) {
-                WebpPlayer *np = wp_open(s->path);
+                WebpPlayer *np = wp_open_ex(s->path, 0);
                 if (np && wp_frame_count(np) > 1) {
                     s->player = np;
                     s->dirty = 1;
@@ -866,22 +952,16 @@ int ZWP_API __cdecl ZWP_SetSlotFrame(const char *stem, uint32_t frame_idx, int p
                 }
             }
             if (s->player) {
-                int r = wp_set_frame(s->player, frame_idx, now, prefetch_next);
+                int force = (s->bits != bits || s->dirty) ? 1 : 0;
+                int r = wp_set_frame_to_surface(s->player, frame_idx, now, prefetch_next,
+                                                bits, w, h, s->flatten, force);
                 if (r >= 0) {
-                    if (r > 0 || s->bits != bits || s->dirty) {
-                        const uint32_t *src = wp_pixels(s->player);
-                        if (src) {
-                            if (s->flatten) {
-                                blit_flat(bits, w, h, src, wp_width(s->player), wp_height(s->player));
-                            } else {
-                                blit_rgba(bits, w, h, src, wp_width(s->player), wp_height(s->player));
-                            }
-                            s->bits = bits;
-                            s->dirty = 0;
-                            s->last_blit_crc = calc_bits_crc(bits, w, h);
-                            zhu_img_bits_changed(s->dd_img);
-                            s->needs_frame0_reset = (wp_current_frame(s->player) != 0) ? 1 : 0;
-                        }
+                    if (r > 0) {
+                        s->bits = bits;
+                        s->dirty = 0;
+                        s->last_blit_crc = calc_bits_crc(bits, w, h);
+                        sync_webp_surface_fast(s->dd_img, bits, w, h, s->flatten || !wp_has_alpha(s->player), s->ticks);
+                        s->needs_frame0_reset = (wp_current_frame(s->player) != 0) ? 1 : 0;
                     }
                     s->last_drawn_ms = now;
                     ok = 1;
@@ -955,9 +1035,12 @@ void ZWP_API __cdecl ZWP_PreDraw(void *level_ptr, void *dd_image)
         if (bg_str[0]) {
             if (!resolve_level_webp(hZwl, bg_str, expected_webp, sizeof(expected_webp)) && cur_level_id[0]) {
                 char prefixed[300];
-                snprintf(prefixed, sizeof(prefixed), "levels/%s/%s", cur_level_id, bg_str);
-                prefixed[sizeof(prefixed) - 1] = 0;
-                resolve_level_webp(hZwl, prefixed, expected_webp, sizeof(expected_webp));
+                if (!zhu_zcp_resolve_asset(cur_level_id, bg_str, prefixed, (int)sizeof(prefixed)) ||
+                    !resolve_level_webp(hZwl, prefixed, expected_webp, sizeof(expected_webp))) {
+                    snprintf(prefixed, sizeof(prefixed), "levels/%s/%s", cur_level_id, bg_str);
+                    prefixed[sizeof(prefixed) - 1] = 0;
+                    resolve_level_webp(hZwl, prefixed, expected_webp, sizeof(expected_webp));
+                }
             }
         }
         EnterCriticalSection(&g_cs);
@@ -1058,7 +1141,6 @@ static void animate_list(HMODULE hZwl, const uint8_t *head, int pri, void *level
             EnterCriticalSection(&g_cs);
             int idx = find_slot_index_locked(simg, NULL);
             if (idx >= 0 && g_slots[idx].from_loader) {
-                g_slots[idx].last_drawn_ms = now ? now : 1;
                 already_loader_managed = 1;
             }
             LeaveCriticalSection(&g_cs);
@@ -1143,8 +1225,11 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID r)
         load_initial_webp_conf();
         void *p_ds = zhu_get_widgetmgr_drawscreen(logf_);
         if (p_ds) {
-            zhu_install_trampoline(&s_hk_drawscreen, p_ds, 5,
-                                   (void *)(uintptr_t)hk_WidgetMgrDrawScreen,
+            int vc80 = zuma_abi_is_vc80();
+            int is_stm = zuma_abi_is_steam();
+            zhu_install_trampoline(&s_hk_drawscreen, p_ds, vc80 ? 7 : 5,
+                                   is_stm ? (void *)(uintptr_t)hk_WidgetMgrDrawScreen_Steam
+                                          : (void *)(uintptr_t)hk_WidgetMgrDrawScreen,
                                    "WidgetManager::DrawScreen", logf_);
         }
         const ZHU_GraphicsFns *gf = zhu_get_graphics_fns(logf_);

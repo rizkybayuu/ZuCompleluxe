@@ -230,10 +230,23 @@ static size_t pe_clean_end_offset(const uint8_t *buf, size_t sz) {
             pe_end = (size_t)rptr + (size_t)rsz;
         }
     }
+    if (pe_end > 0) {
+        uint32_t sym_off = rd32(buf + pe_off + 12);
+        uint32_t num_syms = rd32(buf + pe_off + 16);
+        if ((size_t)sym_off >= pe_end && num_syms > 0 &&
+            (uint64_t)sym_off + (uint64_t)num_syms * 18ULL + 4ULL <= (uint64_t)sz) {
+            size_t str_off = (size_t)sym_off + (size_t)num_syms * 18u;
+            uint32_t str_sz = rd32(buf + str_off);
+            if (str_sz >= 4u && (uint64_t)str_off + (uint64_t)str_sz <= (uint64_t)sz &&
+                str_off + (size_t)str_sz > pe_end) {
+                pe_end = str_off + (size_t)str_sz;
+            }
+        }
+    }
     return (pe_end > 0 && pe_end <= sz) ? pe_end : sz;
 }
 
-static int cmd_append_zip(const char *exe_path, const char *src_dir, const char *zip_prefix) {
+static int cmd_append_zip(const char *exe_path, int argc, char **argv) {
     size_t exe_sz = 0;
     uint8_t *exe_raw = read_entire_file(exe_path, &exe_sz);
     if (!exe_raw) {
@@ -244,16 +257,26 @@ static int cmd_append_zip(const char *exe_path, const char *src_dir, const char 
 
     ZipPackList list;
     memset(&list, 0, sizeof(list));
-    char norm_prefix[256];
-    snprintf(norm_prefix, sizeof(norm_prefix), "%s", zip_prefix);
-    size_t plen = strlen(norm_prefix);
-    while (plen > 0 && (norm_prefix[plen - 1] == '/' || norm_prefix[plen - 1] == '\\')) {
-        norm_prefix[--plen] = '\0';
+    for (int a = 3; a + 1 < argc; a += 2) {
+        const char *src_dir = argv[a];
+        const char *zip_prefix = argv[a + 1];
+        char norm_prefix[256];
+        snprintf(norm_prefix, sizeof(norm_prefix), "%s", zip_prefix);
+        size_t plen = strlen(norm_prefix);
+        while (plen > 0 && (norm_prefix[plen - 1] == '/' || norm_prefix[plen - 1] == '\\')) {
+            norm_prefix[--plen] = '\0';
+        }
+        if (!zip_collect_dir(&list, src_dir, norm_prefix)) {
+            free(exe_raw);
+            free(list.items);
+            fprintf(stderr, "[ERROR] Failed collecting files under %s\n", src_dir);
+            return 1;
+        }
     }
-    if (!zip_collect_dir(&list, src_dir, norm_prefix) || list.count == 0) {
+    if (list.count == 0) {
         free(exe_raw);
         free(list.items);
-        fprintf(stderr, "[ERROR] No files found under %s\n", src_dir);
+        fprintf(stderr, "[ERROR] No files collected for trailing ZIP overlay\n");
         return 1;
     }
     qsort(list.items, list.count, sizeof(ZipPackItem), zip_cmp_items);
@@ -381,8 +404,26 @@ static int cmd_append_zip(const char *exe_path, const char *src_dir, const char 
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr, "Usage:\n  %s pack <in.dll> <out.zdll>\n  %s stamp <pe_file>\n  %s append-zip <exe_file> <src_dir> <zip_prefix>\n", argv[0], argv[0], argv[0]);
+        fprintf(stderr, "Usage:\n  %s pack <in.dll> <out.zdll>\n  %s stage <in.dll> <out.dll>\n  %s stamp <pe_file>\n  %s append-zip <exe_file> <src_dir> <zip_prefix> [<src_dir2> <zip_prefix2> ...]\n", argv[0], argv[0], argv[0], argv[0]);
         return 1;
+    }
+
+    if (strcmp(argv[1], "stage") == 0 && argc >= 4) {
+        size_t raw_sz = 0;
+        uint8_t *raw = read_entire_file(argv[2], &raw_sz);
+        if (!raw) {
+            fprintf(stderr, "[ERROR] Failed to read %s\n", argv[2]);
+            return 1;
+        }
+        bool dummy = false;
+        pe_fix_stamp_and_checksum(raw, raw_sz, &dummy);
+        bool ok = write_entire_file(argv[3], raw, raw_sz);
+        free(raw);
+        if (!ok) {
+            fprintf(stderr, "[ERROR] Failed to write %s\n", argv[3]);
+            return 1;
+        }
+        return 0;
     }
 
     if (strcmp(argv[1], "pack") == 0 && argc >= 4) {
@@ -436,8 +477,8 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    if (strcmp(argv[1], "append-zip") == 0 && argc >= 5) {
-        return cmd_append_zip(argv[2], argv[3], argv[4]);
+    if (strcmp(argv[1], "append-zip") == 0 && argc >= 5 && ((argc - 3) % 2) == 0) {
+        return cmd_append_zip(argv[2], argc, argv);
     }
 
     fprintf(stderr, "[ERROR] Unknown command: %s\n", argv[1]);

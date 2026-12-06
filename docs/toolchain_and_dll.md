@@ -33,7 +33,7 @@ All eight sidecar DLLs are compiled by `build_full.bat` and deployed to the `mod
 |---|---|---|---|---|
 | `zumadllchecker.dll` | `src/zumadllchecker.dll.c` | `.zdlc` | `ZDC_Check` | Startup diagnostic dialog; verifies sidecar integrity |
 | `zumawebp.dll` | `src/zumawebp.dll.c` | `.zwbp` | `ZWP_Init`, `ZWP_Render` | Animated WebP playback for intro/splash sequences |
-| `zumaextrapath.dll` | `src/zumaextrapath.dll.c` | `.zep` | `ZEP_Init`, `ZEP_LevelStart`, `ZEP_LevelEnd`, `ZEP_ExtraCount` | Extra curve paths (curve4..curve10) loaded from XML + CURV files |
+| `zumaextracurve.dll` | `src/zumaextracurve.dll.c` | `.zep` | `ZEP_Init`, `ZEP_LevelStart`, `ZEP_LevelEnd`, `ZEP_ExtraCount` | Extra curve paths (curve4..curve10) loaded from XML + CURV files |
 | `zumaextracolor.dll` | `src/zumaextracolor.dll.c` | `.zec` | `ZEC_Init`, `ZEC_GetColor` | 11-color ball mod (extends vanilla 7-color palette) |
 | `zumacustommap.dll` | `src/zumacustommap.dll.c` | `.zcm` | `ZCM_Init`, `ZCM_Load` | Custom Gauntlet map support |
 | `zumacplxcredit.dll` | `src/zumacplxcredit.dll.c` | `.zcc` | `ZCC_Init`, `ZCC_DrawLine`, `ZCC_OnMouseDown` | Developer credits with interactive GitHub button |
@@ -42,7 +42,7 @@ All eight sidecar DLLs are compiled by `build_full.bat` and deployed to the `mod
 
 ---
 
-## 3. zumaextrapath.dll – Precise Summary
+## 3. zumaextracurve.dll – Precise Summary
 
 ### Purpose
 Sidecar DLL that loads extra path data (curve4..curve10) from XML and CURV files for Zuma Deluxe, providing hooks for extended gameplay.
@@ -69,7 +69,7 @@ Sidecar DLL that loads extra path data (curve4..curve10) from XML and CURV files
   - `int g_ready;` (init flag)
 
 ### Logging & Crash Handling
-- `logf_()`: writes timestamped messages to `zumaextrapath.log`.
+- `logf_()`: writes timestamped messages to `zumatest.log` (prefixed `[ExtraCurve]`).
 - Vectored Exception Handler (`veh_`): logs access violations and other selected crashes occurring in the DLL or main module, then lets the game's handler proceed.
 
 ### XML Parsing (`levels/levels.xml`)
@@ -128,7 +128,7 @@ Sidecar DLL that loads extra path data (curve4..curve10) from XML and CURV files
 - On `DLL_PROCESS_ATTACH`:
   - Disables thread‑library calls.
   - Installs the vectored exception handler (`veh_`).
-  - Logs `"zumaextrapath.dll loaded"`.
+  - Logs `"zumaextracurve.dll loaded"`.
 - Returns `TRUE`.
 
 ### Notes

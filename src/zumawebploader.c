@@ -20,11 +20,14 @@
 #include <string.h>
 #include "zumawebploader.h"
 #include "zumawebp_player.h"
+#include "zuma_abi.h"
+#include "zuma_conf_path.h"
 #include "zuma_hook_util.h"
 
 typedef void *(__cdecl *ZWL_GameNewFn)(unsigned);
 typedef void  (__attribute__((thiscall)) *ZWL_ImageCtorFn)(void *self);
 typedef void *(__attribute__((thiscall)) *ZWL_SexyGetImgFn)(void *self, void *msvc_str);
+typedef void *(__attribute__((thiscall)) *ZWL_SexyGetImgFn80)(void *self, void *msvc_str, int look_for_alpha);
 typedef uint8_t (__attribute__((thiscall)) *ZWL_DoLoadImgFn)(void *self, void *img_res);
 typedef void  (__attribute__((thiscall)) *ZWL_DDImgDtorFn)(void *self);
 
@@ -35,15 +38,13 @@ static int s_log_count = 0;
 static void logf_(const char *fmt, ...)
 {
     if (s_log_count >= 120) return;
-    char logpath[MAX_PATH];
-    DWORD len = GetModuleFileNameA(NULL, logpath, MAX_PATH);
+    char gdir[MAX_PATH] = {0};
+    char logpath[MAX_PATH] = {0};
+    zuma_get_game_dir(gdir, MAX_PATH);
     FILE *f = NULL;
-    if (len > 0 && len < MAX_PATH) {
-        char *slash = strrchr(logpath, '\\');
-        if (slash && (size_t)(slash + 1 - logpath) + sizeof("zumatest.log") <= MAX_PATH) {
-            strcpy(slash + 1, "zumatest.log");
-            if (GetFileAttributesA(logpath) != INVALID_FILE_ATTRIBUTES) f = fopen(logpath, "a");
-        }
+    if (gdir[0] && strlen(gdir) + 16 < MAX_PATH) {
+        snprintf(logpath, sizeof(logpath), "%s\\zumatest.log", gdir);
+        if (GetFileAttributesA(logpath) != INVALID_FILE_ATTRIBUTES) f = fopen(logpath, "a");
     }
     if (!f && GetFileAttributesA("zumatest.log") != INVALID_FILE_ATTRIBUTES) {
         f = fopen("zumatest.log", "a");
@@ -169,18 +170,19 @@ int ZWL_API __stdcall ZWL_ResolvePath(
         char lev_stem[320];
         void **app_ptr = zhu_get_app_ptr(logf_);
         if (app_ptr && !IsBadReadPtr(app_ptr, sizeof(void *)) && *app_ptr) {
-            uint8_t *app = (uint8_t *)*app_ptr;
-            if (!IsBadReadPtr(app + 0x5E4, sizeof(void *))) {
-                uint8_t *board = *(uint8_t **)(app + 0x5E4);
-                if (board && !IsBadReadPtr(board, 0x104)) {
-                    const void *descs[2] = { *(const void **)(board + 0xF8), *(const void **)(board + 0xFC) };
+            uint8_t *board = zhu_app_board(*app_ptr);
+            uint32_t wb = zuma_abi_widget_bias();
+            if (board && !IsBadReadPtr(board + wb, 0x104u)) {
+                const void *descs[2] = { *(const void **)(board + 0xF8u + wb), *(const void **)(board + 0xFCu + wb) };
                     for (int di = 0; di < 2; di++) {
                         const uint8_t *desc = (const uint8_t *)descs[di];
                         char active_id[64] = {0};
                         if (desc && !IsBadReadPtr(desc, 0x30) &&
                             zhu_read_msvc_string(desc + 0x04, active_id, sizeof(active_id))) {
-                            snprintf(lev_stem, sizeof(lev_stem), "levels/%s/%s", active_id, stem);
-                            lev_stem[sizeof(lev_stem) - 1] = 0;
+                            if (!zhu_zcp_resolve_asset(active_id, stem, lev_stem, (int)sizeof(lev_stem))) {
+                                snprintf(lev_stem, sizeof(lev_stem), "levels/%s/%s", active_id, stem);
+                                lev_stem[sizeof(lev_stem) - 1] = 0;
+                            }
                             if (probe_stem_exts(lev_stem, out_path, cap, out_is_webp)) {
                                 if (out_canon_stem && stem_cap > 0) {
                                     snprintf(out_canon_stem, stem_cap, "%s", lev_stem);
@@ -188,7 +190,6 @@ int ZWL_API __stdcall ZWL_ResolvePath(
                                 }
                                 return 1;
                             }
-                        }
                     }
                 }
             }
@@ -515,33 +516,20 @@ static ZHU_Hook s_hk_sexy_getimg;
 static ZHU_Hook s_hk_do_loadimg;
 static ZHU_Hook s_hk_dd_dtor;
 
-static void * __attribute__((thiscall)) hk_SexyGetImage(void *self, void *msvc_str)
+static void *zwl_record_sexy_getimage_result(const char *req, void *dd_img, int pushed)
 {
-    char req[260] = {0};
-    zhu_read_msvc_string(msvc_str, req, sizeof(req));
-
-    int pushed = 0;
-    if (t_load_depth < MAX_LOAD_DEPTH) {
-        memset(&t_load_stack[t_load_depth], 0, sizeof(LastLoadMeta));
-        t_load_depth++;
-        pushed = 1;
-    }
-
-    ZWL_SexyGetImgFn orig = (ZWL_SexyGetImgFn)(uintptr_t)s_hk_sexy_getimg.trampoline;
-    void *dd_img = orig(self, msvc_str);
-
     LastLoadMeta meta = {0};
-    if (pushed) {
+    if (pushed && t_load_depth > 0) {
         t_load_depth--;
         meta = t_load_stack[t_load_depth];
     }
 
-    if (dd_img && !IsBadReadPtr(dd_img, 0x20)) {
+    if (dd_img && !IsBadReadPtr(dd_img, zhu_img_min_bytes())) {
         ZWL_ImageInfo info;
         memset(&info, 0, sizeof(info));
         info.dd_img = dd_img;
-        info.width  = *(const int *)((const uint8_t *)dd_img + 4);
-        info.height = *(const int *)((const uint8_t *)dd_img + 8);
+        info.width  = zhu_img_width(dd_img);
+        info.height = zhu_img_height(dd_img);
         if (meta.valid) {
             snprintf(info.req_name, sizeof(info.req_name), "%s", meta.req_name);
             snprintf(info.canon_stem, sizeof(info.canon_stem), "%s", meta.canon_stem);
@@ -558,6 +546,40 @@ static void * __attribute__((thiscall)) hk_SexyGetImage(void *self, void *msvc_s
     }
 
     return dd_img;
+}
+
+static void * __attribute__((thiscall)) hk_SexyGetImage(void *self, void *msvc_str)
+{
+    char req[260] = {0};
+    zhu_read_msvc_string(msvc_str, req, sizeof(req));
+
+    int pushed = 0;
+    if (t_load_depth < MAX_LOAD_DEPTH) {
+        memset(&t_load_stack[t_load_depth], 0, sizeof(LastLoadMeta));
+        t_load_depth++;
+        pushed = 1;
+    }
+
+    ZWL_SexyGetImgFn orig = (ZWL_SexyGetImgFn)(uintptr_t)s_hk_sexy_getimg.trampoline;
+    void *dd_img = orig(self, msvc_str);
+    return zwl_record_sexy_getimage_result(req, dd_img, pushed);
+}
+
+static void * __attribute__((thiscall)) hk_SexyGetImage_VC80(void *self, void *msvc_str, int look_for_alpha)
+{
+    char req[260] = {0};
+    zhu_read_msvc_string(msvc_str, req, sizeof(req));
+
+    int pushed = 0;
+    if (t_load_depth < MAX_LOAD_DEPTH) {
+        memset(&t_load_stack[t_load_depth], 0, sizeof(LastLoadMeta));
+        t_load_depth++;
+        pushed = 1;
+    }
+
+    ZWL_SexyGetImgFn80 orig = (ZWL_SexyGetImgFn80)(uintptr_t)s_hk_sexy_getimg.trampoline;
+    void *dd_img = orig(self, msvc_str, look_for_alpha);
+    return zwl_record_sexy_getimage_result(req, dd_img, pushed);
 }
 
 static int zwl_png_has_alpha(const char *path)
@@ -596,13 +618,15 @@ static int zwl_png_has_alpha(const char *path)
 
 static uint8_t __attribute__((thiscall)) hk_DoLoadImage(void *self, void *item)
 {
-    if (!item || IsBadReadPtr(item, 0x8C)) {
+    int vc80 = zuma_abi_is_vc80();
+    size_t item_min = vc80 ? 0xACu : 0x8Cu;
+    if (!item || IsBadReadPtr(item, item_min)) {
         ZWL_DoLoadImgFn orig = (ZWL_DoLoadImgFn)(uintptr_t)s_hk_do_loadimg.trampoline;
         return orig(self, item);
     }
 
     char req[260] = {0};
-    zhu_read_msvc_string((const uint8_t *)item + 0x20, req, sizeof(req));
+    zhu_read_msvc_string((const uint8_t *)item + (vc80 ? 0x40u : 0x20u), req, sizeof(req));
 
     char resolved_pre[300] = {0};
     char canon_pre[260] = {0};
@@ -613,8 +637,8 @@ static uint8_t __attribute__((thiscall)) hk_DoLoadImage(void *self, void *item)
 
     /* Native RGBA WebP/PNG protection: suppress mAlphaFile / mAlphaGridFile so legacy _alpha.gif
      * cannot mismatch dimensions or clobber native alpha channel. */
-    uint32_t *p_alpha_size     = (uint32_t *)((uint8_t *)item + 0x58);
-    uint32_t *p_alphagrid_size = (uint32_t *)((uint8_t *)item + 0x74);
+    uint32_t *p_alpha_size     = (uint32_t *)((uint8_t *)item + (vc80 ? 0x8Cu : 0x58u));
+    uint32_t *p_alphagrid_size = (uint32_t *)((uint8_t *)item + (vc80 ? 0xA8u : 0x74u));
     uint32_t saved_alpha = *p_alpha_size;
     uint32_t saved_grid  = *p_alphagrid_size;
     int suppressed_alpha = 0;
@@ -645,13 +669,13 @@ static uint8_t __attribute__((thiscall)) hk_DoLoadImage(void *self, void *item)
         meta = t_load_stack[t_load_depth];
     }
 
-    void *dd_img = *(void **)((uint8_t *)item + 0x40);
-    if ((ok & 0xFF) != 0 && dd_img && !IsBadReadPtr(dd_img, 0x20)) {
+    void *dd_img = zhu_imgres_get_ddimage(item);
+    if ((ok & 0xFF) != 0 && dd_img && !IsBadReadPtr(dd_img, zhu_img_min_bytes())) {
         ZWL_ImageInfo info;
         memset(&info, 0, sizeof(info));
         info.dd_img = dd_img;
-        info.width  = *(const int *)((const uint8_t *)dd_img + 4);
-        info.height = *(const int *)((const uint8_t *)dd_img + 8);
+        info.width  = zhu_img_width(dd_img);
+        info.height = zhu_img_height(dd_img);
         if (meta.valid) {
             snprintf(info.req_name, sizeof(info.req_name), "%s", meta.req_name);
             snprintf(info.canon_stem, sizeof(info.canon_stem), "%s", meta.canon_stem);
@@ -688,7 +712,10 @@ static void install_hooks(void)
     zhu_get_operator_new(logf_);
     zhu_get_imagelib_ctor(logf_);
 
-    if (p_sexy_gi) zhu_install_trampoline(&s_hk_sexy_getimg, p_sexy_gi, 9, (void *)(uintptr_t)hk_SexyGetImage, "SexyAppBase::GetImage", logf_);
+    void *sexy_detour = zuma_abi_is_vc80()
+        ? (void *)(uintptr_t)hk_SexyGetImage_VC80
+        : (void *)(uintptr_t)hk_SexyGetImage;
+    if (p_sexy_gi) zhu_install_trampoline(&s_hk_sexy_getimg, p_sexy_gi, 5, sexy_detour, "SexyAppBase::GetImage", logf_);
     if (p_doload)  zhu_install_trampoline(&s_hk_do_loadimg,  p_doload,  5, (void *)(uintptr_t)hk_DoLoadImage,   "ResourceManager::DoLoadImage", logf_);
     if (p_dd_dtor) zhu_install_trampoline(&s_hk_dd_dtor,     p_dd_dtor, 5, (void *)(uintptr_t)hk_DDImageDtor,   "DDImage::~DDImage", logf_);
 }

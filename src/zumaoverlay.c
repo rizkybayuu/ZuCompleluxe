@@ -32,6 +32,7 @@
 #define HASH_BUCKETS       1024
 
 typedef void *(__attribute__((thiscall)) *OV_SexyGetImgFn)(void *self, void *msvc_str);
+typedef void *(__attribute__((thiscall)) *OV_SexyGetImgFn80)(void *self, void *msvc_str, int look_for_alpha);
 typedef uint8_t (__attribute__((thiscall)) *OV_DoLoadImgFn)(void *self, void *img_res);
 typedef void (__attribute__((thiscall)) *OV_DDImgDtorFn)(void *self);
 typedef void (__attribute__((thiscall)) *OV_ScalarDtorFn)(void *self, int flags);
@@ -222,11 +223,10 @@ static int get_active_level_id(char *out, size_t cap)
     out[0] = 0;
     void **app_ptr = zhu_get_app_ptr(logf_);
     if (!app_ptr || IsBadReadPtr(app_ptr, sizeof(void *)) || !*app_ptr) return 0;
-    uint8_t *app = (uint8_t *)*app_ptr;
-    if (IsBadReadPtr(app + 0x5E4, sizeof(void *))) return 0;
-    uint8_t *board = *(uint8_t **)(app + 0x5E4);
-    if (!board || IsBadReadPtr(board, 0x100)) return 0;
-    const uint8_t *desc = *(const uint8_t **)(board + 0xF8);
+    uint8_t *board = (uint8_t *)zhu_app_board(*app_ptr);
+    uint32_t wb = zuma_abi_widget_bias();
+    if (!board || IsBadReadPtr(board, 0x100u + wb)) return 0;
+    const uint8_t *desc = *(const uint8_t **)(board + 0xF8u + wb);
     if (!desc || IsBadReadPtr(desc, 0x30)) return 0;
     return zhu_read_msvc_string(desc + 0x04, out, cap);
 }
@@ -530,7 +530,7 @@ static void *call_sexy_get_image(const char *stem_path)
 
     ZHU_MsvcString ms;
     zhu_init_temp_msvc_string(&ms, stem_path);
-    return ((OV_SexyGetImgFn)(uintptr_t)fn)(app, &ms);
+    return zhu_call_sexy_get_image(fn, app, &ms, 1);
 }
 
 static void attach_overlays_for_parent(void *parent_img, const char *raw_stem)
@@ -690,13 +690,14 @@ static void draw_single_overlay_layer(
     int mode_kind, int ix, int iy, float fx, float fy,
     const ZBL_Rect *dst_r, const ZBL_Rect *src_r)
 {
-    if (!g || !ov_img || IsBadReadPtr(ov_img, 0x10)) return;
-    int ov_w = *(const int *)((const uint8_t *)ov_img + 4);
-    int ov_h = *(const int *)((const uint8_t *)ov_img + 8);
+    if (!g || !ov_img || IsBadReadPtr(ov_img, zhu_img_min_bytes())) return;
+    int ov_w = zhu_img_width(ov_img);
+    int ov_h = zhu_img_height(ov_img);
     if (ov_w <= 0 || ov_h <= 0) return;
 
-    int par_w = (!IsBadReadPtr(parent_img, 0x10)) ? *(const int *)((const uint8_t *)parent_img + 4) : ov_w;
-    int par_h = (!IsBadReadPtr(parent_img, 0x10)) ? *(const int *)((const uint8_t *)parent_img + 8) : ov_h;
+    int par_ok = !IsBadReadPtr(parent_img, zhu_img_min_bytes());
+    int par_w = par_ok ? zhu_img_width(parent_img) : ov_w;
+    int par_h = par_ok ? zhu_img_height(parent_img) : ov_h;
 
     static HMODULE s_hBlends = NULL;
     static ZblBlendImageFn s_fnBlendImg = NULL;
@@ -811,11 +812,12 @@ static void draw_overlays_common(
         return;
     } else if (!s_hk_loadlevel_blit.installed && !t_in_drawscreen && mode_kind == 0 && ix == 0 && iy == 0 && !IsBadReadPtr(g, 0x10)) {
         void *dst_img = *(void **)((uint8_t *)g + 4);
-        if (dst_img && dst_img != parent_img && zhu_is_ddimage(dst_img, logf_) && !IsBadReadPtr(dst_img, 0x10)) {
-            int pw = *(const int *)((const uint8_t *)parent_img + 4);
-            int ph = *(const int *)((const uint8_t *)parent_img + 8);
-            int dw = *(const int *)((const uint8_t *)dst_img + 4);
-            int dh = *(const int *)((const uint8_t *)dst_img + 8);
+        if (dst_img && dst_img != parent_img && zhu_is_ddimage(dst_img, logf_) &&
+            !IsBadReadPtr(dst_img, zhu_img_min_bytes()) && !IsBadReadPtr(parent_img, zhu_img_min_bytes())) {
+            int pw = zhu_img_width(parent_img);
+            int ph = zhu_img_height(parent_img);
+            int dw = zhu_img_width(dst_img);
+            int dh = zhu_img_height(dst_img);
             if (pw == dw && ph == dh) {
                 transfer_overlays(parent_img, dst_img);
                 return;
@@ -870,6 +872,32 @@ static uint8_t __attribute__((thiscall)) hk_WidgetMgrDrawScreen(void *self)
     return ret;
 }
 
+static void __stdcall ov_drawscreen_enter(void) { t_in_drawscreen++; }
+static void __stdcall ov_drawscreen_leave(void) { t_in_drawscreen--; }
+static void (__stdcall *s_fn_ds_enter)(void) = ov_drawscreen_enter;
+static void (__stdcall *s_fn_ds_leave)(void) = ov_drawscreen_leave;
+
+__attribute__((naked)) static void hk_WidgetMgrDrawScreen_Steam(void)
+{
+    __asm__ __volatile__(
+        "pushl %%ecx\n\t"
+        "pushl %%edx\n\t"
+        "call *%[enter]\n\t"
+        "popl %%edx\n\t"
+        "popl %%ecx\n\t"
+        "call *%[tramp]\n\t"
+        "pushl %%eax\n\t"
+        "call *%[leave]\n\t"
+        "popl %%eax\n\t"
+        "ret\n\t"
+        :
+        : [enter] "m" (s_fn_ds_enter),
+          [leave] "m" (s_fn_ds_leave),
+          [tramp] "m" (s_hk_drawscreen.trampoline)
+        : "memory"
+    );
+}
+
 static void __stdcall on_loadlevel_prepare(void *hm)
 {
     t_loadlevel_bg_dst = NULL;
@@ -908,6 +936,23 @@ __attribute__((naked)) static void hk_LoadLevelPrepare(void)
     );
 }
 
+__attribute__((naked)) static void hk_LoadLevelPrepare_VC80(void)
+{
+    __asm__ __volatile__(
+        "pushal\n\t"
+        "pushfl\n\t"
+        "pushl %%esi\n\t"
+        "call *%[fn]\n\t"
+        "popfl\n\t"
+        "popal\n\t"
+        "jmp *%[tramp]\n\t"
+        :
+        : [fn] "m" (s_fn_ll_prep),
+          [tramp] "m" (s_hk_loadlevel_prep.trampoline)
+        : "memory"
+    );
+}
+
 __attribute__((naked)) static void hk_LoadLevelBgBlit(void)
 {
     __asm__ __volatile__(
@@ -915,6 +960,24 @@ __attribute__((naked)) static void hk_LoadLevelBgBlit(void)
         "pushfl\n\t"
         "pushl %%esi\n\t"
         "pushl %%ebx\n\t"
+        "call *%[fn]\n\t"
+        "popfl\n\t"
+        "popal\n\t"
+        "jmp *%[tramp]\n\t"
+        :
+        : [fn] "m" (s_fn_ll_blit),
+          [tramp] "m" (s_hk_loadlevel_blit.trampoline)
+        : "memory"
+    );
+}
+
+__attribute__((naked)) static void hk_LoadLevelBgBlit_VC80(void)
+{
+    __asm__ __volatile__(
+        "pushal\n\t"
+        "pushfl\n\t"
+        "pushl %%edi\n\t"
+        "pushl %%esi\n\t"
         "call *%[fn]\n\t"
         "popfl\n\t"
         "popal\n\t"
@@ -960,16 +1023,30 @@ static void * __attribute__((thiscall)) hk_StandaloneGetImage(void *self, void *
     return dd_img;
 }
 
+static void * __attribute__((thiscall)) hk_StandaloneGetImage_VC80(void *self, void *msvc_str, int look_for_alpha)
+{
+    if (self && !s_captured_app) s_captured_app = self;
+    char req[260] = {0};
+    zhu_read_msvc_string(msvc_str, req, sizeof(req));
+    OV_SexyGetImgFn80 orig = (OV_SexyGetImgFn80)(uintptr_t)s_hk_sexy_getimg.trampoline;
+    void *dd_img = orig ? orig(self, msvc_str, look_for_alpha) : NULL;
+    if (dd_img && req[0]) {
+        attach_overlays_for_parent(dd_img, req);
+    }
+    return dd_img;
+}
+
 static uint8_t __attribute__((thiscall)) hk_StandaloneDoLoadImage(void *self, void *item)
 {
+    int vc80 = zuma_abi_is_vc80();
     char req[260] = {0};
-    if (item && !IsBadReadPtr(item, 0x8C)) {
-        zhu_read_msvc_string((const uint8_t *)item + 0x20, req, sizeof(req));
+    if (item && !IsBadReadPtr(item, vc80 ? 0xACu : 0x8Cu)) {
+        zhu_read_msvc_string((const uint8_t *)item + (vc80 ? 0x40u : 0x20u), req, sizeof(req));
     }
     OV_DoLoadImgFn orig = (OV_DoLoadImgFn)(uintptr_t)s_hk_do_loadimg.trampoline;
     uint8_t ok = orig ? orig(self, item) : 0;
     if ((ok & 0xFF) != 0 && item && req[0]) {
-        void *dd_img = *(void **)((uint8_t *)item + 0x40);
+        void *dd_img = zhu_imgres_get_ddimage(item);
         if (dd_img) attach_overlays_for_parent(dd_img, req);
     }
     return ok;
@@ -1006,18 +1083,36 @@ static void install_hooks(void)
 {
     ensure_cs();
 
+    const ZumaAbiHeader *abi = zuma_get_abi();
+    int vc80 = zuma_abi_is_vc80();
+    int is_steam = (abi && abi->edition == ZUMA_ED_VC80_STEAM) ? 1 : 0;
+
     void *p_ds = zhu_get_widgetmgr_drawscreen(logf_);
     if (p_ds) {
-        zhu_install_trampoline(&s_hk_drawscreen, p_ds, 5, (void *)(uintptr_t)hk_WidgetMgrDrawScreen, "WidgetManager::DrawScreen", logf_);
+        zhu_install_trampoline(&s_hk_drawscreen, p_ds, vc80 ? 7 : 5,
+                               is_steam ? (void *)(uintptr_t)hk_WidgetMgrDrawScreen_Steam
+                                        : (void *)(uintptr_t)hk_WidgetMgrDrawScreen,
+                               "WidgetManager::DrawScreen", logf_);
     }
 
-    void *p_ll_prep = zhu_find_unique_pattern("8B 7D 08 8B 47 50 85 C0 C7 45 FC 00 00 00 00 74", "HoleMgr::LoadLevelPrepare", logf_);
-    if (p_ll_prep) {
-        zhu_install_trampoline(&s_hk_loadlevel_prep, p_ll_prep, 6, (void *)(uintptr_t)hk_LoadLevelPrepare, "HoleMgr::LoadLevelPrepare", logf_);
-    }
-    void *p_ll_blit = zhu_find_unique_pattern("6A 00 6A 00 56 8D 8D 58 FF FF FF C6 43 58 01 E8", "HoleMgr::LoadLevelBgBlit", logf_);
-    if (p_ll_blit) {
-        zhu_install_trampoline(&s_hk_loadlevel_blit, p_ll_blit, 5, (void *)(uintptr_t)hk_LoadLevelBgBlit, "HoleMgr::LoadLevelBgBlit", logf_);
+    if (vc80) {
+        void *p_ll_prep = zhu_find_unique_pattern("8B 5D 08 83 7B 50 00 C7 45 FC 00 00 00 00 74", "HoleMgr::LoadLevelPrepare(VC80)", logf_);
+        if (p_ll_prep) {
+            zhu_install_trampoline(&s_hk_loadlevel_prep, p_ll_prep, 7, (void *)(uintptr_t)hk_LoadLevelPrepare_VC80, "HoleMgr::LoadLevelPrepare", logf_);
+        }
+        void *p_ll_blit = zhu_find_unique_pattern("6A 00 6A 00 57 8D 8D 44 FF FF FF C6 46 58 01 E8", "HoleMgr::LoadLevelBgBlit(VC80)", logf_);
+        if (p_ll_blit) {
+            zhu_install_trampoline(&s_hk_loadlevel_blit, p_ll_blit, 5, (void *)(uintptr_t)hk_LoadLevelBgBlit_VC80, "HoleMgr::LoadLevelBgBlit", logf_);
+        }
+    } else {
+        void *p_ll_prep = zhu_find_unique_pattern("8B 7D 08 8B 47 50 85 C0 C7 45 FC 00 00 00 00 74", "HoleMgr::LoadLevelPrepare", logf_);
+        if (p_ll_prep) {
+            zhu_install_trampoline(&s_hk_loadlevel_prep, p_ll_prep, 6, (void *)(uintptr_t)hk_LoadLevelPrepare, "HoleMgr::LoadLevelPrepare", logf_);
+        }
+        void *p_ll_blit = zhu_find_unique_pattern("6A 00 6A 00 56 8D 8D 58 FF FF FF C6 43 58 01 E8", "HoleMgr::LoadLevelBgBlit", logf_);
+        if (p_ll_blit) {
+            zhu_install_trampoline(&s_hk_loadlevel_blit, p_ll_blit, 5, (void *)(uintptr_t)hk_LoadLevelBgBlit, "HoleMgr::LoadLevelBgBlit", logf_);
+        }
     }
 
     const ZHU_GraphicsFns *gf = zhu_get_graphics_fns(logf_);
@@ -1043,9 +1138,12 @@ static void install_hooks(void)
     void *p_dd_dtor = NULL;
     zhu_get_ddimage_dtor_and_vtbl(&p_dd_dtor, NULL, logf_);
 
-    if (p_sexy_gi) zhu_install_trampoline(&s_hk_sexy_getimg, p_sexy_gi, 9, (void *)(uintptr_t)hk_StandaloneGetImage,    "SexyAppBase::GetImage(standalone)", logf_);
+    if (p_sexy_gi) zhu_install_trampoline(&s_hk_sexy_getimg, p_sexy_gi, vc80 ? 7 : 9,
+                                          vc80 ? (void *)(uintptr_t)hk_StandaloneGetImage_VC80
+                                               : (void *)(uintptr_t)hk_StandaloneGetImage,
+                                          "SexyAppBase::GetImage(standalone)", logf_);
     if (p_doload)  zhu_install_trampoline(&s_hk_do_loadimg,  p_doload,  5, (void *)(uintptr_t)hk_StandaloneDoLoadImage, "DoLoadImage(standalone)", logf_);
-    if (p_dd_dtor) zhu_install_trampoline(&s_hk_dd_dtor,     p_dd_dtor, 5, (void *)(uintptr_t)hk_StandaloneDDImageDtor, "DDImage::~DDImage(standalone)", logf_);
+    if (p_dd_dtor) zhu_install_trampoline(&s_hk_dd_dtor,     p_dd_dtor, vc80 ? 7 : 5, (void *)(uintptr_t)hk_StandaloneDDImageDtor, "DDImage::~DDImage(standalone)", logf_);
 }
 
 static void uninstall_hooks(void)

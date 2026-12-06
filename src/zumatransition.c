@@ -29,6 +29,7 @@
 #include "zumatransition_math.h"
 #include "zumawebp_player.h"
 #include "zuma_hook_util.h"
+#include "zuma_conf_path.h"
 
 __declspec(dllexport) __attribute__((noinline, regparm(3))) void *ZT_FindUniquePattern(
     const char *pattern, const char *name, ZHU_LogFn log_fn)
@@ -160,18 +161,36 @@ static const char *panel_default_stem(ZtrPanel p, int alt)
 }
 
 /* Detect currently active UI screen from verified ZumaApp pointers:
+ * VC70 (1.0.0.1):
  *   +0x5E4 = Board*
  *   +0x5E8 = MainMenu*
  *   +0x5EC = GauntletScreen*
  *   +0x5F0 = AdventureScreen*
  *   +0x5F8 = MoreGamesScreen*
  *   +0x5FC = LoadingScreen*
- *   +0x600 = CreditsScreen*
+ * VC80 (Steam ab=0x154, PopCap Direct ab=0x15C):
+ *   +0x5D8+ab = Board*
+ *   +0x5DC+ab = MainMenu*
+ *   +0x5E0+ab = GauntletScreen*
+ *   +0x5E4+ab = AdventureScreen*
+ *   +0x5E8+ab = HelpScreen*
+ *   +0x5EC+ab = MoreGamesScreen*
+ *   +0x5F0+ab = LoadingScreen*
  */
 static ZtrPanel detect_active_panel(void *app)
 {
-    if (!app || IsBadReadPtr(app, 0x608)) return PANEL_NONE;
+    const int vc80 = zuma_abi_is_vc80();
+    const uint32_t ab = zuma_abi_app_bias();
+    if (!app || IsBadReadPtr(app, vc80 ? 0x770u : 0x608u)) return PANEL_NONE;
     const uint8_t *a = (const uint8_t *)app;
+    if (vc80) {
+        if (*(void * const *)(a + 0x5F0u + ab) != NULL) return PANEL_LOADING;
+        if (*(void * const *)(a + 0x5DCu + ab) != NULL) return PANEL_MAINMENU;
+        if (*(void * const *)(a + 0x5E4u + ab) != NULL) return PANEL_ADVENTURE;
+        if (*(void * const *)(a + 0x5E0u + ab) != NULL) return PANEL_GAUNTLET;
+        if (*(void * const *)(a + 0x5ECu + ab) != NULL) return PANEL_MOREGAMES;
+        return PANEL_NONE;
+    }
     if (*(void * const *)(a + 0x5FC) != NULL) return PANEL_LOADING;
     if (*(void * const *)(a + 0x5E8) != NULL) return PANEL_MAINMENU;
     if (*(void * const *)(a + 0x5F0) != NULL) return PANEL_ADVENTURE;
@@ -253,6 +272,30 @@ static ZtrWarpMode parse_warp(const char *s)
     return ZTR_WARP_FRONT_WEIGHTED;
 }
 
+static int resolve_rel_game_path(const char *rel, char *out, size_t cap)
+{
+    if (!rel || !rel[0] || !out || cap < 8) return 0;
+    DWORD attr = GetFileAttributesA(rel);
+    if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        snprintf(out, cap, "%s", rel);
+        out[cap - 1] = 0;
+        return 1;
+    }
+    char gdir[MAX_PATH];
+    if (zuma_get_game_dir(gdir, sizeof(gdir)) && gdir[0]) {
+        char cand[MAX_PATH * 2];
+        snprintf(cand, sizeof(cand), "%s/%s", gdir, rel);
+        cand[sizeof(cand) - 1] = 0;
+        attr = GetFileAttributesA(cand);
+        if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            snprintf(out, cap, "%s", cand);
+            out[cap - 1] = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void reload_transitions_xml_if_needed(int force)
 {
     DWORD now = GetTickCount();
@@ -261,8 +304,10 @@ static void reload_transitions_xml_if_needed(int force)
     }
     g_xml_last_poll_ms = now;
 
+    char xml_path[MAX_PATH * 2];
     WIN32_FILE_ATTRIBUTE_DATA fad;
-    if (!GetFileAttributesExA("properties/transitions.xml", GetFileExInfoStandard, &fad)) {
+    if (!resolve_rel_game_path("properties/transitions.xml", xml_path, sizeof(xml_path)) ||
+        !GetFileAttributesExA(xml_path, GetFileExInfoStandard, &fad)) {
         if (!g_xml_checked) {
             g_xml_checked = 1;
             g_num_rules = 0;
@@ -281,7 +326,7 @@ static void reload_transitions_xml_if_needed(int force)
     g_xml_mtime = fad.ftLastWriteTime;
     g_num_rules = 0;
 
-    FILE *f = fopen("properties/transitions.xml", "rb");
+    FILE *f = fopen(xml_path, "rb");
     if (!f) return;
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
@@ -439,12 +484,6 @@ static void resolve_panel_stem(ZtrPanel panel, const char *override_stem, char *
 
 /* ------------------------------ Asset Path Discovery ------------------------------ */
 
-static int file_exists_(const char *path)
-{
-    DWORD attr = GetFileAttributesA(path);
-    return (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY));
-}
-
 static void build_stem_without_ext(const char *src, char *out, size_t cap)
 {
     snprintf(out, cap, "%s", src);
@@ -469,8 +508,7 @@ static int try_locate_for_base(const char *base_stem, ZtrAssetMode mode, uint32_
         };
         for (int i = 0; i < 4; i++) {
             snprintf(cand, sizeof(cand), k_split_fmts[i], base_stem, (unsigned)checkpoint);
-            if (file_exists_(cand)) {
-                snprintf(out_path, cap, "%s", cand);
+            if (resolve_rel_game_path(cand, out_path, cap)) {
                 *out_is_split = 1;
                 return 1;
             }
@@ -479,8 +517,7 @@ static int try_locate_for_base(const char *base_stem, ZtrAssetMode mode, uint32_
 
     if (mode != ZTR_MODE_SPLIT) {
         snprintf(cand, sizeof(cand), "%s.webp", base_stem);
-        if (file_exists_(cand)) {
-            snprintf(out_path, cap, "%s", cand);
+        if (resolve_rel_game_path(cand, out_path, cap)) {
             *out_is_split = 0;
             return 1;
         }
@@ -588,18 +625,19 @@ static int ensure_surface(void *app, int w, int h)
     }
 
     if (!s_fn_op_new || !s_fn_dd_ctor) return 0;
-    void *dd_iface = *(void **)((uint8_t *)app + 0x31C);
+    void *dd_iface = zhu_app_dd_iface(app);
     if (!dd_iface) return 0;
 
-    void *raw = s_fn_op_new(0xC0);
+    void *raw = s_fn_op_new(zuma_abi_is_vc80() ? 0xE0u : 0xC0u);
     if (!raw) return 0;
     void *img = s_fn_dd_ctor(raw, dd_iface);
     if (!img) return 0;
 
     void **vt = *(void ***)img;
-    if (!vt || IsBadReadPtr(vt, 0x60)) return 0;
+    const int create_slot = zuma_abi_is_vc80() ? 30 : 21;
+    if (!vt || IsBadReadPtr(vt, (size_t)(create_slot + 1) * sizeof(void *))) return 0;
     typedef void (__attribute__((thiscall)) *CreateFn)(void *, int, int);
-    CreateFn fn_create = (CreateFn)vt[21]; /* slot 21 (+0x54): MemoryImage/DDImage::Create(w, h) */
+    CreateFn fn_create = (CreateFn)vt[create_slot]; /* MemoryImage/DDImage::Create(w, h) */
     if (!fn_create || IsBadCodePtr((FARPROC)(uintptr_t)fn_create)) return 0;
     fn_create(img, w, h);
 
@@ -617,8 +655,8 @@ __declspec(dllexport) __attribute__((noinline)) void ZT_UploadPlayerToSurface(vo
     const uint32_t *src = wp_pixels(g_tr.player);
     if (!src) return;
 
-    int w = *(int *)((uint8_t *)g_tr.surface + 0x04);
-    int h = *(int *)((uint8_t *)g_tr.surface + 0x08);
+    int w = zhu_img_width(g_tr.surface);
+    int h = zhu_img_height(g_tr.surface);
     int sw = wp_width(g_tr.player);
     int sh = wp_height(g_tr.player);
     uint32_t *bits = zhu_img_get_bits(g_tr.surface);
@@ -639,15 +677,17 @@ __declspec(dllexport) __attribute__((noinline)) void ZT_UploadPlayerToSurface(vo
 
 static void mark_all_widgets_dirty(void *wm)
 {
-    if (!wm || IsBadReadPtr(wm, 0x40)) return;
-    uint32_t *head = *(uint32_t **)((uint8_t *)wm + 0x34);
+    const int vc80 = zuma_abi_is_vc80();
+    if (!wm || IsBadReadPtr(wm, vc80 ? 0x68u : 0x40u)) return;
+    uint32_t *head = *(uint32_t **)((uint8_t *)wm + (vc80 ? 0x08u : 0x34u));
     if (!head || IsBadReadPtr(head, 12)) return;
+    const uint32_t dirty_off = vc80 ? 0x2Cu : 0x18u;
     uint32_t *node = (uint32_t *)(uintptr_t)head[0];
     for (int guard = 0; node && node != head && guard < 256; guard++) {
         if (IsBadReadPtr(node, 12)) break;
         uint8_t *w = (uint8_t *)(uintptr_t)node[2];
-        if (w && !IsBadWritePtr(w + 0x18, 1)) {
-            w[0x18] = 1; /* Widget::mDirty = true */
+        if (w && !IsBadWritePtr(w + dirty_off, 1)) {
+            w[dirty_off] = 1; /* Widget::mDirty = true */
         }
         node = (uint32_t *)(uintptr_t)node[0];
     }
@@ -659,9 +699,10 @@ static void draw_surface_to_wm(void *wm, void *surface, int alpha)
     if (alpha <= 0) return;
     if (alpha > 255) alpha = 255;
 
-    void *mImage = *(void **)((uint8_t *)wm + 0x10);
-    int dst_w = *(int *)((uint8_t *)wm + 0x1C);
-    int dst_h = *(int *)((uint8_t *)wm + 0x20);
+    const int vc80 = zuma_abi_is_vc80();
+    void *mImage = *(void **)((uint8_t *)wm + (vc80 ? 0x60u : 0x10u));
+    int dst_w = zhu_img_width(mImage);
+    int dst_h = zhu_img_height(mImage);
     if (!mImage || dst_w <= 0 || dst_h <= 0) return;
 
     uint8_t g_buf[0x80];
@@ -670,11 +711,13 @@ static void draw_surface_to_wm(void *wm, void *surface, int alpha)
 
     int is_dd = zhu_is_ddimage(mImage, logf_);
     uint8_t began_3d = 0;
+    const int check3d_slot = vc80 ? 47 : 34;
+    const int end3d_slot = vc80 ? 48 : 35;
     if (is_dd) {
         void **vt = *(void ***)mImage;
-        if (vt && !IsBadReadPtr(vt, 0x94)) {
+        if (vt && !IsBadReadPtr(vt, (size_t)(end3d_slot + 1) * sizeof(void *))) {
             typedef uint8_t (__attribute__((thiscall)) *Check3DFn)(void *);
-            Check3DFn fn_check3d = (Check3DFn)vt[0x88 / 4];
+            Check3DFn fn_check3d = (Check3DFn)vt[check3d_slot];
             if (fn_check3d && !IsBadCodePtr((FARPROC)(uintptr_t)fn_check3d)) {
                 began_3d = fn_check3d(mImage);
             }
@@ -682,18 +725,19 @@ static void draw_surface_to_wm(void *wm, void *surface, int alpha)
     }
 
     if (alpha < 255) {
-        *(int *)(g_buf + 0x20) = 255;
-        *(int *)(g_buf + 0x24) = 255;
-        *(int *)(g_buf + 0x28) = 255;
-        *(int *)(g_buf + 0x2C) = alpha;
+        uint8_t *gcol = g_buf + (vc80 ? 0x30u : 0x20u);
+        *(int *)(gcol + 0x00) = 255;
+        *(int *)(gcol + 0x04) = 255;
+        *(int *)(gcol + 0x08) = 255;
+        *(int *)(gcol + 0x0C) = alpha;
         *(uint8_t *)(g_buf + 0x48) = 1; /* mColorizeImages = true */
     } else {
         *(uint8_t *)(g_buf + 0x48) = 0;
     }
     *(uint8_t *)(g_buf + 0x49) = 0; /* mFastStretch = false (bilinear stretch if needed) */
 
-    int src_w = *(int *)((uint8_t *)surface + 0x04);
-    int src_h = *(int *)((uint8_t *)surface + 0x08);
+    int src_w = zhu_img_width(surface);
+    int src_h = zhu_img_height(surface);
     if (src_w == dst_w && src_h == dst_h && s_gf->draw_xy) {
         ((DrawImgXYFn)(uintptr_t)s_gf->draw_xy)(g_buf, surface, 0, 0);
     } else if (s_gf->draw_dst_src) {
@@ -704,12 +748,19 @@ static void draw_surface_to_wm(void *wm, void *surface, int alpha)
 
     if (is_dd && began_3d) {
         void **vt = *(void ***)mImage;
-        if (vt && !IsBadReadPtr(vt, 0x94)) {
+        if (vt && !IsBadReadPtr(vt, (size_t)(end3d_slot + 1) * sizeof(void *))) {
             typedef void (__attribute__((thiscall)) *End3DFn)(void *);
-            End3DFn fn_end3d = (End3DFn)vt[0x8C / 4];
+            End3DFn fn_end3d = (End3DFn)vt[end3d_slot];
             if (fn_end3d && !IsBadCodePtr((FARPROC)(uintptr_t)fn_end3d)) {
                 fn_end3d(mImage);
             }
+        }
+    }
+    if (vc80) {
+        void **gvt = *(void ***)g_buf;
+        if (gvt && !IsBadReadPtr(gvt, sizeof(void *)) && gvt[0]) {
+            typedef void (__attribute__((thiscall)) *GfxDtorFn)(void *, int);
+            ((GfxDtorFn)gvt[0])(g_buf, 0);
         }
     }
 }
@@ -894,7 +945,7 @@ static int try_begin_transition(void *app, ZtrPanel to_panel, ZtrDeferredAction 
     }
 
     /* Pre-seek slice start frame immediately so first camera frame has 0 decode latency */
-    wp_set_frame(player, slice_offset, 0, (actual_clip > 1u) ? (int)(slice_offset + 1u) : -1);
+    wp_set_frame(player, slice_offset, 0, -1);
 
     g_tr.state           = TR_ACTIVE;
     g_tr.from_panel      = from_panel;
@@ -945,8 +996,9 @@ static void __attribute__((thiscall)) hk_ShowAdventureScreen(void *app, uint8_t 
 {
     if (!g_in_deferred_switch && g_tr.state != TR_ACTIVE) {
         /* Preserve vanilla "Resume Saved Game?" prompt before triggering any transition */
-        if (check_saved && s_fn_check_saved && app && !IsBadWritePtr((uint8_t *)app + 0x664, 1)) {
-            *(uint8_t *)((uint8_t *)app + 0x664) = 0; /* Adventure mode flag */
+        const uint32_t g_off = zuma_abi_is_vc80() ? (0x665u + zuma_abi_app_bias()) : 0x664u;
+        if (check_saved && s_fn_check_saved && app && !IsBadWritePtr((uint8_t *)app + g_off, 1)) {
+            *(uint8_t *)((uint8_t *)app + g_off) = 0; /* Adventure mode flag */
             if (s_fn_check_saved(app, 1) != 0) {
                 return; /* Dialog opened; user's button press will invoke ShowAdventureScreen(app, 0, ...) */
             }
@@ -966,8 +1018,9 @@ static void __attribute__((thiscall)) hk_ShowAdventureScreen(void *app, uint8_t 
 static void __attribute__((thiscall)) hk_ShowGauntletScreen(void *app, uint8_t check_saved)
 {
     if (!g_in_deferred_switch && g_tr.state != TR_ACTIVE) {
-        if (check_saved && s_fn_check_saved && app && !IsBadWritePtr((uint8_t *)app + 0x664, 1)) {
-            *(uint8_t *)((uint8_t *)app + 0x664) = 1; /* Gauntlet mode flag */
+        const uint32_t g_off = zuma_abi_is_vc80() ? (0x665u + zuma_abi_app_bias()) : 0x664u;
+        if (check_saved && s_fn_check_saved && app && !IsBadWritePtr((uint8_t *)app + g_off, 1)) {
+            *(uint8_t *)((uint8_t *)app + g_off) = 1; /* Gauntlet mode flag */
             if (s_fn_check_saved(app, 1) != 0) {
                 return;
             }
@@ -1005,9 +1058,10 @@ static void __attribute__((thiscall)) hk_MoverMove(void *mover, void *widget, in
         } else {
             /* Snap newly created screen directly to final destination (ex, ey) = (0, 0) */
             void **vt = *(void ***)widget;
-            if (vt && !IsBadReadPtr(vt, 0x40)) {
+            const int move_slot = zuma_abi_is_vc80() ? 41 : 14;
+            if (vt && !IsBadReadPtr(vt, (size_t)(move_slot + 1) * sizeof(void *))) {
                 typedef void (__attribute__((thiscall)) *MoveFn)(void *, int, int);
-                MoveFn fn_move = (MoveFn)vt[0x38 / 4]; /* Widget::Move(x, y) */
+                MoveFn fn_move = (MoveFn)vt[move_slot]; /* Widget::Move(x, y) */
                 if (fn_move && !IsBadCodePtr((FARPROC)(uintptr_t)fn_move)) {
                     fn_move(widget, ex, ey);
                     return;
@@ -1029,11 +1083,58 @@ static uint8_t __attribute__((thiscall)) hk_MouseDown(void *wm, int x, int y, in
     return orig ? orig(wm, x, y, btn_click_count) : 0;
 }
 
-static uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm)
+static __attribute__((used)) int __stdcall ztr_is_active_tr(void)
+{
+    return (g_tr.state == TR_ACTIVE) ? 1 : 0;
+}
+
+static void *s_md_tramp_addr = NULL;
+
+__attribute__((naked)) static void hk_MouseDown_Steam(void)
+{
+    __asm__ __volatile__(
+        "pushl %%eax\n\t"
+        "pushl %%ecx\n\t"
+        "pushl %%edx\n\t"
+        "call %P0\n\t"
+        "testl %%eax, %%eax\n\t"
+        "popl %%edx\n\t"
+        "popl %%ecx\n\t"
+        "popl %%eax\n\t"
+        "jz 1f\n\t"
+        "movb $1, %%al\n\t"
+        "ret $4\n\t"
+        "1:\n\t"
+        "jmp *%1\n\t"
+        :
+        : "i"(ztr_is_active_tr), "m"(s_md_tramp_addr)
+    );
+}
+
+static uint8_t call_orig_drawscreen(DrawScreenFn orig, void *wm)
+{
+    if (!orig) return 0;
+    if (zuma_abi_is_steam()) return zhu_call_wm_drawscreen((void *)(uintptr_t)orig, wm);
+    return orig(wm);
+}
+
+static __attribute__((used)) uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm);
+
+__attribute__((naked)) static void hk_DrawScreen_Steam(void)
+{
+    __asm__ __volatile__(
+        "movl %%edi, %%ecx\n\t"
+        "jmp %P0\n\t"
+        :
+        : "i"(hk_DrawScreen)
+    );
+}
+
+static __attribute__((used)) uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm)
 {
     DrawScreenFn orig = (DrawScreenFn)(uintptr_t)s_hk_drawscreen.trampoline;
     if (g_tr.state == TR_IDLE) {
-        return orig ? orig(wm) : 0;
+        return call_orig_drawscreen(orig, wm);
     }
 
     LARGE_INTEGER now_qpc;
@@ -1045,12 +1146,12 @@ static uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm)
         if (fade_ms >= (double)g_tr.fade_ui_ms || !g_tr.surface || !g_tr.surf_has_frame) {
             g_tr.state = TR_IDLE;
             mark_all_widgets_dirty(wm);
-            return orig ? orig(wm) : 0;
+            return call_orig_drawscreen(orig, wm);
         }
         int alpha = 255 - (int)(255.0 * (fade_ms / (double)g_tr.fade_ui_ms));
         if (alpha < 0) alpha = 0;
         mark_all_widgets_dirty(wm);
-        if (orig) orig(wm);
+        call_orig_drawscreen(orig, wm);
         draw_surface_to_wm(wm, g_tr.surface, alpha);
         return 1;
     }
@@ -1074,7 +1175,7 @@ static uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm)
                 zwp_set_slot_frame(g_tr.from_stem, src_frame, next_hint);
             }
             mark_all_widgets_dirty(wm);
-            if (orig) orig(wm);
+            call_orig_drawscreen(orig, wm);
             return 1;
         }
 
@@ -1116,7 +1217,7 @@ static uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm)
 
         if (alpha < 255) {
             mark_all_widgets_dirty(wm);
-            if (orig) orig(wm);
+            call_orig_drawscreen(orig, wm);
             draw_surface_to_wm(wm, g_tr.surface, alpha);
         } else {
             draw_surface_to_wm(wm, g_tr.surface, 255);
@@ -1160,14 +1261,14 @@ static uint8_t __attribute__((thiscall)) hk_DrawScreen(void *wm)
         g_tr.state = TR_FADE_OUT;
         g_tr.fade_start_qpc = now_qpc;
         mark_all_widgets_dirty(wm);
-        if (orig) orig(wm);
+        call_orig_drawscreen(orig, wm);
         draw_surface_to_wm(wm, g_tr.surface, 255);
         return 1;
     }
 
     g_tr.state = TR_IDLE;
     mark_all_widgets_dirty(wm);
-    return orig ? orig(wm) : 0;
+    return call_orig_drawscreen(orig, wm);
 }
 
 /* ------------------------------ Exports ------------------------------ */
@@ -1186,34 +1287,59 @@ int ZTR_API __cdecl ZTR_IsTransitioning(void)
 
 static void install_hooks(void)
 {
+    const int vc80 = zuma_abi_is_vc80();
+    const int is_stm = zuma_abi_is_steam();
+
     s_fn_op_new = (OpNewFn)(uintptr_t)zhu_get_operator_new(logf_);
     s_fn_dd_ctor = (DDImageCtorFn)(uintptr_t)zhu_get_ddimage_ctor(logf_);
     s_gf = zhu_get_graphics_fns(logf_);
 
     s_fn_graphics_ctor = (GraphicsCtorFn)(uintptr_t)ZT_FindUniquePattern(
-        "55 8B EC 8B 45 08 8B D1 53 33 DB C7 02 ?? ?? ?? ?? 89 42 04 89 5A 08 89 5A 0C 56 57 8D 4A 20",
+        vc80
+        ? "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 53 56 57 A1 ?? ?? ?? ?? 33 C4 50 8D 44 24 14 64 A3 00 00 00 00 8B F1 89 74 24 10 33 DB 8D ?? 30"
+        : "55 8B EC 8B 45 08 8B D1 53 33 DB C7 02 ?? ?? ?? ?? 89 42 04 89 5A 08 89 5A 0C 56 57 8D 4A 20",
         "Graphics::Graphics(Image*)", logf_);
 
     s_fn_mover_remove = (MoverRemoveFn)(uintptr_t)ZT_FindUniquePattern(
-        "55 8B EC 56 8B 75 08 85 F6 74 25 8D 45 08 50 83 C1 04 E8 ?? ?? ?? ?? 8B 4E 24 85 C9 74 06 56 E8",
+        vc80
+        ? "55 8B EC 56 8B 75 08 85 F6 74 2E 8D 45 08 50 83 C1 04 E8 ?? ?? ?? ?? 83 7E 10 00"
+        : "55 8B EC 56 8B 75 08 85 F6 74 25 8D 45 08 50 83 C1 04 E8 ?? ?? ?? ?? 8B 4E 24 85 C9 74 06 56 E8",
         "WidgetMover::RemoveWidget", logf_);
 
     void *p_ds = zhu_get_widgetmgr_drawscreen(logf_);
     if (p_ds) {
-        zhu_install_trampoline(&s_hk_drawscreen, p_ds, 5,
-                               (void *)(uintptr_t)hk_DrawScreen, "WidgetManager::DrawScreen", logf_);
+        zhu_install_trampoline(&s_hk_drawscreen, p_ds, vc80 ? 7 : 5,
+                               is_stm ? (void *)(uintptr_t)hk_DrawScreen_Steam : (void *)(uintptr_t)hk_DrawScreen,
+                               "WidgetManager::DrawScreen", logf_);
     }
 
-    void *p_md = ZT_FindUniquePattern(
-        "55 8B EC 53 56 57 8B F1 FF 15 ?? ?? ?? ?? 8B 5D 0C 8B 7D 08 53 57 8B CE 89 86 64 01 00 00",
-        "WidgetManager::MouseDown", logf_);
-    if (p_md) {
-        zhu_install_trampoline(&s_hk_mousedown, p_md, 6,
-                               (void *)(uintptr_t)hk_MouseDown, "WidgetManager::MouseDown", logf_);
+    if (is_stm) {
+        void *p_md = ZT_FindUniquePattern(
+            "51 85 DB 55 8B 6C 24 0C 56 57 8B F9 8B F0",
+            "WidgetManager::MouseDown", logf_);
+        if (p_md) {
+            if (zhu_install_trampoline(&s_hk_mousedown, p_md, 8,
+                                       (void *)(uintptr_t)hk_MouseDown_Steam,
+                                       "WidgetManager::MouseDown", logf_)) {
+                s_md_tramp_addr = s_hk_mousedown.trampoline;
+            }
+        }
+    } else {
+        void *p_md = ZT_FindUniquePattern(
+            vc80
+            ? "53 8B 5C 24 10 85 DB 56 8B F1 8B 46 28 57"
+            : "55 8B EC 53 56 57 8B F1 FF 15 ?? ?? ?? ?? 8B 5D 0C 8B 7D 08 53 57 8B CE 89 86 64 01 00 00",
+            "WidgetManager::MouseDown", logf_);
+        if (p_md) {
+            zhu_install_trampoline(&s_hk_mousedown, p_md, vc80 ? 5 : 6,
+                                   (void *)(uintptr_t)hk_MouseDown, "WidgetManager::MouseDown", logf_);
+        }
     }
 
     void *p_mover = ZT_FindUniquePattern(
-        "55 8B EC 83 EC 24 8B 45 E0 8A 55 F4 53 56 8B 75 08 57 89 45 E0 8D 45 DC 33 FF",
+        vc80
+        ? "55 8B EC 83 EC 3C 8B 45 E0 8A 55 F4 53 56 57 8B 7D 08 89 45 C8 8D 45 C4"
+        : "55 8B EC 83 EC 24 8B 45 E0 8A 55 F4 53 56 8B 75 08 57 89 45 E0 8D 45 DC 33 FF",
         "WidgetMover::MoveWidget", logf_);
     if (p_mover) {
         zhu_install_trampoline(&s_hk_mover_move, p_mover, 6,
@@ -1221,7 +1347,9 @@ static void install_hooks(void)
     }
 
     void *p_mm = ZT_FindUniquePattern(
-        "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 56 8B F1 8B 86 EC 05 00 00 57 33 FF 3B C7",
+        vc80
+        ? "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B F1 8B 86 ?? 07 00 00 33 FF 3B C7"
+        : "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 56 8B F1 8B 86 EC 05 00 00 57 33 FF 3B C7",
         "ZumaApp::ShowMainMenu", logf_);
     if (p_mm) {
         zhu_install_trampoline(&s_hk_show_mainmenu, p_mm, 5,
@@ -1229,11 +1357,13 @@ static void install_hooks(void)
     }
 
     void *p_adv = ZT_FindUniquePattern(
-        "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 8A 45 08 84 C0 56 8B F1 C6 86 64 06 00 00 00",
+        vc80
+        ? "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 56 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B F1 80 7D 08 00 C6 86 ?? 07 00 00 00"
+        : "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 8A 45 08 84 C0 56 8B F1 C6 86 64 06 00 00 00",
         "ZumaApp::ShowAdventureScreen", logf_);
     if (p_adv) {
         /* Resolve CheckSavedGame dynamically from relative call inside ShowAdventureScreen */
-        const uint8_t *cs = zhu_find_pattern_in_range((const uint8_t *)p_adv + 0x20, 0x20, "6A 01 E8 ?? ?? ?? ??");
+        const uint8_t *cs = zhu_find_pattern_in_range((const uint8_t *)p_adv + 0x20, 0x30, "6A 01 E8 ?? ?? ?? ??");
         if (cs) {
             int32_t rel = 0;
             memcpy(&rel, cs + 3, 4);
@@ -1245,15 +1375,19 @@ static void install_hooks(void)
     }
 
     void *p_gaunt = ZT_FindUniquePattern(
-        "55 8B EC 64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 8A 45 08 84 C0 64 89 25 00 00 00 00 53 56 8B F1 C6 86 64 06 00 00 01",
+        vc80
+        ? "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 53 56 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B F1 80 7D 08 00 C6 86 ?? 07 00 00 01"
+        : "55 8B EC 64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 8A 45 08 84 C0 64 89 25 00 00 00 00 53 56 8B F1 C6 86 64 06 00 00 01",
         "ZumaApp::ShowGauntletScreen", logf_);
     if (p_gaunt) {
-        zhu_install_trampoline(&s_hk_show_gauntlet, p_gaunt, 9,
+        zhu_install_trampoline(&s_hk_show_gauntlet, p_gaunt, vc80 ? 5 : 9,
                                (void *)(uintptr_t)hk_ShowGauntletScreen, "ZumaApp::ShowGauntletScreen", logf_);
     }
 
     void *p_mg = ZT_FindUniquePattern(
-        "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 5C A1 ?? ?? ?? ?? 33 45 04 53 56 89 45 F0",
+        vc80
+        ? "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 7C A1 ?? ?? ?? ?? 33 C5 89 45 F0 53 56 57 50 8D 45 F4 64 A3 00 00 00 00 6A 0D 8B F1 33 DB BF 0F 00 00 00"
+        : "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 5C A1 ?? ?? ?? ?? 33 45 04 53 56 89 45 F0",
         "ZumaApp::ShowMoreGames", logf_);
     if (p_mg) {
         zhu_install_trampoline(&s_hk_show_moregames, p_mg, 5,

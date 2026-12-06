@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ZuCompleluxe
-    VERSION 0.8.0.4
+    VERSION 0.8.1
     DESCRIPTION "ZuCompleluxe - Reverse-Engineering & Standalone Patcher Framework for Zuma Deluxe"
     LANGUAGES C RC
 )
@@ -17,7 +17,7 @@ endif()
 option(ZUCOMPLELUXE_BUILD_SIDECARS "Build 32-bit sidecar DLL modules into bin/modules/" ON)
 set(ZUCOMPLELUXE_TARGET_W "1200" CACHE STRING "Default custom viewport width")
 set(ZUCOMPLELUXE_TARGET_H "675" CACHE STRING "Default custom viewport height")
-set(ZUCOMPLELUXE_VERSION_STR "v0.8.0.4" CACHE STRING "Embedded sidecar version string")
+set(ZUCOMPLELUXE_VERSION_STR "v0.8.1" CACHE STRING "Embedded sidecar version string")
 
 include(cmake/sources.cmake)
 
@@ -78,8 +78,8 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
         DEFS "ZUCOMPLELUXE_VERSION=\"${ZUCOMPLELUXE_VERSION_STR}\"" TARGET_W=${ZUCOMPLELUXE_TARGET_W} TARGET_H=${ZUCOMPLELUXE_TARGET_H}
         LIBS version gdi32 user32 advapi32 shell32 kernel32
     )
-    zc_add_sidecar_dll(zumaextrapath "${ZC_MODULES_OUT}"
-        SOURCES src/zumaextrapath.dll.c
+    zc_add_sidecar_dll(zumaextracurve "${ZC_MODULES_OUT}"
+        SOURCES src/zumaextracurve.dll.c
     )
     zc_add_sidecar_dll(zumaextracolor "${ZC_MODULES_OUT}"
         SOURCES src/zumaextracolor.dll.c
@@ -138,12 +138,24 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
         LIBS user32 gdi32 shell32 advapi32 kernel32
     )
     target_include_directories(zumaerrorreport PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumaextraskin "${ZC_MODULES_OUT}"
+        SOURCES src/zumaextraskin.c src/zumaextraskin.def
+    )
+    target_include_directories(zumaextraskin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumacustompath "${ZC_MODULES_OUT}"
+        SOURCES src/zumacustompath.c src/zumacustompath.def
+    )
+    target_include_directories(zumacustompath PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumacolorramp "${ZC_MODULES_OUT}"
+        SOURCES src/zumacolorramp.c src/zumacolorramp.def
+    )
+    target_include_directories(zumacolorramp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
     list(APPEND ZC_CORE_SIDECAR_TARGETS
-        zumadllchecker zumaextrapath zumaextracolor zumacustommap
+        zumadllchecker zumaextracurve zumaextracolor zumacustommap
         zumacplxcredit zumatestingkit zumadisplay zumareshandler
         zumapriority zumablends zumapathattr zumaoverlay
-        zumaextraoption zumacolorblind zumaerrorreport
+        zumaextraoption zumacolorblind zumaerrorreport zumaextraskin zumacustompath zumacolorramp
     )
 
     set(_LOCAL_WEBP_INC "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include")
@@ -263,16 +275,16 @@ else()
     set(_ZC_ZDLL_PACK_DEP zc_zdll_pack)
 endif()
 
-set(ZC_PACKED_MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.build/packed_modules")
+set(ZC_PACKED_MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.build/staged_modules")
 set(ZC_FULL_PACK_MODULES
-    zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextrapath zumaextracolor
+    zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextracurve zumaextracolor
     zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler
-    zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumaerrorreport
+    zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumaerrorreport zumaextraskin zumacustompath zumacolorramp
 )
 set(ZC_PACKED_ZDLL_OUTPUTS "")
 foreach(_mod IN LISTS ZC_FULL_PACK_MODULES)
     set(_in_dll "${CMAKE_CURRENT_SOURCE_DIR}/bin/modules/${_mod}.dll")
-    set(_out_zdll "${ZC_PACKED_MODULES_DIR}/${_mod}.zdll")
+    set(_out_zdll "${ZC_PACKED_MODULES_DIR}/${_mod}.dll")
     set(_cmd_deps ${_ZC_ZDLL_PACK_DEP})
     if(TARGET ${_mod})
         set(_in_dll "$<TARGET_FILE:${_mod}>")
@@ -283,9 +295,9 @@ foreach(_mod IN LISTS ZC_FULL_PACK_MODULES)
     add_custom_command(
         OUTPUT "${_out_zdll}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${ZC_PACKED_MODULES_DIR}"
-        COMMAND ${_ZC_ZDLL_PACK_CMD} pack "${_in_dll}" "${_out_zdll}"
+        COMMAND ${_ZC_ZDLL_PACK_CMD} stage "${_in_dll}" "${_out_zdll}"
         DEPENDS ${_cmd_deps}
-        COMMENT "Packing ${_mod}.dll -> .build/packed_modules/${_mod}.zdll"
+        COMMENT "Staging ${_mod}.dll -> .build/staged_modules/${_mod}.dll"
         VERBATIM
     )
     list(APPEND ZC_PACKED_ZDLL_OUTPUTS "${_out_zdll}")
@@ -293,17 +305,28 @@ endforeach()
 
 add_custom_target(ZcPackZdlls DEPENDS ${ZC_PACKED_ZDLL_OUTPUTS})
 
+file(GLOB_RECURSE BEARSSL_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bearssl/src/*.c")
+
 add_executable(ZuCompleluxe WIN32
     ${ZC_APP_SOURCES}
     ${ZC_APP_HEADERS}
+    ${BEARSSL_SOURCES}
     res/zucompleluxe.rc
 )
 
 set_source_files_properties(res/zucompleluxe.rc PROPERTIES
-    OBJECT_DEPENDS "${ZC_PACKED_ZDLL_OUTPUTS};${ZC_FULLGAME_RC};${ZC_FULLGAME_INC}"
+    OBJECT_DEPENDS "${ZC_FULLGAME_RC};${ZC_FULLGAME_INC}"
 )
 
-target_include_directories(ZuCompleluxe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.build")
+set_target_properties(ZuCompleluxe PROPERTIES
+    LINK_DEPENDS "${ZC_PACKED_ZDLL_OUTPUTS}"
+)
+
+target_include_directories(ZuCompleluxe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/.build"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bearssl/inc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bearssl/src"
+)
 
 set_target_properties(ZuCompleluxe PROPERTIES
     OUTPUT_NAME "ZuCompleluxe"
@@ -313,13 +336,19 @@ set_target_properties(ZuCompleluxe PROPERTIES
 target_compile_definitions(ZuCompleluxe PRIVATE
     _WIN32_WINNT=0x0501
     WINVER=0x0501
+    BR_SSE2=0
+    BR_AES_X86NI=0
+    BR_RDRAND=0
+    BR_USE_WIN32_RAND=1
+    BR_USE_WIN32_TIME=1
 )
 
 if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(ZuCompleluxe PRIVATE -O2 -s -march=i686 -mno-sse -mno-sse2 -mstackrealign)
+    target_compile_options(ZuCompleluxe PRIVATE -O2 -g0 -fno-asynchronous-unwind-tables -fno-unwind-tables -march=i686 -mno-sse -mno-sse2 -mstackrealign)
     target_link_options(ZuCompleluxe PRIVATE
-        -static -s -mwindows
+        -static -mwindows
         -Wl,--major-os-version=5,--minor-os-version=1,--major-subsystem-version=5,--minor-subsystem-version=1
+        -Wl,--build-id,--nxcompat,--dynamicbase
     )
 endif()
 
@@ -327,6 +356,7 @@ target_link_libraries(ZuCompleluxe PRIVATE
     user32
     gdi32
     comctl32
+    comdlg32
     shell32
     ole32
     oleaut32
@@ -338,8 +368,8 @@ target_link_libraries(ZuCompleluxe PRIVATE
 add_dependencies(ZuCompleluxe ZcPackZdlls ZcFullGameGen ${ZC_CORE_SIDECAR_TARGETS})
 
 add_custom_command(TARGET ZuCompleluxe POST_BUILD
-    COMMAND ${_ZC_ZDLL_PACK_CMD} append-zip $<TARGET_FILE:ZuCompleluxe> "${CMAKE_CURRENT_SOURCE_DIR}/assets/full-game" "assets/full-game"
+    COMMAND ${_ZC_ZDLL_PACK_CMD} append-zip $<TARGET_FILE:ZuCompleluxe> "${CMAKE_CURRENT_SOURCE_DIR}/assets/full-game" "assets/full-game" "${CMAKE_CURRENT_SOURCE_DIR}/.build/staged_modules" "assets/modules"
     COMMAND ${_ZC_ZDLL_PACK_CMD} stamp $<TARGET_FILE:ZuCompleluxe>
-    COMMENT "Appending full-game ZIP overlay and stamping PE header on $<TARGET_FILE_NAME:ZuCompleluxe>"
+    COMMENT "Appending full-game + module ZIP overlay and stamping PE header on $<TARGET_FILE_NAME:ZuCompleluxe>"
     VERBATIM
 )

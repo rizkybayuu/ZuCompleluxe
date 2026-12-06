@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary & Architecture
 
-ZuCompleluxe `v0.8` brings retail 32-bit x86 *Zuma Deluxe* (`Zuma.exe`) and its full sidecar ecosystem (`17` DLLs in Full Edition, `13` DLLs in Lite Edition: core + `zumaextracolor.dll` + `zumaextrapath.dll`, omitting WebP/overlay/transition modules) natively to **Linux `x86_64`** without Wine, Box64, QEMU user-mode, or any precompiled retail binaries.
+ZuCompleluxe `v0.8` brings retail 32-bit x86 *Zuma Deluxe* (`Zuma.exe`) and its full sidecar ecosystem (`17` DLLs in Full Edition, `13` DLLs in Lite Edition: core + `zumaextracolor.dll` + `zumaextracurve.dll`, omitting WebP/overlay/transition modules) natively to **Linux `x86_64`** without Wine, Box64, QEMU user-mode, or any precompiled retail binaries.
 
 Instead of dynamic CPU emulation or runtime RWX JIT pages, Linux shares the exact same core **Static AOT Binary Translation + Compatibility Shim** engine built for Android `x86_64` (`compat/native_runtime/` + `compat/common/`), paired with a thin native Linux SDL2 desktop host (`compat/linux/`):
 

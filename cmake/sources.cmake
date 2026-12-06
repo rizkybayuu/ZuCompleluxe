@@ -7,6 +7,7 @@ set(ZC_APP_SOURCES
     src/app/zc_clay_ui.c
     src/app/zc_config.c
     src/app/zc_menu.c
+    src/app/zc_tls12_http.c
     src/app/zc_update.c
     src/app/zc_pe_patcher.c
     src/app/zc_pe_core.c
@@ -19,6 +20,7 @@ set(ZC_APP_SOURCES
     src/app/zc_resource.c
     src/app/zc_asset_patcher.c
     src/app/zc_image_scaler.c
+    src/app/zc_proc_assets.c
 )
 
 set(ZC_APP_HEADERS
@@ -35,19 +37,23 @@ set(ZC_APP_HEADERS
     src/app/zc_pe_stages_int.h
     src/app/zc_pe_upx.h
     src/app/zc_pe_verifier.h
+    src/app/zc_proc_assets.h
+    src/app/zc_proc_recipes.h
     src/app/zc_resource.h
     src/app/zc_site_resolver.h
+    src/app/zc_tls12_http.h
+    src/app/zc_tls12_trust_anchors.h
     src/app/zc_update.h
     src/app/zc_x86.h
 )
 
 set(ZC_SIDECAR_SHARED_HEADERS
-    src/outscreen_data.h
     src/zrh_layout.h
     src/zuma_hook_util.h
     src/zuma_rotator.h
     src/zumablends.h
     src/zumacolorblind.h
+    src/zumacustompath.h
     src/zumaextraoption.h
     src/zumaoverlay.h
     src/zumapriority.h
