@@ -206,11 +206,29 @@ static void BuildCustomMapsIfNeeded(void* pLevelMgrOpt) {
 
 /* Export: AdjustCount for Hook A */
 __declspec(dllexport) int __cdecl zcm_AdjustCount(int items) {
-    g_V = items - 1;
     BuildCustomMapsIfNeeded(NULL);
-    int newCount = items + s_customMapCount;
-    logf_("zcm_AdjustCount(items=%d) -> g_V=%d, returning %d (custom=%d)",
-          items, g_V, newCount, s_customMapCount);
+    int keep_all_vanilla = 0;
+    void** ppApp = zcm_get_app_global();
+    void* pApp = ppApp ? *ppApp : NULL;
+    void* pLevelMgr = pApp ? zhu_app_level_mgr(pApp) : NULL;
+    if (pLevelMgr) {
+        char* pProgStart = *(char**)((char*)pLevelMgr + 0x8C);
+        char* pProgEnd   = *(char**)((char*)pLevelMgr + 0x90);
+        int numVanillaBoards = (pProgStart && pProgEnd && pProgEnd > pProgStart)
+            ? (int)((pProgEnd - pProgStart) / 0x1C) : 0;
+        if (numVanillaBoards > 0 && items == numVanillaBoards) {
+            const char* last_id = GetStdStringCStr(pProgStart + (numVanillaBoards - 1) * 0x1C);
+            if (numVanillaBoards == 1 ||
+                (last_id && _stricmp(last_id, "space") != 0 && _stricmp(last_id, "dummy") != 0)) {
+                keep_all_vanilla = 1;
+            }
+        }
+    }
+    int total_vanilla_slots = keep_all_vanilla ? (items + 1) : items;
+    g_V = total_vanilla_slots - 1;
+    int newCount = total_vanilla_slots + s_customMapCount;
+    logf_("zcm_AdjustCount(items=%d, keep_all=%d) -> g_V=%d, returning %d (custom=%d)",
+          items, keep_all_vanilla, g_V, newCount, s_customMapCount);
     return newCount;
 }
 

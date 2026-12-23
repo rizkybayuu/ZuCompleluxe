@@ -37,9 +37,9 @@
 #include "zuma_conf_path.h"
 
 #define ZEV_MAX_MAPS          96
-#define ZEV_MAX_VARIANTS      16
+#define ZEV_MAX_VARIANTS      64
 #define ZEV_MAX_ELEMS_PER_LIST 128
-#define ZEV_MAX_VAR_RULES     64
+#define ZEV_MAX_VAR_RULES     256
 #define ZEV_MAX_CURVES        10
 #define ZEV_MAX_STAGES        16
 #define ZEV_MAX_STAGE_SLOTS   16
@@ -124,7 +124,7 @@ typedef struct {
     char dispname[ZEV_ID_LEN];  /* e.g. "Storm", or "Default" (Gauntlet skin button label) */
     char thumbnail[ZEV_PATH_LEN];
     char image[ZEV_PATH_LEN];   /* optional background image override */
-    ZevResolvedOverrides ov;    /* optional <Variant ... /> shorthand overrides */
+    ZevResolvedOverrides *ov;   /* lazy-allocated <Variant ... /> shorthand overrides */
 } ZevVariantDef;
 
 typedef struct {
@@ -142,8 +142,9 @@ typedef struct {
     int num_bgalphas;
     ZevCondSlot treasures[ZEV_MAX_ELEMS_PER_LIST];
     int num_treasures;
-    ZevVarRule var_rules[ZEV_MAX_VAR_RULES];
+    ZevVarRule *var_rules;      /* lazy-allocated array up to ZEV_MAX_VAR_RULES */
     int num_var_rules;
+    int var_rules_cap;
 } ZevMapDef;
 
 typedef struct {
@@ -946,14 +947,40 @@ static void apply_rule_to_resolved(ZevResolvedOverrides *ov, const ZevVarRule *r
     }
 }
 
+static ZevResolvedOverrides *ensure_variant_ov(ZevVariantDef *v)
+{
+    if (!v) return NULL;
+    if (!v->ov) {
+        v->ov = (ZevResolvedOverrides *)calloc(1, sizeof(ZevResolvedOverrides));
+    }
+    return v->ov;
+}
+
+static ZevVarRule *alloc_var_rule(ZevMapDef *m)
+{
+    if (!m || m->num_var_rules >= ZEV_MAX_VAR_RULES) return NULL;
+    if (m->num_var_rules >= m->var_rules_cap) {
+        int new_cap = (m->var_rules_cap > 0) ? (m->var_rules_cap * 2) : 32;
+        if (new_cap > ZEV_MAX_VAR_RULES) new_cap = ZEV_MAX_VAR_RULES;
+        ZevVarRule *nr = (ZevVarRule *)realloc(m->var_rules, (size_t)new_cap * sizeof(ZevVarRule));
+        if (!nr) return NULL;
+        m->var_rules = nr;
+        m->var_rules_cap = new_cap;
+    }
+    ZevVarRule *r = &m->var_rules[m->num_var_rules++];
+    memset(r, 0, sizeof(*r));
+    return r;
+}
+
 static void merge_variant_overrides(ZevResolvedOverrides *dst, const ZevVariantDef *v)
 {
     if (!dst || !v) return;
-    const ZevResolvedOverrides *s = &v->ov;
     if (v->image[0]) {
         safe_copy(dst->image, sizeof(dst->image), v->image);
         dst->flags |= ZEV_F_IMAGE;
     }
+    if (!v->ov) return;
+    const ZevResolvedOverrides *s = v->ov;
     if (s->flags == 0) return;
     if (s->flags & ZEV_F_DISPNAME)    { safe_copy(dst->dispname, sizeof(dst->dispname), s->dispname); dst->flags |= ZEV_F_DISPNAME; }
     if (s->flags & ZEV_F_IMAGE)       { safe_copy(dst->image, sizeof(dst->image), s->image); dst->flags |= ZEV_F_IMAGE; }
@@ -995,7 +1022,7 @@ static void resolve_map_overrides_locked(const ZevMapDef *m, const char *active_
     if (!m) return;
     /* Optionality rule: single-variant maps with no var_rules keep base <Graphics> untouched */
     if (m->num_variants <= 1 && m->num_var_rules == 0) {
-        if (m->num_variants == 1 && m->variants[0].ov.flags == 0 && !m->variants[0].image[0]) {
+        if (m->num_variants == 1 && (!m->variants[0].ov || m->variants[0].ov->flags == 0) && !m->variants[0].image[0]) {
             return;
         }
     }
@@ -1126,15 +1153,15 @@ static void ensure_xml_parsed_locked(void)
                     };
                     for (size_t si = 0; si < sizeof(k_shorthands) / sizeof(k_shorthands[0]); si++) {
                         if (extract_xml_attr(attr_area, gt, k_shorthands[si], tmp, sizeof(tmp)) && tmp[0]) {
-                            apply_generic_var_to_resolved(&v->ov, k_shorthands[si], tmp, 0);
+                            ZevResolvedOverrides *ov = ensure_variant_ov(v);
+                            if (ov) apply_generic_var_to_resolved(ov, k_shorthands[si], tmp, 0);
                         }
                     }
                 }
             }
         } else if (cur_map && tlen == 4 && _strnicmp(tag_start, "Frog", 4) == 0) {
-            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
-                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
-                memset(r, 0, sizeof(*r));
+            ZevVarRule *r = alloc_var_rule(cur_map);
+            if (r) {
                 r->kind = ZEV_RULE_FROG;
                 char tmp[ZEV_PATH_LEN];
                 if (extract_xml_attr(attr_area, gt, "x", tmp, sizeof(tmp)) && tmp[0]) { r->x = (int32_t)atoi(tmp); r->flags |= ZEV_F_X; }
@@ -1143,9 +1170,8 @@ static void ensure_xml_parsed_locked(void)
                 if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
             }
         } else if (cur_map && tlen == 8 && _strnicmp(tag_start, "DispName", 8) == 0) {
-            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
-                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
-                memset(r, 0, sizeof(*r));
+            ZevVarRule *r = alloc_var_rule(cur_map);
+            if (r) {
                 r->kind = ZEV_RULE_DISPNAME;
                 char tmp[ZEV_PATH_LEN];
                 if ((extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp)) ||
@@ -1157,9 +1183,8 @@ static void ensure_xml_parsed_locked(void)
                 if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
             }
         } else if (cur_map && tlen == 5 && _strnicmp(tag_start, "Image", 5) == 0) {
-            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
-                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
-                memset(r, 0, sizeof(*r));
+            ZevVarRule *r = alloc_var_rule(cur_map);
+            if (r) {
                 r->kind = ZEV_RULE_IMAGE;
                 char tmp[ZEV_PATH_LEN];
                 if ((extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp)) ||
@@ -1171,9 +1196,8 @@ static void ensure_xml_parsed_locked(void)
                 if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
             }
         } else if (cur_map && tlen == 3 && _strnicmp(tag_start, "Dir", 3) == 0) {
-            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
-                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
-                memset(r, 0, sizeof(*r));
+            ZevVarRule *r = alloc_var_rule(cur_map);
+            if (r) {
                 r->kind = ZEV_RULE_DIR;
                 char tmp[ZEV_PATH_LEN];
                 if ((extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp)) ||
@@ -1185,9 +1209,8 @@ static void ensure_xml_parsed_locked(void)
                 if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
             }
         } else if (cur_map && tlen == 5 && _strnicmp(tag_start, "Curve", 5) == 0) {
-            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
-                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
-                memset(r, 0, sizeof(*r));
+            ZevVarRule *r = alloc_var_rule(cur_map);
+            if (r) {
                 r->kind = ZEV_RULE_CURVE;
                 char tmp[ZEV_PATH_LEN];
                 extract_xml_attr(attr_area, gt, "index", tmp, sizeof(tmp));
@@ -1205,9 +1228,8 @@ static void ensure_xml_parsed_locked(void)
                 if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
             }
         } else if (cur_map && tlen == 8 && _strnicmp(tag_start, "SkullRot", 8) == 0) {
-            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
-                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
-                memset(r, 0, sizeof(*r));
+            ZevVarRule *r = alloc_var_rule(cur_map);
+            if (r) {
                 r->kind = ZEV_RULE_SKULLROT;
                 char tmp[ZEV_PATH_LEN];
                 extract_xml_attr(attr_area, gt, "index", tmp, sizeof(tmp));
@@ -1221,9 +1243,8 @@ static void ensure_xml_parsed_locked(void)
                 if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
             }
         } else if (cur_map && tlen == 10 && _strnicmp(tag_start, "CurveStyle", 10) == 0) {
-            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
-                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
-                memset(r, 0, sizeof(*r));
+            ZevVarRule *r = alloc_var_rule(cur_map);
+            if (r) {
                 r->kind = ZEV_RULE_CURVESTYLE;
                 char tmp[ZEV_PATH_LEN];
                 extract_xml_attr(attr_area, gt, "index", tmp, sizeof(tmp));
@@ -1247,9 +1268,8 @@ static void ensure_xml_parsed_locked(void)
                 if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
             }
         } else if (cur_map && tlen == 3 && _strnicmp(tag_start, "Var", 3) == 0) {
-            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
-                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
-                memset(r, 0, sizeof(*r));
+            ZevVarRule *r = alloc_var_rule(cur_map);
+            if (r) {
                 r->kind = ZEV_RULE_GENERIC;
                 char tmp[ZEV_PATH_LEN];
                 if (extract_xml_attr(attr_area, gt, "name", tmp, sizeof(tmp))) trim_copy(tmp, r->name, sizeof(r->name));
@@ -1302,6 +1322,7 @@ static void ensure_xml_parsed_locked(void)
                     int sc = 0;
                     split_csv_slots(sbuf, g_stage_boards[sidx], ZEV_MAX_STAGE_SLOTS, &sc, 0);
                     g_stage_counts[sidx] = sc;
+                    memset(g_stage_vars[sidx], 0, sizeof(g_stage_vars[sidx]));
                     if (extract_xml_attr(attr_area, gt, vkey, vbuf, sizeof(vbuf)) && vbuf[0]) {
                         int vc = 0;
                         split_csv_slots(vbuf, g_stage_vars[sidx], ZEV_MAX_STAGE_SLOTS, &vc, 1);
@@ -1399,7 +1420,7 @@ static int get_unlocked_variants_for_board(
     get_variants_ini_path(ini, sizeof(ini));
     const char *prof_name = get_profile_name_cstr(pProf);
 
-    char raw[512] = {0};
+    char raw[2048] = {0};
     GetPrivateProfileStringA(prof_name, m->id, "", raw, sizeof(raw), ini);
     if (!raw[0] && _stricmp(m->id, level_id) != 0) {
         GetPrivateProfileStringA(prof_name, level_id, "", raw, sizeof(raw), ini);
@@ -1455,7 +1476,7 @@ static void record_variant_unlock(const void *pProf, const char *level_id, const
     get_variants_ini_path(ini, sizeof(ini));
     const char *prof_name = get_profile_name_cstr(pProf);
 
-    char raw[512] = {0};
+    char raw[2048] = {0};
     GetPrivateProfileStringA(prof_name, gfx_id, "", raw, sizeof(raw), ini);
 
     char existing[ZEV_MAX_VARIANTS][ZEV_ID_LEN];
@@ -1466,7 +1487,7 @@ static void record_variant_unlock(const void *pProf, const char *level_id, const
         if (strcmp(existing[i], norm) == 0) return; /* Already unlocked */
     }
 
-    char updated[512] = {0};
+    char updated[2048] = {0};
     if (raw[0]) snprintf(updated, sizeof(updated), "%s,%s", raw, norm);
     else snprintf(updated, sizeof(updated), "%s", norm);
 
@@ -2062,14 +2083,10 @@ static void swap_practice_thumbnail_for_variant(void *ps, const char *level_id, 
 
     char thumb_name[ZEV_PATH_LEN] = {0};
     if (var_id && var_id[0]) {
-        int is_base_var = 0;
         ensure_cs();
         EnterCriticalSection(&g_cs);
         ZevMapDef *m = find_map_for_level(level_id);
         if (m) {
-            if (m->num_variants > 0 && strcmp(m->variants[0].id, var_id) == 0) {
-                is_base_var = 1;
-            }
             for (int i = 0; i < m->num_variants; i++) {
                 if (strcmp(m->variants[i].id, var_id) == 0 && m->variants[i].thumbnail[0]) {
                     safe_copy(thumb_name, sizeof(thumb_name), m->variants[i].thumbnail);
@@ -2078,7 +2095,7 @@ static void swap_practice_thumbnail_for_variant(void *ps, const char *level_id, 
             }
         }
         LeaveCriticalSection(&g_cs);
-        if (!thumb_name[0] && !is_base_var) {
+        if (!thumb_name[0]) {
             char san_id[ZEV_ID_LEN];
             const char *base_id = zhu_zcp_sanitize_thumb_id(level_id, san_id, (int)sizeof(san_id)) ? san_id : level_id;
             snprintf(thumb_name, sizeof(thumb_name), "%s_%s", base_id, var_id);
