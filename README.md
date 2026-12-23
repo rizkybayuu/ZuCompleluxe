@@ -6,7 +6,7 @@
 > **Project Scope:** Core Engine Framework for the upcoming **Zuma Compleluxe** Mod  
 > **Developer:** [Rizky Bayuu](https://github.com/rizkybayuu)  
 > **Repositories:** [GitHub](https://github.com/rizkybayuu/ZuCompleluxe) | [GitLab](https://gitlab.com/rizkybayuu/ZuCompleluxe)  
-> **Website:** [GitHub Pages](https://rizkybayuu.github.io/projects/ZuCompleluxe) | [GitLab Pages](https://rizkybayuu.gitlab.io/projects/ZuCompleluxe)  
+> **Website:** [rizkybayuu.github.io/projects/ZuCompleluxe](https://rizkybayuu.github.io/projects/ZuCompleluxe)  
 > **License:** [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE.md) [GPLv3 License (with Interoperability Exception)](LICENSE.md)  
 > **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
@@ -15,8 +15,8 @@
 This framework represents the foundational engine layer (**v0.8.2**) across **Windows (XP SP3+, x86/x64)**, **Linux (`x86_64` `.AppImage` / `.tar.gz`)**, and **Android (`8.0+`, API 26+, `arm64-v8a` + `x86_64` Unified Single-APK)**, engineered specifically to power **Zuma Compleluxe**—an upcoming, highly ambitious total conversion mod currently in active development.
 
 > [!NOTE]
-> **Repository Status:**  
-> Both the **Full Edition** ([ZuCompleluxe](https://github.com/rizkybayuu/ZuCompleluxe)) and **Lite Edition** ([ZuCompleluxe-lite](https://github.com/rizkybayuu/ZuCompleluxe-lite)) repositories are publicly accessible on GitHub and GitLab under GPLv3 (with Section 7 Runtime Interoperability Exception).
+> **Repository Status & Full vs Lite Edition:**  
+> Starting with **`v0.8.2`**, **Full Edition** ([ZuCompleluxe](https://github.com/rizkybayuu/ZuCompleluxe)) is **no longer private** and is publicly open-source on GitHub and GitLab alongside **Lite Edition** ([ZuCompleluxe-lite](https://github.com/rizkybayuu/ZuCompleluxe-lite)) under GPLv3 (with Section 7 Runtime Interoperability Exception). Both editions are kept separate because **Full Edition** bundles large animated WebP backgrounds, overlays, and screen transitions (`~145 MB`), while **Lite Edition** omits animated WebP assets and `libwebp` to stay compact and lightweight (`~32-52 MB`).
 
 ---
 
