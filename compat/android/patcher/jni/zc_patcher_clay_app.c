@@ -176,6 +176,8 @@ typedef struct {
     bool official_spheres;
     bool comp_checked[ZC_COMP_COUNT];
     int  selected_comp_idx;
+    char last_patched_version[32];
+    bool pending_auto_repatch;
 
     /* Patch-Only snapshot across Full-Game toggles */
     bool has_snap;
@@ -694,6 +696,8 @@ static void write_zucomplex_inf(const char *inf_path, bool write_patcher, bool w
         fprintf(wf, "Height=%d\n", s_ui.custom_h);
         fprintf(wf, "ResPreset=%d\n", (int)s_ui.res_preset);
         fprintf(wf, "OfficialSpheres=%d\n", s_ui.official_spheres ? 1 : 0);
+        fprintf(wf, "LastPatchedVersion=%s\n", s_ui.last_patched_version);
+        fprintf(wf, "PendingAutoRepatch=%d\n", s_ui.pending_auto_repatch ? 1 : 0);
         fprintf(wf, "CompMask=%s\n\n", comp_mask);
 
         fprintf(wf, "[PatchOnly]\n");
@@ -980,6 +984,10 @@ static bool load_config_from_inf_unlocked(const char *inf_path, char *out_root_d
                 if (rp >= 0 && rp <= 2) s_ui.res_preset = (zc_res_preset_t)rp;
             } else if (strcasecmp(k, "OfficialSpheres") == 0) {
                 s_ui.official_spheres = (atoi(v) != 0);
+            } else if (strcasecmp(k, "LastPatchedVersion") == 0) {
+                snprintf(s_ui.last_patched_version, sizeof(s_ui.last_patched_version), "%s", v);
+            } else if (strcasecmp(k, "PendingAutoRepatch") == 0) {
+                s_ui.pending_auto_repatch = (atoi(v) != 0);
             } else if (strcasecmp(k, "CompMask") == 0) {
                 decode_comp_mask_str(v, s_ui.comp_checked);
             }
@@ -1299,6 +1307,53 @@ void zc_patcher_app_sync_target_conf(void) {
     pthread_mutex_lock(&s_lock);
     push_sidecars_to_dir_unlocked(s_ui.dir_path, s_ui.comp_checked);
     pthread_mutex_unlock(&s_lock);
+}
+
+void zc_patcher_app_mark_pending_auto_repatch(void) {
+    pthread_mutex_lock(&s_lock);
+    s_ui.pending_auto_repatch = true;
+    save_config_unlocked();
+    pthread_mutex_unlock(&s_lock);
+}
+
+void zc_patcher_app_record_patched_version(const char *ver) {
+    pthread_mutex_lock(&s_lock);
+    if (ver && ver[0]) {
+        snprintf(s_ui.last_patched_version, sizeof(s_ui.last_patched_version), "%s", ver);
+    }
+    s_ui.pending_auto_repatch = false;
+    save_config_unlocked();
+    pthread_mutex_unlock(&s_lock);
+}
+
+bool zc_patcher_app_consume_auto_repatch(bool force_cli_flag, const char *cur_ver) {
+    bool should = false;
+    pthread_mutex_lock(&s_lock);
+    bool ver_mismatch = (cur_ver && cur_ver[0] && s_ui.last_patched_version[0] &&
+                         strcasecmp(s_ui.last_patched_version, cur_ver) != 0);
+    if (s_ui.dir_status.valid && s_ui.dir_status.is_patched &&
+        (force_cli_flag || s_ui.pending_auto_repatch || ver_mismatch)) {
+        should = true;
+        char msg[256];
+        if (ver_mismatch) {
+            snprintf(msg, sizeof(msg),
+                     "[AUTO-REPATCH] Updated %s -> %s; re-applying patch to keep game binaries synchronized.",
+                     s_ui.last_patched_version, cur_ver);
+        } else {
+            snprintf(msg, sizeof(msg),
+                     "[AUTO-REPATCH] Post-update auto-repatch triggered (%s); re-applying patch.",
+                     (cur_ver && cur_ver[0]) ? cur_ver : "latest");
+        }
+        s_ui.pending_auto_repatch = false;
+        save_config_unlocked();
+        log_unlocked(msg);
+        s_ui.ui_dirty = true;
+    } else if (s_ui.pending_auto_repatch) {
+        s_ui.pending_auto_repatch = false;
+        save_config_unlocked();
+    }
+    pthread_mutex_unlock(&s_lock);
+    return should;
 }
 
 void zc_patcher_app_apply_text_edit(int target_id, const char *text) {

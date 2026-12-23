@@ -739,6 +739,7 @@ static void *patch_worker_main(void *arg) {
             zc_linux_resolve_game_appimage(dir_path, app_name, appimg_exec, sizeof(appimg_exec));
             install_user_desktop_shortcut(dir_path, app_name, appimg_exec, appimg_exec, icon_path);
             zc_patcher_app_set_folder(dir_path);
+            zc_patcher_app_record_patched_version("v0.8.2");
             zc_patcher_app_set_status(1, "Ready - ZuCompleluxe patch is active");
             play_alert_sound(false);
         } else {
@@ -834,6 +835,7 @@ static void *patch_worker_main(void *arg) {
     install_user_desktop_shortcut(dir_path, app_name, exec_path, appimage_out, icon_path);
 
     zc_patcher_app_set_folder(dir_path);
+    zc_patcher_app_record_patched_version("v0.8.2");
     zc_patcher_app_set_status(1, "Ready - ZuCompleluxe patch is active");
     play_alert_sound(false);
     zc_patcher_app_set_busy(false, NULL);
@@ -2091,8 +2093,17 @@ int main(int argc, char **argv) {
 
     char def_dir[1024] = {0};
     bool has_cli_dir = false;
-    if (argc > 1 && argv[1][0] != '-' && dir_exists_p(argv[1])) {
-        canonicalize_dir(argv[1], def_dir, sizeof(def_dir));
+    bool cli_auto_repatch = false;
+    const char *cli_dir_arg = NULL;
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--auto-repatch") == 0) {
+            cli_auto_repatch = true;
+        } else if (!cli_dir_arg && argv[i][0] != '-' && dir_exists_p(argv[i])) {
+            cli_dir_arg = argv[i];
+        }
+    }
+    if (cli_dir_arg) {
+        canonicalize_dir(cli_dir_arg, def_dir, sizeof(def_dir));
         has_cli_dir = true;
     } else {
         char app_dir[1024] = {0};
@@ -2152,6 +2163,9 @@ int main(int argc, char **argv) {
     zc_linux_updater_set_conf_dir(cfg_dir);
     zc_linux_updater_init(user_state_dir, is_lite, "v0.8.2");
     zc_linux_updater_set_host_cbs(cb_open_url, cb_copy_text, cb_exit_app);
+    if (g_game_pid <= 0 && zc_patcher_app_consume_auto_repatch(cli_auto_repatch, "v0.8.2")) {
+        cb_start_patch();
+    }
     if (zc_patcher_app_get_auto_update_mode() > 0) {
         zc_linux_updater_check_async(false);
     }

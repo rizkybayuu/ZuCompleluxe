@@ -39,6 +39,8 @@
 #define ZEV_MAX_MAPS          96
 #define ZEV_MAX_VARIANTS      16
 #define ZEV_MAX_ELEMS_PER_LIST 128
+#define ZEV_MAX_VAR_RULES     64
+#define ZEV_MAX_CURVES        10
 #define ZEV_MAX_STAGES        16
 #define ZEV_MAX_STAGE_SLOTS   16
 #define ZEV_MAX_ALIASES       128
@@ -49,11 +51,80 @@
 
 /* ------------------------------ Structs ------------------------------ */
 
+enum {
+    ZEV_RULE_FROG       = 1,
+    ZEV_RULE_DISPNAME   = 2,
+    ZEV_RULE_IMAGE      = 3,
+    ZEV_RULE_DIR        = 4,
+    ZEV_RULE_CURVE      = 5,
+    ZEV_RULE_SKULLROT   = 6,
+    ZEV_RULE_CURVESTYLE = 7,
+    ZEV_RULE_GENERIC    = 8
+};
+
+enum {
+    ZEV_F_X           = 1u << 0,
+    ZEV_F_Y           = 1u << 1,
+    ZEV_F_DISPNAME    = 1u << 2,
+    ZEV_F_IMAGE       = 1u << 3,
+    ZEV_F_DIR         = 1u << 4,
+    ZEV_F_CURVE       = 1u << 5,
+    ZEV_F_SKULLROT    = 1u << 6,
+    ZEV_F_DRAWCURVE   = 1u << 7,
+    ZEV_F_DRAWTUNNELS = 1u << 8,
+    ZEV_F_DESTROYALL  = 1u << 9,
+    ZEV_F_CURVECOLOR  = 1u << 10,
+    ZEV_F_BGCOLOR     = 1u << 11,
+    ZEV_F_FIRESPEED   = 1u << 12,
+    ZEV_F_RELOADDELAY = 1u << 13,
+    ZEV_F_DIFFICULTY  = 1u << 14,
+    ZEV_F_HUEROT      = 1u << 15,
+    ZEV_F_TREASUREFRQ = 1u << 16,
+    ZEV_F_PARTIME     = 1u << 17,
+    ZEV_F_SPACE       = 1u << 18
+};
+
+typedef struct {
+    uint8_t  kind;
+    uint8_t  index;             /* 0 = all (for skullrot/curvestyle), 1..10 = curve index */
+    uint32_t flags;
+    char     when_expr[ZEV_WHEN_LEN];
+    char     name[24];          /* for <Var name="..." /> */
+    char     str_val[ZEV_PATH_LEN];
+    int32_t  x, y;
+    int32_t  skullrot;
+    uint8_t  drawcurve, drawtunnels, destroyall, space;
+    uint32_t curvecolor, bgcolor;
+    float    firespeed;
+    int32_t  reloaddelay, difficulty, huerot, treasurefreq, partime;
+} ZevVarRule;
+
+typedef struct {
+    char     dispname[ZEV_ID_LEN];
+    char     image[ZEV_PATH_LEN];
+    char     dir[ZEV_PATH_LEN];
+    char     curves[ZEV_MAX_CURVES][ZEV_PATH_LEN];
+    int32_t  gx, gy;
+    uint32_t bgcolor;
+    float    firespeed;
+    int32_t  reloaddelay, difficulty, huerot, treasurefreq, partime;
+    uint8_t  space;
+    int32_t  skullrot[ZEV_MAX_CURVES];
+    uint8_t  has_skullrot[ZEV_MAX_CURVES];
+    uint32_t curvecolor[3];
+    uint8_t  has_curvecolor[3];
+    uint8_t  drawcurve[3], has_drawcurve[3];
+    uint8_t  drawtunnels[3], has_drawtunnels[3];
+    uint8_t  destroyall[3], has_destroyall[3];
+    uint32_t flags;
+} ZevResolvedOverrides;
+
 typedef struct {
     char id[ZEV_ID_LEN];        /* "" for default/none, lowercase */
-    char dispname[ZEV_ID_LEN];  /* e.g. "Storm", or "Default" */
+    char dispname[ZEV_ID_LEN];  /* e.g. "Storm", or "Default" (Gauntlet skin button label) */
     char thumbnail[ZEV_PATH_LEN];
     char image[ZEV_PATH_LEN];   /* optional background image override */
+    ZevResolvedOverrides ov;    /* optional <Variant ... /> shorthand overrides */
 } ZevVariantDef;
 
 typedef struct {
@@ -71,6 +142,8 @@ typedef struct {
     int num_bgalphas;
     ZevCondSlot treasures[ZEV_MAX_ELEMS_PER_LIST];
     int num_treasures;
+    ZevVarRule var_rules[ZEV_MAX_VAR_RULES];
+    int num_var_rules;
 } ZevMapDef;
 
 typedef struct {
@@ -639,6 +712,304 @@ static void split_csv_slots(const char *csv, char out_slots[][ZEV_ID_LEN], int m
     if (out_count) *out_count = cnt;
 }
 
+static int parse_bool_val(const char *s, uint8_t *out)
+{
+    if (!s || !s[0] || !out) return 0;
+    if (_stricmp(s, "true") == 0 || strcmp(s, "1") == 0 || _stricmp(s, "yes") == 0) {
+        *out = 1; return 1;
+    }
+    if (_stricmp(s, "false") == 0 || strcmp(s, "0") == 0 || _stricmp(s, "no") == 0) {
+        *out = 0; return 1;
+    }
+    return 0;
+}
+
+static int parse_hex_u32(const char *s, uint32_t *out)
+{
+    if (!s || !s[0] || !out) return 0;
+    const char *p = s;
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (p[0] == '#') p++;
+    else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
+    unsigned int v = 0;
+    if (sscanf(p, "%x", &v) == 1) {
+        *out = (uint32_t)v;
+        return 1;
+    }
+    return 0;
+}
+
+static int parse_curve_idx_attr(const char *s, int def_val)
+{
+    if (!s || !s[0]) return def_val;
+    if (_stricmp(s, "all") == 0 || strcmp(s, "*") == 0) return 0;
+    int v = atoi(s);
+    if (v >= 1 && v <= ZEV_MAX_CURVES) return v;
+    return def_val;
+}
+
+static void parse_frog_pair(const char *s, int32_t *ox, int32_t *oy, uint32_t *flags)
+{
+    if (!s || !s[0] || !flags) return;
+    int a = 0, b = 0;
+    if (sscanf(s, " %d , %d", &a, &b) == 2 || sscanf(s, " %d %d", &a, &b) == 2) {
+        if (ox) *ox = a;
+        if (oy) *oy = b;
+        *flags |= (ZEV_F_X | ZEV_F_Y);
+    }
+}
+
+static void apply_generic_var_to_resolved(ZevResolvedOverrides *ov, const char *name, const char *val, int idx_hint)
+{
+    if (!ov || !name || !name[0] || !val) return;
+    if (_stricmp(name, "dispname") == 0 || _stricmp(name, "leveldispname") == 0) {
+        trim_copy(val, ov->dispname, sizeof(ov->dispname));
+        ov->flags |= ZEV_F_DISPNAME;
+    } else if (_stricmp(name, "image") == 0) {
+        trim_copy(val, ov->image, sizeof(ov->image));
+        ov->flags |= ZEV_F_IMAGE;
+    } else if (_stricmp(name, "dir") == 0) {
+        trim_copy(val, ov->dir, sizeof(ov->dir));
+        ov->flags |= ZEV_F_DIR;
+    } else if (_stricmp(name, "frog") == 0) {
+        parse_frog_pair(val, &ov->gx, &ov->gy, &ov->flags);
+    } else if (_stricmp(name, "gx") == 0) {
+        ov->gx = (int32_t)atoi(val);
+        ov->flags |= ZEV_F_X;
+    } else if (_stricmp(name, "gy") == 0) {
+        ov->gy = (int32_t)atoi(val);
+        ov->flags |= ZEV_F_Y;
+    } else if (_stricmp(name, "bgcolor") == 0) {
+        if (parse_hex_u32(val, &ov->bgcolor)) ov->flags |= ZEV_F_BGCOLOR;
+    } else if (_stricmp(name, "firespeed") == 0) {
+        ov->firespeed = (float)atof(val);
+        ov->flags |= ZEV_F_FIRESPEED;
+    } else if (_stricmp(name, "reloaddelay") == 0) {
+        ov->reloaddelay = (int32_t)atoi(val);
+        ov->flags |= ZEV_F_RELOADDELAY;
+    } else if (_stricmp(name, "difficulty") == 0) {
+        ov->difficulty = (int32_t)atoi(val);
+        ov->flags |= ZEV_F_DIFFICULTY;
+    } else if (_stricmp(name, "huerot") == 0) {
+        ov->huerot = (int32_t)atoi(val);
+        ov->flags |= ZEV_F_HUEROT;
+    } else if (_stricmp(name, "treasurefreq") == 0) {
+        ov->treasurefreq = (int32_t)atoi(val);
+        ov->flags |= ZEV_F_TREASUREFRQ;
+    } else if (_stricmp(name, "partime") == 0) {
+        ov->partime = (int32_t)atoi(val);
+        ov->flags |= ZEV_F_PARTIME;
+    } else if (_stricmp(name, "space") == 0) {
+        if (parse_bool_val(val, &ov->space)) ov->flags |= ZEV_F_SPACE;
+    } else if (_strnicmp(name, "skullrot", 8) == 0) {
+        int32_t rot = (int32_t)atoi(val);
+        int ci = (name[8] == '\0') ? idx_hint : atoi(name + 8);
+        if (ci >= 1 && ci <= ZEV_MAX_CURVES) {
+            ov->skullrot[ci - 1] = rot;
+            ov->has_skullrot[ci - 1] = 1;
+            ov->flags |= ZEV_F_SKULLROT;
+        } else if (name[8] == '\0') {
+            for (int i = 0; i < ZEV_MAX_CURVES; i++) {
+                ov->skullrot[i] = rot;
+                ov->has_skullrot[i] = 1;
+            }
+            ov->flags |= ZEV_F_SKULLROT;
+        }
+    } else if (_stricmp(name, "curvecolor") == 0) {
+        uint32_t c = 0;
+        if (parse_hex_u32(val, &c)) {
+            if (idx_hint >= 1 && idx_hint <= 3) {
+                ov->curvecolor[idx_hint - 1] = c;
+                ov->has_curvecolor[idx_hint - 1] = 1;
+            } else {
+                for (int i = 0; i < 3; i++) {
+                    ov->curvecolor[i] = c;
+                    ov->has_curvecolor[i] = 1;
+                }
+            }
+            ov->flags |= ZEV_F_CURVECOLOR;
+        }
+    } else if (_stricmp(name, "drawcurve") == 0) {
+        uint8_t b = 0;
+        if (parse_bool_val(val, &b)) {
+            if (idx_hint >= 1 && idx_hint <= 3) {
+                ov->drawcurve[idx_hint - 1] = b; ov->has_drawcurve[idx_hint - 1] = 1;
+            } else {
+                for (int i = 0; i < 3; i++) { ov->drawcurve[i] = b; ov->has_drawcurve[i] = 1; }
+            }
+            ov->flags |= ZEV_F_DRAWCURVE;
+        }
+    } else if (_stricmp(name, "drawtunnels") == 0) {
+        uint8_t b = 0;
+        if (parse_bool_val(val, &b)) {
+            if (idx_hint >= 1 && idx_hint <= 3) {
+                ov->drawtunnels[idx_hint - 1] = b; ov->has_drawtunnels[idx_hint - 1] = 1;
+            } else {
+                for (int i = 0; i < 3; i++) { ov->drawtunnels[i] = b; ov->has_drawtunnels[i] = 1; }
+            }
+            ov->flags |= ZEV_F_DRAWTUNNELS;
+        }
+    } else if (_stricmp(name, "destroyall") == 0) {
+        uint8_t b = 0;
+        if (parse_bool_val(val, &b)) {
+            if (idx_hint >= 1 && idx_hint <= 3) {
+                ov->destroyall[idx_hint - 1] = b; ov->has_destroyall[idx_hint - 1] = 1;
+            } else {
+                for (int i = 0; i < 3; i++) { ov->destroyall[i] = b; ov->has_destroyall[i] = 1; }
+            }
+            ov->flags |= ZEV_F_DESTROYALL;
+        }
+    } else if (_strnicmp(name, "curve", 5) == 0) {
+        int ci = 0;
+        if (name[5] == '\0') ci = (idx_hint >= 1 && idx_hint <= ZEV_MAX_CURVES) ? idx_hint : 1;
+        else ci = atoi(name + 5);
+        if (ci >= 1 && ci <= ZEV_MAX_CURVES) {
+            trim_copy(val, ov->curves[ci - 1], sizeof(ov->curves[0]));
+            ov->flags |= ZEV_F_CURVE;
+        }
+    }
+}
+
+static void apply_rule_to_resolved(ZevResolvedOverrides *ov, const ZevVarRule *r)
+{
+    if (!ov || !r) return;
+    switch (r->kind) {
+        case ZEV_RULE_FROG:
+            if (r->flags & ZEV_F_X) { ov->gx = r->x; ov->flags |= ZEV_F_X; }
+            if (r->flags & ZEV_F_Y) { ov->gy = r->y; ov->flags |= ZEV_F_Y; }
+            break;
+        case ZEV_RULE_DISPNAME:
+            if (r->flags & ZEV_F_DISPNAME) {
+                safe_copy(ov->dispname, sizeof(ov->dispname), r->str_val);
+                ov->flags |= ZEV_F_DISPNAME;
+            }
+            break;
+        case ZEV_RULE_IMAGE:
+            if (r->flags & ZEV_F_IMAGE) {
+                safe_copy(ov->image, sizeof(ov->image), r->str_val);
+                ov->flags |= ZEV_F_IMAGE;
+            }
+            break;
+        case ZEV_RULE_DIR:
+            if (r->flags & ZEV_F_DIR) {
+                safe_copy(ov->dir, sizeof(ov->dir), r->str_val);
+                ov->flags |= ZEV_F_DIR;
+            }
+            break;
+        case ZEV_RULE_CURVE: {
+            int ci = (r->index >= 1 && r->index <= ZEV_MAX_CURVES) ? r->index : 1;
+            if ((r->flags & ZEV_F_CURVE) && r->str_val[0]) {
+                safe_copy(ov->curves[ci - 1], sizeof(ov->curves[0]), r->str_val);
+                ov->flags |= ZEV_F_CURVE;
+            }
+            if (r->flags & ZEV_F_SKULLROT) {
+                ov->skullrot[ci - 1] = r->skullrot;
+                ov->has_skullrot[ci - 1] = 1;
+                ov->flags |= ZEV_F_SKULLROT;
+            }
+            break;
+        }
+        case ZEV_RULE_SKULLROT:
+            if (r->flags & ZEV_F_SKULLROT) {
+                if (r->index >= 1 && r->index <= ZEV_MAX_CURVES) {
+                    ov->skullrot[r->index - 1] = r->skullrot;
+                    ov->has_skullrot[r->index - 1] = 1;
+                } else {
+                    for (int i = 0; i < ZEV_MAX_CURVES; i++) {
+                        ov->skullrot[i] = r->skullrot;
+                        ov->has_skullrot[i] = 1;
+                    }
+                }
+                ov->flags |= ZEV_F_SKULLROT;
+            }
+            break;
+        case ZEV_RULE_CURVESTYLE:
+            if (r->flags & ZEV_F_BGCOLOR) { ov->bgcolor = r->bgcolor; ov->flags |= ZEV_F_BGCOLOR; }
+            for (int i = 0; i < 3; i++) {
+                if (r->index != 0 && r->index != i + 1) continue;
+                if (r->flags & ZEV_F_DRAWCURVE)   { ov->drawcurve[i] = r->drawcurve;     ov->has_drawcurve[i] = 1;   ov->flags |= ZEV_F_DRAWCURVE; }
+                if (r->flags & ZEV_F_DRAWTUNNELS) { ov->drawtunnels[i] = r->drawtunnels; ov->has_drawtunnels[i] = 1; ov->flags |= ZEV_F_DRAWTUNNELS; }
+                if (r->flags & ZEV_F_DESTROYALL)  { ov->destroyall[i] = r->destroyall;   ov->has_destroyall[i] = 1;  ov->flags |= ZEV_F_DESTROYALL; }
+                if (r->flags & ZEV_F_CURVECOLOR)  { ov->curvecolor[i] = r->curvecolor;   ov->has_curvecolor[i] = 1;  ov->flags |= ZEV_F_CURVECOLOR; }
+            }
+            break;
+        case ZEV_RULE_GENERIC:
+            apply_generic_var_to_resolved(ov, r->name, r->str_val, (int)r->index);
+            break;
+        default:
+            break;
+    }
+}
+
+static void merge_variant_overrides(ZevResolvedOverrides *dst, const ZevVariantDef *v)
+{
+    if (!dst || !v) return;
+    const ZevResolvedOverrides *s = &v->ov;
+    if (v->image[0]) {
+        safe_copy(dst->image, sizeof(dst->image), v->image);
+        dst->flags |= ZEV_F_IMAGE;
+    }
+    if (s->flags == 0) return;
+    if (s->flags & ZEV_F_DISPNAME)    { safe_copy(dst->dispname, sizeof(dst->dispname), s->dispname); dst->flags |= ZEV_F_DISPNAME; }
+    if (s->flags & ZEV_F_IMAGE)       { safe_copy(dst->image, sizeof(dst->image), s->image); dst->flags |= ZEV_F_IMAGE; }
+    if (s->flags & ZEV_F_DIR)         { safe_copy(dst->dir, sizeof(dst->dir), s->dir); dst->flags |= ZEV_F_DIR; }
+    if (s->flags & ZEV_F_X)           { dst->gx = s->gx; dst->flags |= ZEV_F_X; }
+    if (s->flags & ZEV_F_Y)           { dst->gy = s->gy; dst->flags |= ZEV_F_Y; }
+    if (s->flags & ZEV_F_BGCOLOR)     { dst->bgcolor = s->bgcolor; dst->flags |= ZEV_F_BGCOLOR; }
+    if (s->flags & ZEV_F_FIRESPEED)   { dst->firespeed = s->firespeed; dst->flags |= ZEV_F_FIRESPEED; }
+    if (s->flags & ZEV_F_RELOADDELAY) { dst->reloaddelay = s->reloaddelay; dst->flags |= ZEV_F_RELOADDELAY; }
+    if (s->flags & ZEV_F_DIFFICULTY)  { dst->difficulty = s->difficulty; dst->flags |= ZEV_F_DIFFICULTY; }
+    if (s->flags & ZEV_F_HUEROT)      { dst->huerot = s->huerot; dst->flags |= ZEV_F_HUEROT; }
+    if (s->flags & ZEV_F_TREASUREFRQ) { dst->treasurefreq = s->treasurefreq; dst->flags |= ZEV_F_TREASUREFRQ; }
+    if (s->flags & ZEV_F_PARTIME)     { dst->partime = s->partime; dst->flags |= ZEV_F_PARTIME; }
+    if (s->flags & ZEV_F_SPACE)       { dst->space = s->space; dst->flags |= ZEV_F_SPACE; }
+    if (s->flags & ZEV_F_CURVE) {
+        for (int i = 0; i < ZEV_MAX_CURVES; i++) {
+            if (s->curves[i][0]) {
+                safe_copy(dst->curves[i], sizeof(dst->curves[0]), s->curves[i]);
+                dst->flags |= ZEV_F_CURVE;
+            }
+        }
+    }
+    if (s->flags & ZEV_F_SKULLROT) {
+        for (int i = 0; i < ZEV_MAX_CURVES; i++) {
+            if (s->has_skullrot[i]) { dst->skullrot[i] = s->skullrot[i]; dst->has_skullrot[i] = 1; dst->flags |= ZEV_F_SKULLROT; }
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        if (s->has_curvecolor[i])  { dst->curvecolor[i] = s->curvecolor[i];   dst->has_curvecolor[i] = 1;  dst->flags |= ZEV_F_CURVECOLOR; }
+        if (s->has_drawcurve[i])   { dst->drawcurve[i] = s->drawcurve[i];     dst->has_drawcurve[i] = 1;   dst->flags |= ZEV_F_DRAWCURVE; }
+        if (s->has_drawtunnels[i]) { dst->drawtunnels[i] = s->drawtunnels[i]; dst->has_drawtunnels[i] = 1; dst->flags |= ZEV_F_DRAWTUNNELS; }
+        if (s->has_destroyall[i])  { dst->destroyall[i] = s->destroyall[i];   dst->has_destroyall[i] = 1;  dst->flags |= ZEV_F_DESTROYALL; }
+    }
+}
+
+static void resolve_map_overrides_locked(const ZevMapDef *m, const char *active_var, ZevResolvedOverrides *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (!m) return;
+    /* Optionality rule: single-variant maps with no var_rules keep base <Graphics> untouched */
+    if (m->num_variants <= 1 && m->num_var_rules == 0) {
+        if (m->num_variants == 1 && m->variants[0].ov.flags == 0 && !m->variants[0].image[0]) {
+            return;
+        }
+    }
+    /* Layer 1: Conditional child tags (later rule wins) */
+    for (int i = 0; i < m->num_var_rules; i++) {
+        const ZevVarRule *r = &m->var_rules[i];
+        if (!r->when_expr[0] || zev_match_when_impl(r->when_expr, active_var)) {
+            apply_rule_to_resolved(out, r);
+        }
+    }
+    /* Layer 2: Explicit <Variant id="..." ... /> shorthand overrides */
+    for (int i = 0; i < m->num_variants; i++) {
+        if (strcmp(m->variants[i].id, active_var ? active_var : "") == 0) {
+            merge_variant_overrides(out, &m->variants[i]);
+            break;
+        }
+    }
+}
+
 static void ensure_xml_parsed_locked(void)
 {
     if (g_xml_parsed) return;
@@ -737,7 +1108,150 @@ static void ensure_xml_parsed_locked(void)
                     if (extract_xml_attr(attr_area, gt, "image", tmp, sizeof(tmp)) && tmp[0]) {
                         trim_copy(tmp, v->image, sizeof(v->image));
                     }
+                    /* Optional <Variant ... /> shorthand overrides */
+                    static const char *const k_shorthands[] = {
+                        "leveldispname", "dir", "frog", "gx", "gy",
+                        "curve", "curve2", "curve3", "curve4", "curve5",
+                        "curve6", "curve7", "curve8", "curve9", "curve10",
+                        "skullrot", "skullrot1", "skullrot2", "skullrot3", "skullrot4", "skullrot5",
+                        "skullrot6", "skullrot7", "skullrot8", "skullrot9", "skullrot10",
+                        "drawcurve", "drawtunnels", "destroyall",
+                        "curvecolor", "bgcolor", "firespeed", "reloaddelay",
+                        "difficulty", "huerot", "treasurefreq", "partime", "space"
+                    };
+                    for (size_t si = 0; si < sizeof(k_shorthands) / sizeof(k_shorthands[0]); si++) {
+                        if (extract_xml_attr(attr_area, gt, k_shorthands[si], tmp, sizeof(tmp)) && tmp[0]) {
+                            apply_generic_var_to_resolved(&v->ov, k_shorthands[si], tmp, 0);
+                        }
+                    }
                 }
+            }
+        } else if (cur_map && tlen == 4 && _strnicmp(tag_start, "Frog", 4) == 0) {
+            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
+                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
+                memset(r, 0, sizeof(*r));
+                r->kind = ZEV_RULE_FROG;
+                char tmp[ZEV_PATH_LEN];
+                if (extract_xml_attr(attr_area, gt, "x", tmp, sizeof(tmp)) && tmp[0]) { r->x = (int32_t)atoi(tmp); r->flags |= ZEV_F_X; }
+                if (extract_xml_attr(attr_area, gt, "y", tmp, sizeof(tmp)) && tmp[0]) { r->y = (int32_t)atoi(tmp); r->flags |= ZEV_F_Y; }
+                extract_xml_attr(attr_area, gt, "when", r->when_expr, sizeof(r->when_expr));
+                if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
+            }
+        } else if (cur_map && tlen == 8 && _strnicmp(tag_start, "DispName", 8) == 0) {
+            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
+                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
+                memset(r, 0, sizeof(*r));
+                r->kind = ZEV_RULE_DISPNAME;
+                char tmp[ZEV_PATH_LEN];
+                if ((extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp)) ||
+                     extract_xml_attr(attr_area, gt, "dispname", tmp, sizeof(tmp)))) {
+                    trim_copy(tmp, r->str_val, sizeof(r->str_val));
+                    r->flags |= ZEV_F_DISPNAME;
+                }
+                extract_xml_attr(attr_area, gt, "when", r->when_expr, sizeof(r->when_expr));
+                if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
+            }
+        } else if (cur_map && tlen == 5 && _strnicmp(tag_start, "Image", 5) == 0) {
+            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
+                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
+                memset(r, 0, sizeof(*r));
+                r->kind = ZEV_RULE_IMAGE;
+                char tmp[ZEV_PATH_LEN];
+                if ((extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp)) ||
+                     extract_xml_attr(attr_area, gt, "image", tmp, sizeof(tmp))) && tmp[0]) {
+                    trim_copy(tmp, r->str_val, sizeof(r->str_val));
+                    r->flags |= ZEV_F_IMAGE;
+                }
+                extract_xml_attr(attr_area, gt, "when", r->when_expr, sizeof(r->when_expr));
+                if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
+            }
+        } else if (cur_map && tlen == 3 && _strnicmp(tag_start, "Dir", 3) == 0) {
+            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
+                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
+                memset(r, 0, sizeof(*r));
+                r->kind = ZEV_RULE_DIR;
+                char tmp[ZEV_PATH_LEN];
+                if ((extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp)) ||
+                     extract_xml_attr(attr_area, gt, "dir", tmp, sizeof(tmp))) && tmp[0]) {
+                    trim_copy(tmp, r->str_val, sizeof(r->str_val));
+                    r->flags |= ZEV_F_DIR;
+                }
+                extract_xml_attr(attr_area, gt, "when", r->when_expr, sizeof(r->when_expr));
+                if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
+            }
+        } else if (cur_map && tlen == 5 && _strnicmp(tag_start, "Curve", 5) == 0) {
+            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
+                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
+                memset(r, 0, sizeof(*r));
+                r->kind = ZEV_RULE_CURVE;
+                char tmp[ZEV_PATH_LEN];
+                extract_xml_attr(attr_area, gt, "index", tmp, sizeof(tmp));
+                r->index = (uint8_t)parse_curve_idx_attr(tmp, 1);
+                if ((extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp)) ||
+                     extract_xml_attr(attr_area, gt, "curve", tmp, sizeof(tmp))) && tmp[0]) {
+                    trim_copy(tmp, r->str_val, sizeof(r->str_val));
+                    r->flags |= ZEV_F_CURVE;
+                }
+                if (extract_xml_attr(attr_area, gt, "skullrot", tmp, sizeof(tmp)) && tmp[0]) {
+                    r->skullrot = (int32_t)atoi(tmp);
+                    r->flags |= ZEV_F_SKULLROT;
+                }
+                extract_xml_attr(attr_area, gt, "when", r->when_expr, sizeof(r->when_expr));
+                if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
+            }
+        } else if (cur_map && tlen == 8 && _strnicmp(tag_start, "SkullRot", 8) == 0) {
+            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
+                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
+                memset(r, 0, sizeof(*r));
+                r->kind = ZEV_RULE_SKULLROT;
+                char tmp[ZEV_PATH_LEN];
+                extract_xml_attr(attr_area, gt, "index", tmp, sizeof(tmp));
+                r->index = (uint8_t)parse_curve_idx_attr(tmp, 1);
+                if ((extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp)) ||
+                     extract_xml_attr(attr_area, gt, "rot", tmp, sizeof(tmp))) && tmp[0]) {
+                    r->skullrot = (int32_t)atoi(tmp);
+                    r->flags |= ZEV_F_SKULLROT;
+                }
+                extract_xml_attr(attr_area, gt, "when", r->when_expr, sizeof(r->when_expr));
+                if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
+            }
+        } else if (cur_map && tlen == 10 && _strnicmp(tag_start, "CurveStyle", 10) == 0) {
+            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
+                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
+                memset(r, 0, sizeof(*r));
+                r->kind = ZEV_RULE_CURVESTYLE;
+                char tmp[ZEV_PATH_LEN];
+                extract_xml_attr(attr_area, gt, "index", tmp, sizeof(tmp));
+                r->index = (uint8_t)parse_curve_idx_attr(tmp, 0);
+                if (extract_xml_attr(attr_area, gt, "drawcurve", tmp, sizeof(tmp)) && parse_bool_val(tmp, &r->drawcurve)) {
+                    r->flags |= ZEV_F_DRAWCURVE;
+                }
+                if (extract_xml_attr(attr_area, gt, "drawtunnels", tmp, sizeof(tmp)) && parse_bool_val(tmp, &r->drawtunnels)) {
+                    r->flags |= ZEV_F_DRAWTUNNELS;
+                }
+                if (extract_xml_attr(attr_area, gt, "destroyall", tmp, sizeof(tmp)) && parse_bool_val(tmp, &r->destroyall)) {
+                    r->flags |= ZEV_F_DESTROYALL;
+                }
+                if (extract_xml_attr(attr_area, gt, "curvecolor", tmp, sizeof(tmp)) && parse_hex_u32(tmp, &r->curvecolor)) {
+                    r->flags |= ZEV_F_CURVECOLOR;
+                }
+                if (extract_xml_attr(attr_area, gt, "bgcolor", tmp, sizeof(tmp)) && parse_hex_u32(tmp, &r->bgcolor)) {
+                    r->flags |= ZEV_F_BGCOLOR;
+                }
+                extract_xml_attr(attr_area, gt, "when", r->when_expr, sizeof(r->when_expr));
+                if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
+            }
+        } else if (cur_map && tlen == 3 && _strnicmp(tag_start, "Var", 3) == 0) {
+            if (cur_map->num_var_rules < ZEV_MAX_VAR_RULES) {
+                ZevVarRule *r = &cur_map->var_rules[cur_map->num_var_rules++];
+                memset(r, 0, sizeof(*r));
+                r->kind = ZEV_RULE_GENERIC;
+                char tmp[ZEV_PATH_LEN];
+                if (extract_xml_attr(attr_area, gt, "name", tmp, sizeof(tmp))) trim_copy(tmp, r->name, sizeof(r->name));
+                if (extract_xml_attr(attr_area, gt, "value", tmp, sizeof(tmp))) trim_copy(tmp, r->str_val, sizeof(r->str_val));
+                if (extract_xml_attr(attr_area, gt, "index", tmp, sizeof(tmp))) r->index = (uint8_t)parse_curve_idx_attr(tmp, 0);
+                extract_xml_attr(attr_area, gt, "when", r->when_expr, sizeof(r->when_expr));
+                if (r->when_expr[0]) register_variants_from_when(cur_map, r->when_expr);
             }
         } else if (cur_map && ((tlen == 6 && _strnicmp(tag_start, "Sprite", 6) == 0) ||
                                (tlen == 6 && _strnicmp(tag_start, "Cutout", 6) == 0))) {
@@ -1048,6 +1562,74 @@ ZEV_API const char * __cdecl ZEV_GetActiveVarForLevelDesc(const void *pLevelDesc
     return s_tls_ret;
 }
 
+static int query_resolved_for_desc(const void *pLevelDesc, ZevResolvedOverrides *out, char *out_gfx_id, size_t gid_cap)
+{
+    if (!pLevelDesc || !out) return 0;
+    memset(out, 0, sizeof(*out));
+    if (out_gfx_id && gid_cap > 0) out_gfx_id[0] = '\0';
+    ensure_cs();
+    EnterCriticalSection(&g_cs);
+    ensure_xml_parsed_locked();
+    int ok = 0;
+    for (int i = 0; i < ZEV_MAX_DESC_BINDINGS; i++) {
+        if (g_bindings[i].desc_ptr == pLevelDesc) {
+            ZevMapDef *m = find_map_for_level(g_bindings[i].level_id);
+            if (m) {
+                resolve_map_overrides_locked(m, g_bindings[i].active_var, out);
+                if (out_gfx_id && gid_cap > 0) safe_copy(out_gfx_id, gid_cap, m->id);
+                ok = 1;
+            }
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_cs);
+    return ok;
+}
+
+ZEV_API int __cdecl ZEV_GetCurveOverride(const void *pLevelDesc, int curve_idx_1based, char *out_buf, int cap)
+{
+    if (!out_buf || cap <= 0 || curve_idx_1based < 1 || curve_idx_1based > ZEV_MAX_CURVES) return 0;
+    out_buf[0] = '\0';
+    static ZevResolvedOverrides s_ov;
+    if (!query_resolved_for_desc(pLevelDesc, &s_ov, NULL, 0)) return 0;
+    const char *c = s_ov.curves[curve_idx_1based - 1];
+    if (!c[0]) return 0;
+    safe_copy(out_buf, (size_t)cap, c);
+    return 1;
+}
+
+ZEV_API int __cdecl ZEV_GetSkullRotOverride(const void *pLevelDesc, int curve_idx_1based, int *out_rot)
+{
+    if (!out_rot || curve_idx_1based < 1 || curve_idx_1based > ZEV_MAX_CURVES) return 0;
+    static ZevResolvedOverrides s_ov;
+    if (!query_resolved_for_desc(pLevelDesc, &s_ov, NULL, 0)) return 0;
+    if (!s_ov.has_skullrot[curve_idx_1based - 1]) return 0;
+    *out_rot = s_ov.skullrot[curve_idx_1based - 1];
+    return 1;
+}
+
+ZEV_API int __cdecl ZEV_GetDirOverride(const void *pLevelDesc, char *out_buf, int cap)
+{
+    if (!out_buf || cap <= 0) return 0;
+    out_buf[0] = '\0';
+    static ZevResolvedOverrides s_ov;
+    if (!query_resolved_for_desc(pLevelDesc, &s_ov, NULL, 0)) return 0;
+    if (!(s_ov.flags & ZEV_F_DIR) || !s_ov.dir[0]) return 0;
+    safe_copy(out_buf, (size_t)cap, s_ov.dir);
+    return 1;
+}
+
+ZEV_API int __cdecl ZEV_GetDispNameOverride(const void *pLevelDesc, char *out_buf, int cap)
+{
+    if (!out_buf || cap <= 0) return 0;
+    out_buf[0] = '\0';
+    static ZevResolvedOverrides s_ov;
+    if (!query_resolved_for_desc(pLevelDesc, &s_ov, NULL, 0)) return 0;
+    if (!(s_ov.flags & ZEV_F_DISPNAME)) return 0;
+    safe_copy(out_buf, (size_t)cap, s_ov.dispname);
+    return 1;
+}
+
 static int get_bound_variant_for_desc(const void *pLevelDesc, char *out, size_t cap)
 {
     if (!out || cap == 0) return 0;
@@ -1220,10 +1802,11 @@ static void apply_variant_to_level_desc(void *pDestDesc, const char *level_id, c
         return;
     }
 
-    /* Copy filter conditions and variant override locally so lock isn't held during MSVC erases */
+    /* Copy filter conditions and resolved variable overrides locally so lock isn't held during MSVC ops */
     static ZevCondSlot s_sp[ZEV_MAX_ELEMS_PER_LIST];
     static ZevCondSlot s_ba[ZEV_MAX_ELEMS_PER_LIST];
     static ZevCondSlot s_tr[ZEV_MAX_ELEMS_PER_LIST];
+    static ZevResolvedOverrides s_ov;
     int n_sp = m->num_sprites;
     int n_ba = m->num_bgalphas;
     int n_tr = m->num_treasures;
@@ -1231,31 +1814,69 @@ static void apply_variant_to_level_desc(void *pDestDesc, const char *level_id, c
     if (n_ba > 0) memcpy(s_ba, m->bgalphas, (size_t)n_ba * sizeof(ZevCondSlot));
     if (n_tr > 0) memcpy(s_tr, m->treasures, (size_t)n_tr * sizeof(ZevCondSlot));
 
-    char bg_override[ZEV_PATH_LEN] = {0};
+    resolve_map_overrides_locked(m, active_var, &s_ov);
     char gfx_id[ZEV_ID_LEN];
     safe_copy(gfx_id, sizeof(gfx_id), m->id);
-    for (int i = 0; i < m->num_variants; i++) {
-        if (strcmp(m->variants[i].id, active_var) == 0 && m->variants[i].image[0]) {
-            safe_copy(bg_override, sizeof(bg_override), m->variants[i].image);
-            break;
-        }
-    }
     LeaveCriticalSection(&g_cs);
 
     filter_std_list((uint8_t *)pDestDesc + 0x7C, g_fnListEraseSprite,   s_sp, n_sp, active_var, 1);
     filter_std_list((uint8_t *)pDestDesc + 0x88, g_fnListEraseSprite,   s_ba, n_ba, active_var, 1);
     filter_std_list((uint8_t *)pDestDesc + 0x94, g_fnListEraseTreasure, s_tr, n_tr, active_var, 0);
 
-    if (bg_override[0] && g_fnStdStrAssign) {
+    if (s_ov.flags == 0) return;
+
+    const char *base_dir = ((s_ov.flags & ZEV_F_DIR) && s_ov.dir[0]) ? s_ov.dir : gfx_id;
+
+    if ((s_ov.flags & ZEV_F_DISPNAME) && g_fnStdStrAssign && !IsBadWritePtr((uint8_t *)pDestDesc + 0x20, 0x1C)) {
+        g_fnStdStrAssign((uint8_t *)pDestDesc + 0x20, s_ov.dispname, (uint32_t)strlen(s_ov.dispname));
+    }
+
+    if ((s_ov.flags & ZEV_F_IMAGE) && s_ov.image[0] && g_fnStdStrAssign && !IsBadWritePtr((uint8_t *)pDestDesc + 0x3C, 0x1C)) {
         char full_path[256];
-        if (!zhu_zcp_resolve_asset(gfx_id, bg_override, full_path, (int)sizeof(full_path))) {
-            if (strchr(bg_override, '/') || strchr(bg_override, '\\')) {
-                snprintf(full_path, sizeof(full_path), "%s", bg_override);
+        if (!zhu_zcp_resolve_asset(base_dir, s_ov.image, full_path, (int)sizeof(full_path)) &&
+            !zhu_zcp_resolve_asset(gfx_id, s_ov.image, full_path, (int)sizeof(full_path))) {
+            if (strchr(s_ov.image, '/') || strchr(s_ov.image, '\\')) {
+                snprintf(full_path, sizeof(full_path), "%s", s_ov.image);
             } else {
-                snprintf(full_path, sizeof(full_path), "levels/%s/%s", gfx_id, bg_override);
+                snprintf(full_path, sizeof(full_path), "levels/%s/%s", base_dir, s_ov.image);
             }
         }
         g_fnStdStrAssign((uint8_t *)pDestDesc + 0x3C, full_path, (uint32_t)strlen(full_path));
+    }
+
+    if (!IsBadWritePtr((uint8_t *)pDestDesc + 0x58, 0x4C)) {
+        if (s_ov.flags & ZEV_F_FIRESPEED)   *(float    *)((uint8_t *)pDestDesc + 0x58) = s_ov.firespeed;
+        if (s_ov.flags & ZEV_F_RELOADDELAY) *(int32_t  *)((uint8_t *)pDestDesc + 0x5C) = s_ov.reloaddelay;
+        if (s_ov.flags & ZEV_F_X)           *(int32_t  *)((uint8_t *)pDestDesc + 0x60) = s_ov.gx;
+        if (s_ov.flags & ZEV_F_Y)           *(int32_t  *)((uint8_t *)pDestDesc + 0x64) = s_ov.gy;
+        if (s_ov.flags & ZEV_F_BGCOLOR)     *(uint32_t *)((uint8_t *)pDestDesc + 0x68) = s_ov.bgcolor;
+        if (s_ov.flags & ZEV_F_DIFFICULTY)  *(int32_t  *)((uint8_t *)pDestDesc + 0x6C) = s_ov.difficulty;
+        if (s_ov.flags & ZEV_F_HUEROT)      *(int32_t  *)((uint8_t *)pDestDesc + 0x70) = s_ov.huerot;
+        if (s_ov.flags & ZEV_F_TREASUREFRQ) *(int32_t  *)((uint8_t *)pDestDesc + 0x74) = s_ov.treasurefreq;
+        if (s_ov.flags & ZEV_F_PARTIME)     *(int32_t  *)((uint8_t *)pDestDesc + 0x78) = s_ov.partime;
+        if (s_ov.flags & ZEV_F_SPACE)       *(uint8_t  *)((uint8_t *)pDestDesc + 0xA0) = s_ov.space;
+    }
+
+    for (int i = 0; i < 3; i++) {
+        uint8_t *slot = (uint8_t *)pDestDesc + 0xAC + (size_t)i * 0x7C;
+        if (IsBadWritePtr(slot, 0x7C)) continue;
+        if (s_ov.curves[i][0] && g_fnStdStrAssign) {
+            char cpath[256];
+            if (!zhu_zcp_resolve_asset(base_dir, s_ov.curves[i], cpath, (int)sizeof(cpath)) &&
+                !zhu_zcp_resolve_asset(gfx_id, s_ov.curves[i], cpath, (int)sizeof(cpath))) {
+                if (strchr(s_ov.curves[i], '/') || strchr(s_ov.curves[i], '\\')) {
+                    snprintf(cpath, sizeof(cpath), "%s", s_ov.curves[i]);
+                } else {
+                    snprintf(cpath, sizeof(cpath), "levels/%s/%s", base_dir, s_ov.curves[i]);
+                }
+            }
+            g_fnStdStrAssign(slot, cpath, (uint32_t)strlen(cpath));
+        }
+        if (s_ov.has_skullrot[i])    *(int32_t  *)(slot + 0x54) = s_ov.skullrot[i];
+        if (s_ov.has_curvecolor[i])  *(uint32_t *)(slot + 0x74) = s_ov.curvecolor[i];
+        if (s_ov.has_drawcurve[i])   *(uint8_t  *)(slot + 0x78) = s_ov.drawcurve[i];
+        if (s_ov.has_drawtunnels[i]) *(uint8_t  *)(slot + 0x79) = s_ov.drawtunnels[i];
+        if (s_ov.has_destroyall[i])  *(uint8_t  *)(slot + 0x7A) = s_ov.destroyall[i];
     }
 }
 
@@ -2041,7 +2662,16 @@ static void __attribute__((thiscall)) hk_Practice_MouseDown(void *ps, int x, int
 static int __cdecl zev_is_variant_tag(const void *pMsvcStr)
 {
     const char *s = msvc_cstr(pMsvcStr);
-    return (s && _stricmp(s, "Variant") == 0) ? 1 : 0;
+    if (!s || !s[0]) return 0;
+    return (_stricmp(s, "Variant")    == 0 ||
+            _stricmp(s, "Frog")       == 0 ||
+            _stricmp(s, "DispName")   == 0 ||
+            _stricmp(s, "Image")      == 0 ||
+            _stricmp(s, "Dir")        == 0 ||
+            _stricmp(s, "Curve")      == 0 ||
+            _stricmp(s, "SkullRot")   == 0 ||
+            _stricmp(s, "CurveStyle") == 0 ||
+            _stricmp(s, "Var")        == 0) ? 1 : 0;
 }
 
 static void *follow_rel32_call(const uint8_t *call_insn);

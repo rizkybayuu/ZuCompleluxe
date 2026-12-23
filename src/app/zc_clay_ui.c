@@ -2470,6 +2470,12 @@ static DWORD WINAPI PatchWorkerThread(LPVOID lpParam) {
     g_ui_state.patch_success = ok;
     g_ui_state.patch_progress = ok ? 1.0f : 0.0f;
 
+    if (ok) {
+        snprintf(g_zc_last_patched_version, sizeof(g_zc_last_patched_version), "%s", ZC_APP_VERSION_STR);
+        g_zc_pending_auto_repatch = false;
+        save_zc_config(g_ui_state.is_lite);
+    }
+
     refresh_zuma_status();
     zc_safeguard_beep(ok ? MB_OK : MB_ICONWARNING);
     if (g_ui_state.hwnd) InvalidateRect(g_ui_state.hwnd, NULL, FALSE);

@@ -148,6 +148,9 @@ void zc_patcher_app_clear_log(void);
 bool zc_patcher_app_is_full_game_mode(void);
 void zc_patcher_app_get_app_name(char *out_name, size_t out_sz);
 void zc_patcher_app_sync_target_conf(void);
+void zc_patcher_app_mark_pending_auto_repatch(void);
+void zc_patcher_app_record_patched_version(const char *ver);
+bool zc_patcher_app_consume_auto_repatch(bool force_cli_flag, const char *cur_ver);
 void zc_patcher_app_get_patch_params(
     char *out_dir, size_t dir_sz,
     bool *out_is_lite,

@@ -2023,6 +2023,8 @@ static void *download_update_thread(void *arg) {
         zc_patcher_app_log("[UPDATE] Update verified and swapped atomically. Relaunching...");
     }
 
+    zc_patcher_app_mark_pending_auto_repatch();
+
     pid_t pid = fork();
     if (pid == 0) {
         setsid();
@@ -2033,7 +2035,7 @@ static void *download_update_thread(void *arg) {
         unsetenv("ARGV0");
         unsetenv("OWD");
         setenv("ZC_RELAUNCH_WAIT", "1", 1);
-        const char *av[] = { target_exe, NULL };
+        const char *av[] = { target_exe, "--auto-repatch", NULL };
         execv(target_exe, (char *const *)av);
         _exit(127);
     }

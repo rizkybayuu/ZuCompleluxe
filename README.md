@@ -235,6 +235,7 @@ ZuCompleluxe/
 │   ├── LINUX_COMPAT_BLUEPRINT_AND_HANDOFF.md   # Linux x86_64 AppImage GUI, CLI, Runner & Auto-Root blueprint
 │   ├── SIGNING_AND_TRUST.md      # GitLab CI code signing, OS trust & binary verification guide
 │   ├── blend_modes_specification.md # Complete mathematical & technical specification for 33 Affinity blend modes
+│   ├── extravar_skins_specification.md # ExtraVar per-skin <Graphics> variables (<Frog>, <DispName>, <Curve>, etc.)
 │   ├── cached_thumbnail_and_skull_rotation.md
 │   ├── credits_system.md
 │   ├── custom_resolution_system.md

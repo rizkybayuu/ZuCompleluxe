@@ -2085,15 +2085,23 @@ static void download_and_apply_update(HWND parent_hwnd, zc_update_provider_t pro
         return;
     }
 
+    // Mark pending auto-repatch before spawning the updated binary
+    g_zc_pending_auto_repatch = true;
+    save_zc_config(is_lite);
+
     // Launch new binary and exit cleanly
+    char launch_cmd[MAX_PATH + 32];
+    snprintf(launch_cmd, sizeof(launch_cmd), "\"%s\" --auto-repatch", exe_path);
     STARTUPINFOA si = { sizeof(si) };
     PROCESS_INFORMATION pi = {0};
-    if (CreateProcessA(exe_path, NULL, NULL, NULL, FALSE, 0, NULL, exe_dir, &si, &pi)) {
+    if (CreateProcessA(exe_path, launch_cmd, NULL, NULL, FALSE, 0, NULL, exe_dir, &si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         update_status_modal_close(parent_hwnd);
         ExitProcess(0);
     } else {
+        g_zc_pending_auto_repatch = false;
+        save_zc_config(is_lite);
         // Rollback if spawn failed
         MoveFileExA(old_path, exe_path, MOVEFILE_REPLACE_EXISTING);
         update_status_modal_close(parent_hwnd);
