@@ -102,14 +102,11 @@ static void logf_(const char *fmt, ...)
 {
     if (s_log_count >= 160) return;
     char logpath[MAX_PATH];
-    DWORD len = GetModuleFileNameA(NULL, logpath, MAX_PATH);
     FILE *f = NULL;
-    if (len > 0 && len < MAX_PATH) {
-        char *slash = strrchr(logpath, '\\');
-        if (slash && (size_t)(slash + 1 - logpath) + sizeof("zumatest.log") <= MAX_PATH) {
-            strcpy(slash + 1, "zumatest.log");
-            if (GetFileAttributesA(logpath) != INVALID_FILE_ATTRIBUTES) f = fopen(logpath, "a");
-        }
+    if (zuma_get_game_dir(logpath, MAX_PATH) &&
+        strlen(logpath) + sizeof("\\zumatest.log") <= MAX_PATH) {
+        strcat(logpath, "\\zumatest.log");
+        if (GetFileAttributesA(logpath) != INVALID_FILE_ATTRIBUTES) f = fopen(logpath, "a");
     }
     if (!f && GetFileAttributesA("zumatest.log") != INVALID_FILE_ATTRIBUTES) {
         f = fopen("zumatest.log", "a");

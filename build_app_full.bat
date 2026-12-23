@@ -6,7 +6,7 @@ REM Close previous running instances if any
 taskkill /f /im ZuCompleluxe.exe >nul 2>&1
 
 echo =======================================================
-echo    ZuCompleluxe v0.8.1 Full - Native Standalone App Builder
+echo    ZuCompleluxe v0.8.2 Full - Native Standalone App Builder
 echo    Zero Python Runtime - Self-Contained Binary
 echo =======================================================
 echo.
@@ -64,7 +64,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-gcc.exe -m32 -O2 -mstackrealign -s -shared -Wall -Werror=int-conversion -DZUCOMPLELUXE_VERSION="\"v0.8.1\"" -DTARGET_W=1200 -DTARGET_H=675 -o "bin\modules\zumadllchecker.dll" "src\zumadllchecker.dll.c" -static -lversion -lgdi32 -luser32 -ladvapi32 -lshell32 -lkernel32 -Wl,--kill-at -Wl,--enable-stdcall-fixup
+gcc.exe -m32 -O2 -mstackrealign -s -shared -Wall -Werror=int-conversion -DZUCOMPLELUXE_VERSION="\"v0.8.2\"" -DTARGET_W=1200 -DTARGET_H=675 -o "bin\modules\zumadllchecker.dll" "src\zumadllchecker.dll.c" -static -lversion -lgdi32 -luser32 -ladvapi32 -lshell32 -lkernel32 -Wl,--kill-at -Wl,--enable-stdcall-fixup
 if errorlevel 1 (
     echo [ERROR] Sidecar build failed: zumadllchecker.dll
     if "%~1"=="" pause
