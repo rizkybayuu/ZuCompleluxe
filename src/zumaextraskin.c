@@ -199,7 +199,7 @@ static HINSTANCE g_hInst = NULL;
 static CRITICAL_SECTION g_cs;
 static volatile LONG g_cs_init = 0;
 
-static ZevMapDef g_maps[ZEV_MAX_MAPS];
+static ZevMapDef *g_maps = NULL;
 static int g_num_maps = 0;
 static ZevLevelAlias g_aliases[ZEV_MAX_ALIASES];
 static int g_num_aliases = 0;
@@ -526,6 +526,10 @@ static void resolve_graphics_id(const char *level_id, char *out, size_t cap)
 static ZevMapDef *find_or_create_map(const char *id)
 {
     if (!id || !id[0]) return NULL;
+    if (!g_maps) {
+        g_maps = (ZevMapDef *)calloc(ZEV_MAX_MAPS, sizeof(ZevMapDef));
+        if (!g_maps) return NULL;
+    }
     for (int i = 0; i < g_num_maps; i++) {
         if (_stricmp(g_maps[i].id, id) == 0) return &g_maps[i];
     }
@@ -542,6 +546,7 @@ static ZevMapDef *find_or_create_map(const char *id)
 
 static ZevMapDef *find_map_for_level(const char *level_or_gfx_id)
 {
+    if (!g_maps) return NULL;
     char gfx_id[ZEV_ID_LEN];
     resolve_graphics_id(level_or_gfx_id, gfx_id, sizeof(gfx_id));
     for (int i = 0; i < g_num_maps; i++) {
