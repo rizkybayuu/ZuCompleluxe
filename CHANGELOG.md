@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.8.3] - 2026-12-24
+
+### Added
+- **Full `<Graphics>` Per-Skin Variable Overrides (`src/zumaextraskin.{h,def,c}`, `src/zumaextracurve.dll.c`, `docs/extravar_skins_specification.md`)**:
+  - Extended `zumaextraskin.dll` beyond conditional `<Sprite>`, `<Cutout>`, `<BackgroundAlpha>`, and `<TreasurePoint>` filtering to support per-skin `<Frog x="..." y="..." />`, `<DispName value="..." />`, `<Image value="..." />`, `<Dir value="..." />`, `<Curve index="1..10" value="..." skullrot="..." />`, `<SkullRot index="1..10|all" value="..." />`, `<CurveStyle ... />`, generic `<Var name="..." value="..." />`, and compact `<Variant ... />` shorthand attributes (including `skullrot1..10`).
+  - Added 4 dynamic exports (`ZEV_GetCurveOverride`, `ZEV_GetSkullRotOverride`, `ZEV_GetDirOverride`, `ZEV_GetDispNameOverride`) consumed dynamically by `zumaextracurve.dll` with zero static cross-DLL imports.
+  - Added full English specification and real `spiralbgv23` examples in `docs/extravar_skins_specification.md`, linked from `README.md` and `docs/sidecar_dll_overview.md`.
+- **Cross-Platform Post-Update Auto-Repatch (`src/app/zc_config.{h,c}`, `src/app/zc_clay_ui.c`, `src/app/zc_update.c`, `src/app/zc_main.c`, `compat/android/patcher/`, `compat/linux/`)**:
+  - Persists `LastPatchedVersion` and `PendingAutoRepatch` across Windows (`--auto-repatch`), Linux (`execv --auto-repatch`), and Android (`onCreate`/`onResume` one-shot) so installing an update automatically re-patches the configured game folder.
+
+### Changed
+- **ExtraVar Scaling & Heap Footprint (`src/zumaextraskin.c`)**:
+  - Raised per-map limits to `64` variants (`ZEV_MAX_VARIANTS`), `256` variable rules (`ZEV_MAX_VAR_RULES`), and `2048`-byte `variants.ini` buffers while allocating `g_maps`, variant overrides, and rule arrays lazily on the heap (shrinking `.bss` from `7.4 MB` to `~114 KB`).
+
+### Fixed
+- **Gauntlet Single-Board & Non-Boss Vanilla Slot Retention (`src/zumacustommap.dll.c`)**:
+  - Fixed `zcm_AdjustCount()` dropping the last vanilla board when `StageProgression` contains only 1 board or does not end with `space`/`dummy` and `mMaxStage < 12` (preventing custom maps from overwriting vanilla slot `1`).
+- **`InGameHUD` & `ZRH_COORD_AUTO` Layout Guards (`src/zrh_layout.{h,c}`, `src/zumareshandler.dll.c`)**:
+  - Added `overflowY`, `labelY`, explicit `has_*` flags (properly initialized to `false`), `hud_space_{w,h}` projection guards, and matching VC80 bytecode patterns across all 8 layout sites.
+- **ExtraVar Stage & Base Thumbnail Reset (`src/zumaextraskin.c`)**:
+  - Cleared `g_stage_vars[sidx]` before parsing each `StageProgression` slot and allowed base declared variants (`variants[0]`) to resolve `<id>_<variant>` thumbnails before falling back to `<id>`.
+
+---
+
 ## [0.8.2] - 2026-12-23
 
 ### Changed

@@ -41,42 +41,6 @@ static void logf_(const char *fmt, ...)
     fclose(f);
 }
 
-/* VEH crash catcher for diagnostic debugging */
-static LONG CALLBACK veh_(PEXCEPTION_POINTERS ep)
-{
-    DWORD code = ep->ExceptionRecord->ExceptionCode;
-    if (code != 0xC0000005 && code != 0xC000001D && code != 0xC0000094 && code != 0xC00000FD &&
-        code != 0xC0000096 && code != 0xC0000374 && code != 0xC0000409) return EXCEPTION_CONTINUE_SEARCH;
-    MEMORY_BASIC_INFORMATION mbi;
-    void *addr = ep->ExceptionRecord->ExceptionAddress;
-    if (!VirtualQuery(addr, &mbi, sizeof mbi)) return EXCEPTION_CONTINUE_SEARCH;
-    extern IMAGE_DOS_HEADER __ImageBase;
-    HMODULE self = (HMODULE)&__ImageBase, exe = GetModuleHandleA(NULL);
-    if (mbi.AllocationBase != (void *)self && mbi.AllocationBase != (void *)exe) return EXCEPTION_CONTINUE_SEARCH;
-
-    /* Safe Guard: DirectDraw 2D software blitter overflow pass-through to Master ZRES Guard */
-    if (code == 0xC0000005) {
-        uintptr_t uaddr = (uintptr_t)addr;
-        uintptr_t uexe  = (uintptr_t)exe;
-        const ZumaAbiHeader *abi = zuma_get_abi();
-        uintptr_t rva_lo = 0x41B70u, rva_hi = 0x47750u;
-        if (abi && abi->edition == ZUMA_ED_VC80_STEAM)       { rva_lo = 0x0C000u; rva_hi = 0x1A000u; }
-        else if (abi && abi->edition == ZUMA_ED_VC80_POPCAP) { rva_lo = 0x4FC00u; rva_hi = 0x64500u; }
-        if (uaddr >= uexe + rva_lo && uaddr <= uexe + rva_hi) {
-            return EXCEPTION_CONTINUE_SEARCH;
-        }
-    }
-    static LONG n = 0;
-    if (InterlockedIncrement(&n) > 6) return EXCEPTION_CONTINUE_SEARCH;
-    logf_("CRASH code=%08lX addr=%p (%s+0x%lX)", (unsigned long)code, addr,
-          mbi.AllocationBase == (void *)self ? "zumacustommap.dll" : "Zuma.exe",
-          (unsigned long)((uint8_t *)addr - (uint8_t *)mbi.AllocationBase));
-    logf_("CRASH regs eip=%08lX esp=%08lX ebp=%08lX eax=%08lX ecx=%08lX edx=%08lX esi=%08lX edi=%08lX",
-          ep->ContextRecord->Eip, ep->ContextRecord->Esp, ep->ContextRecord->Ebp, ep->ContextRecord->Eax,
-          ep->ContextRecord->Ecx, ep->ContextRecord->Edx, ep->ContextRecord->Esi, ep->ContextRecord->Edi);
-    return EXCEPTION_CONTINUE_SEARCH;
-}
-
 typedef struct {
     int levelDescIndex; /* 0-based index into LevelMgr.mLevels (vector<LevelDesc>) */
 } CustomMapEntry;
@@ -574,7 +538,6 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
     (void)lpvReserved;
     if (fdwReason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hinstDLL);
-        AddVectoredExceptionHandler(1, veh_);
         logf_("zumacustommap.dll loaded (Gauntlet Custom Map sidecar)");
     }
     return TRUE;

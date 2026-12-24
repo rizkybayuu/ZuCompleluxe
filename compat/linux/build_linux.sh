@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 REPO_BUILD_DIR="$SCRIPT_DIR/build"
-VERSION="v0.8.2"
+VERSION="v0.8.3"
 
 mkdir -p "$REPO_BUILD_DIR"
 WORK_PROBE="$REPO_BUILD_DIR/.exec_probe_$$"
@@ -454,7 +454,7 @@ EOF
     rm -f "$BUILD_BASE/AppRun.c"
     chmod 0755 "$APPDIR/AppRun"
 
-    mksquashfs "$APPDIR" "$SQUASH" -root-owned -noappend -comp zstd -Xcompression-level 12 -b 256K >/dev/null
+    mksquashfs "$APPDIR" "$SQUASH" -root-owned -noappend -comp zstd -Xcompression-level 10 -b 128K >/dev/null
     cat "$RUNTIME_BIN" "$SQUASH" > "$OUT_APPIMAGE"
     chmod 0755 "$OUT_APPIMAGE"
     rm -f "$SQUASH"

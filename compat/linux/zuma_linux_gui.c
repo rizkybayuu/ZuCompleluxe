@@ -739,7 +739,7 @@ static void *patch_worker_main(void *arg) {
             zc_linux_resolve_game_appimage(dir_path, app_name, appimg_exec, sizeof(appimg_exec));
             install_user_desktop_shortcut(dir_path, app_name, appimg_exec, appimg_exec, icon_path);
             zc_patcher_app_set_folder(dir_path);
-            zc_patcher_app_record_patched_version("v0.8.2");
+            zc_patcher_app_record_patched_version("v0.8.3");
             zc_patcher_app_set_status(1, "Ready - ZuCompleluxe patch is active");
             play_alert_sound(false);
         } else {
@@ -835,7 +835,7 @@ static void *patch_worker_main(void *arg) {
     install_user_desktop_shortcut(dir_path, app_name, exec_path, appimage_out, icon_path);
 
     zc_patcher_app_set_folder(dir_path);
-    zc_patcher_app_record_patched_version("v0.8.2");
+    zc_patcher_app_record_patched_version("v0.8.3");
     zc_patcher_app_set_status(1, "Ready - ZuCompleluxe patch is active");
     play_alert_sound(false);
     zc_patcher_app_set_busy(false, NULL);
@@ -2161,9 +2161,9 @@ int main(int argc, char **argv) {
     zc_patcher_app_set_permissions(true, true);
     zc_patcher_app_set_system_dark(detect_system_dark_hint() != 0);
     zc_linux_updater_set_conf_dir(cfg_dir);
-    zc_linux_updater_init(user_state_dir, is_lite, "v0.8.2");
+    zc_linux_updater_init(user_state_dir, is_lite, "v0.8.3");
     zc_linux_updater_set_host_cbs(cb_open_url, cb_copy_text, cb_exit_app);
-    if (g_game_pid <= 0 && zc_patcher_app_consume_auto_repatch(cli_auto_repatch, "v0.8.2")) {
+    if (g_game_pid <= 0 && zc_patcher_app_consume_auto_repatch(cli_auto_repatch, "v0.8.3")) {
         cb_start_patch();
     }
     if (zc_patcher_app_get_auto_update_mode() > 0) {

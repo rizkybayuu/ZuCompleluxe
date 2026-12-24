@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ZuCompleluxe
-    VERSION 0.8.2
+    VERSION 0.8.3
     DESCRIPTION "ZuCompleluxe - Reverse-Engineering & Standalone Patcher Framework for Zuma Deluxe"
     LANGUAGES C RC
 )
@@ -17,7 +17,7 @@ endif()
 option(ZUCOMPLELUXE_BUILD_SIDECARS "Build 32-bit sidecar DLL modules into bin/modules/" ON)
 set(ZUCOMPLELUXE_TARGET_W "1200" CACHE STRING "Default custom viewport width")
 set(ZUCOMPLELUXE_TARGET_H "675" CACHE STRING "Default custom viewport height")
-set(ZUCOMPLELUXE_VERSION_STR "v0.8.2" CACHE STRING "Embedded sidecar version string")
+set(ZUCOMPLELUXE_VERSION_STR "v0.8.3" CACHE STRING "Embedded sidecar version string")
 
 include(cmake/sources.cmake)
 
@@ -346,7 +346,7 @@ target_compile_definitions(ZuCompleluxe PRIVATE
 if(MINGW OR CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(ZuCompleluxe PRIVATE -O2 -g0 -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -march=i686 -mno-sse -mno-sse2 -mstackrealign)
     target_link_options(ZuCompleluxe PRIVATE
-        -static -mwindows
+        -static -mwindows -s
         -Wl,--major-os-version=5,--minor-os-version=1,--major-subsystem-version=5,--minor-subsystem-version=1
         -Wl,--build-id,--nxcompat,--dynamicbase,--gc-sections,--tsaware
     )
