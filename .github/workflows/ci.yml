@@ -185,13 +185,12 @@ jobs:
               fi
               sleep 1
             done
-            echo "TIMEOUT: $bin --help still running (pid=$pid); capturing sample..."
+            echo "TIMEOUT: $bin --help still running (pid=$pid); capturing output & sample..."
+            cat "$out" 2>&1 || true
+            echo "=== sdl2-compat strings ==="
+            strings "$APP/Contents/Frameworks/libSDL2-2.0.0.dylib" 2>/dev/null | grep -iE 'sdl3|dynamic_api|could not|failed to load' | head -n 25 || true
             sample "$pid" 2 -file /tmp/hang_sample.txt 2>&1 || true
-            head -n 120 /tmp/hang_sample.txt 2>&1 || true
-            echo "=== otool -l $bin ==="
-            otool -l "$bin" | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX|LC_RPATH' || true
-            echo "=== codesign -dvvv $bin ==="
-            codesign -dvvv --entitlements :- "$bin" 2>&1 || true
+            head -n 80 /tmp/hang_sample.txt 2>&1 || true
             kill -9 "$pid" 2>/dev/null || true
             return 124
           }
