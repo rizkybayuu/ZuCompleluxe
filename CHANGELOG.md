@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.9] - 2026-12-25
+
+### Added
+- **macOS Native Compatibility (`compat/macos/`, `compat/common/`, `compat/native_runtime/`, `compat/linux/`)**:
+  - Added Objective-C Cocoa desktop bridge (`zc_macos_bridge.{h,m}` with `NSOpenPanel` folder picker, `NSWorkspace` URL opener, dark mode detection for macOS 10.14+, and `~/Library/` config/cache/resource resolvers).
+  - Added macOS game app launcher generator (`zc_macos_app_builder.{h,c}`) creating lightweight `<AppName>.app` launchers with extracted `Zuma.exe` icons (zero PopCap assets copied outside user folder).
+  - Added macOS auto-updater (`zc_macos_updater.{h,c}`) with object-depth-safe release asset matching, Mach-O / Universal magic-byte verification, and atomic `.app` swap + `--auto-repatch` relaunch.
+  - Added `compat/macos/CMakeLists.txt`, `compat/macos/build_macos.sh`, `Info.plist.in` (`LSMinimumSystemVersion 10.14`), and `Entitlements.plist` (`com.apple.security.cs.allow-jit`) supporting `arm64`, `x86_64`, and Universal `.app` / `.tar.gz` packaging with bundled Frameworks and ad-hoc signing.
+- **iOS / iPadOS Native Compatibility (`compat/ios/`)**:
+  - Added unified UIKit single-app shell (`main.m`, `zc_ios_appdelegate.{h,m}`, `zc_ios_glview.{h,m}`) using `CAEAGLLayer` / OpenGL ES 2.0, multi-touch aiming/shooting, two-finger/button ball swap, `UIDocumentPickerViewController` with persistent security-scoped bookmarks, and Files app integration (`UIFileSharingEnabled=YES`, `LSSupportsOpeningDocumentsInPlace=YES`).
+  - Added CoreAudio `AudioQueue` (`AudioToolbox`) mixer (`zc_ios_audio.{h,c}`) implementing `zc_audio_openmpt.h` with SFX voice mixing and optional embedded `libopenmpt`.
+  - Added `compat/ios/CMakeLists.txt`, `compat/ios/build_ios.sh` (supporting `--device` unsigned/sideloadable `.ipa` and `--sim` Simulator `.app`), and `Info.plist.in` (iOS 13.0+, iPhone & iPad).
+- **Apple CI Pipelines (`.github/workflows/ci.yml`)**:
+  - Uploaded built Win32 sidecar modules from `build-and-verify` and added `build-macos` and `build-ios` jobs on `macos-14`.
+
+### Changed
+- **Cross-Platform Runtime & Renderer Portability (`compat/common/`, `compat/native_runtime/`, `compat/android/patcher/jni/zc_clay_gles.{h,c}`, `compat/linux/`)**:
+  - Added `zc_get_self_exe_path()` using `_NSGetExecutablePath` on Apple platforms and updated `zc_edition_caps.h` to identify `(macOS Native)` and `(iOS Native)` editions at `v0.9`.
+  - Updated `zc_aot_loader.c` and `zc_native_runner.c` for Apple W^X `.zcaot` execution (`MAP_JIT` + `pthread_jit_write_protect_np` on `arm64` + `sys_icache_invalidate`), with automatic Zero-JIT interpreter + native blitter fallback on stock non-debugged iOS (`CS_DEBUGGED` check via `csops`).
+  - Added `KERNEL32.DLL!MoveFileA` and `MoveFileExA` shims to `zc_win32_native.c`, guarded `MAP_ANONYMOUS` / `MAP_NORESERVE` in `zc_native_cpu.c`, and added Apple `.dylib` + direct static-link symbol fallbacks for `libjpeg` and `libpng` in `zc_native_blitter_inject.c`.
+  - Guarded GLSL fragment shader `precision mediump float;` with `#ifdef GL_ES` in `zc_clay_gles.c`, added Desktop OpenGL 2.1 Compatibility selection on macOS, and added `zc_clay_gles_init_ios()` for UIKit GLES2 rendering.
+  - Updated `zc_audio_sdl2.c` for `.dylib` `libopenmpt` probing and guarded Linux `/proc`, `APPIMAGE`, `zenity`/`kdialog`, `xdg-open`, and `gsettings` paths cleanly under `__APPLE__`.
+
+### Fixed
+- **Live Gauntlet `dispname` Switching & Single-Variant Sync (`src/zumaextraskin.c`)**:
+  - Updated `PracticeScreen::mDisplayName` (`ps + 0x10C` VC70 / `ps + 0x140` VC80) dynamically in `hk_Practice_SyncLevel` and `hk_Practice_MouseDown` using `resolve_map_overrides_locked()` so switching skins on Gauntlet updates the displayed map title immediately (falling back to the captured base title when a variant has no `<DispName>` override).
+  - Synced both thumbnail and `mDisplayName` even when a map has only 1 declared non-empty unlocked variant.
+- **Per-Variant Runtime Cached Thumbnail Generation (`src/zumaextraskin.c`)**:
+  - Hooked `Board::CreateCachedThumbnail` (`hk_CreateCachedThumbnail`, VC70 & VC80) via dynamic in-body anchor scan-back so generating thumbnails for an active non-empty variant routes `pLevelDesc->mName` temporarily to `<sanitized_id>_<variant>` (or the sanitized custom `thumbnail` stem), writing individual `levels/cached_thumbnails/<id>_<var>.png` files instead of overwriting the base `<id>.png`.
+
+---
+
 ## [0.8.3] - 2026-12-24
 
 ### Added

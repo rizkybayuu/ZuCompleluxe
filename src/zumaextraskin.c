@@ -177,6 +177,7 @@ typedef void  (__fastcall *ZevPracticeSyncFn)(void *ps);
 typedef void  (__attribute__((thiscall)) *ZevPracticeDrawFn)(void *ps, void *g);
 typedef void  (__attribute__((thiscall)) *ZevPracticeMouseMoveFn)(void *ps, int x, int y);
 typedef void  (__attribute__((thiscall)) *ZevPracticeMouseDownFn)(void *ps, int x, int y, int clickCount);
+typedef void  (__attribute__((thiscall)) *ZevCreateCachedThumbFn)(void *board, void *holeMgr, void *pLevelDesc);
 
 typedef void *(__attribute__((thiscall)) *ZevListEraseFn)(void *list, void **out_it, void *first, void *last);
 typedef void *(__attribute__((thiscall)) *ZevStdStrAssignFn)(void *msvc_str, const char *src, uint32_t len);
@@ -249,6 +250,7 @@ static void *g_ps_cur = NULL;
 static int   g_ps_visible = 0;
 static int   g_ps_hover_btn = 0; /* 0=none, 1=left, 2=mid, 3=right */
 static char  g_ps_board_id[ZEV_ID_LEN] = {0};
+static char  g_ps_base_dispname[ZEV_ID_LEN] = {0};
 static char  g_ps_unlocked[ZEV_MAX_VARIANTS][ZEV_ID_LEN];
 static int   g_ps_unlocked_count = 0;
 static int   g_ps_sel_idx = 0;
@@ -283,6 +285,7 @@ static ZHU_Hook g_hkPracticeSync     = {0};
 static ZHU_Hook g_hkPracticeDraw     = {0};
 static ZHU_Hook g_hkPracticeMouseMove = {0};
 static ZHU_Hook g_hkPracticeMouseDown = {0};
+static ZHU_Hook g_hkCreateCachedThumb = {0};
 
 static ZevSetupLevelDescFn   g_origSetupLevelDesc   = NULL;
 static ZevBoardResetFn       g_origBoardReset       = NULL;
@@ -290,6 +293,7 @@ static ZevPracticeSyncFn     g_origPracticeSync     = NULL;
 static ZevPracticeDrawFn     g_origPracticeDraw     = NULL;
 static ZevPracticeMouseMoveFn g_origPracticeMouseMove = NULL;
 static ZevPracticeMouseDownFn g_origPracticeMouseDown = NULL;
+static ZevCreateCachedThumbFn g_origCreateCachedThumb = NULL;
 
 static uint8_t *g_variant_tag_stub = NULL;
 static uintptr_t g_variant_skip_target = 0;
@@ -2076,6 +2080,96 @@ static void *call_get_thumbnail(void *ps, ZevGetThumbnailFn pfn, const void *ms)
     return pfn(ms);
 }
 
+static void resolve_variant_thumb_stem(const char *level_id, const char *var_id, char *out, size_t cap)
+{
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    if (!level_id || !level_id[0] || !var_id || !var_id[0]) return;
+
+    char raw_thumb[ZEV_PATH_LEN] = {0};
+    ensure_cs();
+    EnterCriticalSection(&g_cs);
+    ZevMapDef *m = find_map_for_level(level_id);
+    if (m) {
+        for (int i = 0; i < m->num_variants; i++) {
+            if (strcmp(m->variants[i].id, var_id) == 0 && m->variants[i].thumbnail[0]) {
+                safe_copy(raw_thumb, sizeof(raw_thumb), m->variants[i].thumbnail);
+                break;
+            }
+        }
+    }
+    LeaveCriticalSection(&g_cs);
+
+    if (raw_thumb[0]) {
+        char san_thumb[ZEV_PATH_LEN];
+        if (zhu_zcp_sanitize_thumb_id(raw_thumb, san_thumb, (int)sizeof(san_thumb)) && san_thumb[0]) {
+            safe_copy(out, cap, san_thumb);
+        } else {
+            safe_copy(out, cap, raw_thumb);
+        }
+    } else {
+        char san_id[ZEV_ID_LEN];
+        const char *base_id = zhu_zcp_sanitize_thumb_id(level_id, san_id, (int)sizeof(san_id)) ? san_id : level_id;
+        snprintf(out, cap, "%s_%s", base_id, var_id);
+    }
+}
+
+static void update_practice_dispname_for_variant(void *ps, const char *level_id, const char *var_id)
+{
+    const int vc80 = zuma_abi_is_vc80();
+    const uint32_t disp_off = vc80 ? 0x140u : 0x10Cu;
+    if (!ps || !g_fnStdStrAssign || IsBadWritePtr((uint8_t *)ps + disp_off, 0x1Cu)) return;
+
+    char target[ZEV_ID_LEN] = {0};
+    if (level_id && level_id[0] && var_id && var_id[0]) {
+        static ZevResolvedOverrides s_ov;
+        ensure_cs();
+        EnterCriticalSection(&g_cs);
+        ensure_xml_parsed_locked();
+        ZevMapDef *m = find_map_for_level(level_id);
+        if (m) {
+            resolve_map_overrides_locked(m, var_id, &s_ov);
+            if ((s_ov.flags & ZEV_F_DISPNAME) && s_ov.dispname[0]) {
+                safe_copy(target, sizeof(target), s_ov.dispname);
+            }
+        }
+        LeaveCriticalSection(&g_cs);
+    }
+    if (!target[0] && g_ps_base_dispname[0]) {
+        safe_copy(target, sizeof(target), g_ps_base_dispname);
+    }
+    if (target[0]) {
+        g_fnStdStrAssign((uint8_t *)ps + disp_off, target, (uint32_t)strlen(target));
+    }
+}
+
+static void __attribute__((thiscall)) hk_CreateCachedThumbnail(void *board, void *holeMgr, void *pLevelDesc)
+{
+    if (!g_origCreateCachedThumb) return;
+
+    char var_id[ZEV_ID_LEN] = {0};
+    if (pLevelDesc && g_fnStdStrAssign && !IsBadWritePtr((uint8_t *)pLevelDesc + 0x04, 0x1Cu) &&
+        get_bound_variant_for_desc(pLevelDesc, var_id, sizeof(var_id)) && var_id[0]) {
+        const char *orig_cstr = msvc_cstr((const uint8_t *)pLevelDesc + 0x04);
+        if (orig_cstr && orig_cstr[0]) {
+            char orig_name[ZEV_ID_LEN];
+            char thumb_stem[ZEV_PATH_LEN];
+            safe_copy(orig_name, sizeof(orig_name), orig_cstr);
+            resolve_variant_thumb_stem(orig_name, var_id, thumb_stem, sizeof(thumb_stem));
+            if (thumb_stem[0] && _stricmp(thumb_stem, orig_name) != 0) {
+                g_fnStdStrAssign((uint8_t *)pLevelDesc + 0x04, thumb_stem, (uint32_t)strlen(thumb_stem));
+                g_origCreateCachedThumb(board, holeMgr, pLevelDesc);
+                g_fnStdStrAssign((uint8_t *)pLevelDesc + 0x04, orig_name, (uint32_t)strlen(orig_name));
+                logf_("Cached thumbnail routed for variant: '%s' -> 'levels/cached_thumbnails/%s.png'",
+                      orig_name, thumb_stem);
+                return;
+            }
+        }
+    }
+
+    g_origCreateCachedThumb(board, holeMgr, pLevelDesc);
+}
+
 static void swap_practice_thumbnail_for_variant(void *ps, const char *level_id, const char *var_id)
 {
     const int vc80 = zuma_abi_is_vc80();
@@ -2454,6 +2548,12 @@ static void __fastcall hk_Practice_SyncLevel(void *ps)
     int cur_idx    = *(int *)((uint8_t *)ps + (vc80 ? 0x120u : 0xECu));
     uint8_t locked = *(uint8_t *)((uint8_t *)ps + (vc80 ? 0x160u : 0x12Cu));
     const char *level_id = msvc_cstr((const uint8_t *)ps + (vc80 ? 0x124u : 0xF0u));
+    const uint32_t disp_off = vc80 ? 0x140u : 0x10Cu;
+    g_ps_base_dispname[0] = '\0';
+    if (!IsBadReadPtr((const uint8_t *)ps + disp_off, 0x1Cu)) {
+        const char *base_dn = msvc_cstr((const uint8_t *)ps + disp_off);
+        if (base_dn && base_dn[0]) safe_copy(g_ps_base_dispname, sizeof(g_ps_base_dispname), base_dn);
+    }
 
     if (locked || cur_idx == 0 || !level_id || !level_id[0]) {
         g_ps_visible = 0;
@@ -2468,6 +2568,10 @@ static void __fastcall hk_Practice_SyncLevel(void *ps)
     if (g_ps_unlocked_count <= 1) {
         g_ps_visible = 0;
         g_ps_board_id[0] = '\0';
+        if (g_ps_unlocked_count == 1 && g_ps_unlocked[0][0]) {
+            swap_practice_thumbnail_for_variant(ps, level_id, g_ps_unlocked[0]);
+            update_practice_dispname_for_variant(ps, level_id, g_ps_unlocked[0]);
+        }
         return;
     }
 
@@ -2490,6 +2594,7 @@ static void __fastcall hk_Practice_SyncLevel(void *ps)
     if (g_ps_unlocked[g_ps_sel_idx][0]) {
         swap_practice_thumbnail_for_variant(ps, level_id, g_ps_unlocked[g_ps_sel_idx]);
     }
+    update_practice_dispname_for_variant(ps, level_id, g_ps_unlocked[g_ps_sel_idx]);
     if (g_ps_visible) {
         compute_concept_a_rects(ps, &g_ps_rects);
     }
@@ -2668,6 +2773,7 @@ static void __attribute__((thiscall)) hk_Practice_MouseDown(void *ps, int x, int
             g_ps_sel_idx = (g_ps_sel_idx + delta + g_ps_unlocked_count) % g_ps_unlocked_count;
             set_selected_skin_for_board(g_ps_board_id, g_ps_unlocked[g_ps_sel_idx]);
             swap_practice_thumbnail_for_variant(ps, g_ps_board_id, g_ps_unlocked[g_ps_sel_idx]);
+            update_practice_dispname_for_variant(ps, g_ps_board_id, g_ps_unlocked[g_ps_sel_idx]);
             mark_widget_dirty(ps);
             logf_("Skin switched: map='%s' -> '%s' (%d/%d)",
                   g_ps_board_id,
@@ -3096,9 +3202,35 @@ static void init_hooks(void)
         g_origPracticeMouseDown = (ZevPracticeMouseDownFn)g_hkPracticeMouseDown.trampoline;
     }
 
-    logf_("zumaextraskin initialized (listErase=%p/%p, stdAssign=%p, crtFree=%p, font=%p, thumbSite=%p)",
+    /* 7. Hook Board::CreateCachedThumbnail so runtime thumbnail generation is per-variant (<id>_<var>.png) */
+    const uint8_t *pThumbAnchor = (const uint8_t *)zhu_find_unique_pattern(
+        vc80
+        ? "89 9D B8 FE FF FF 89 9D BC FE FF FF 89 9D A8 FE FF FF 89 9D AC FE FF FF E8"
+        : "8D 85 00 FF FF FF 50 8D 8D A8 FE FF FF 89 5D 98 89 5D 9C 89 5D 88 89 5D 8C E8",
+        "Board::CreateCachedThumbnail anchor", logf_);
+    if (pThumbAnchor) {
+        uint8_t *pThumbFn = NULL;
+        for (int back = 0x20; back <= 0x280; back++) {
+            const uint8_t *cand = pThumbAnchor - back;
+            if (IsBadReadPtr(cand, 6)) break;
+            if (cand[0] == 0x55 && cand[1] == 0x8B && cand[2] == 0xEC &&
+                cand[3] == 0x6A && cand[4] == 0xFF && cand[5] == 0x68) {
+                pThumbFn = (uint8_t *)(uintptr_t)cand;
+                break;
+            }
+        }
+        if (pThumbFn && zhu_install_trampoline(&g_hkCreateCachedThumb, pThumbFn, 5,
+                                               (void *)hk_CreateCachedThumbnail,
+                                               "Board::CreateCachedThumbnail", logf_)) {
+            g_origCreateCachedThumb = (ZevCreateCachedThumbFn)g_hkCreateCachedThumb.trampoline;
+        } else {
+            logf_("WARN: failed to locate/hook Board::CreateCachedThumbnail prologue from anchor %p", pThumbAnchor);
+        }
+    }
+
+    logf_("zumaextraskin initialized (listErase=%p/%p, stdAssign=%p, crtFree=%p, font=%p, thumbSite=%p, thumbGen=%p)",
           g_fnListEraseSprite, g_fnListEraseTreasure, g_fnStdStrAssign, g_fnCrtFree,
-          g_ppFontMain10Outline, g_pGetThumbnailCallSite);
+          g_ppFontMain10Outline, g_pGetThumbnailCallSite, g_origCreateCachedThumb);
 }
 
 ZEV_API int WINAPI ZEV_IsActive(void)

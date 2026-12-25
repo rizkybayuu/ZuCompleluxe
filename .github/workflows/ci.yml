@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'test/*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -124,3 +124,158 @@ jobs:
           PYEOF
           rm -rf .ci_host .ci_build_win32
           DOCKER_EOF
+
+      - name: Upload built Win32 sidecar modules
+        uses: actions/upload-artifact@v4
+        with:
+          name: win32-sidecar-modules
+          path: bin/modules/*.dll
+
+  build-macos:
+    name: macOS - Cocoa/OpenGL App Bundle
+    runs-on: macos-14
+    needs: build-and-verify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Win32 sidecar modules
+        uses: actions/download-artifact@v4
+        with:
+          name: win32-sidecar-modules
+          path: bin/modules
+
+      - name: Install Homebrew dependencies
+        run: |
+          brew install cmake pkg-config sdl2 freetype jpeg-turbo libpng giflib webp libopenmpt
+
+      - name: Build and audit ZuCompleluxe.app (macOS arm64 Full)
+        run: |
+          bash compat/macos/build_macos.sh --full --arm64
+          APP="compat/macos/build/ZuCompleluxe.app"
+          for bin in zucompleluxe-gui zucompleluxe-runner zucompleluxe-patcher; do
+            file "$APP/Contents/MacOS/$bin"
+            file "$APP/Contents/MacOS/$bin" | grep -q "arm64"
+          done
+          echo "=== Auditing otool -L for unbundled Homebrew / /usr/local refs ==="
+          for bin in "$APP/Contents/MacOS/"zucompleluxe-* "$APP/Contents/Frameworks/"*.dylib; do
+            [ -f "$bin" ] || continue
+            echo "--- $(basename "$bin") ---"
+            otool -L "$bin"
+            if otool -L "$bin" | awk 'NR>1 {print $1}' | grep -E '^(/opt/homebrew|/usr/local|/opt/local|@rpath)'; then
+              echo "FAIL: unbundled dylib reference in $bin" >&2
+              exit 1
+            fi
+          done
+          DLL_COUNT=$(find "$APP/Contents/Resources/assets/modules" -name '*.dll' | wc -l | tr -d ' ')
+          echo "Bundled sidecar DLL count: $DLL_COUNT"
+          test "$DLL_COUNT" -eq 21
+          codesign --verify --deep --strict "$APP"
+          echo "=== CLI smoke checks ==="
+          PATCH_HELP="$("$APP/Contents/MacOS/zucompleluxe-patcher" --help 2>&1 || true)"
+          RUN_HELP="$("$APP/Contents/MacOS/zucompleluxe-runner" --help 2>&1 || true)"
+          echo "$PATCH_HELP" | head -n 8
+          echo "$RUN_HELP" | head -n 8
+          echo "$PATCH_HELP" | grep -qi "macOS"
+          echo "$RUN_HELP" | grep -qi "Native macOS"
+          ! echo "$PATCH_HELP" | grep -qi "Native Linux"
+          ! echo "$RUN_HELP" | grep -qi "Native Linux"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZuCompleluxe-macOS-arm64
+          path: compat/macos/build/ZuCompleluxe-*-macos-*.tar.gz
+
+  build-ios:
+    name: iOS - UIKit/GLES2 IPA & Simulator (arm64)
+    runs-on: macos-14
+    needs: build-and-verify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Win32 sidecar modules
+        uses: actions/download-artifact@v4
+        with:
+          name: win32-sidecar-modules
+          path: bin/modules
+
+      - name: Cache static iOS deps (device + simulator)
+        uses: actions/cache@v4
+        with:
+          path: |
+            compat/ios/deps/device
+            compat/ios/deps/sim
+          key: ios-static-deps-v2
+
+      - name: Build and audit ZuCompleluxe.ipa (iOS arm64 Full)
+        run: |
+          bash compat/ios/build_ios.sh --full --device
+          IPA="$(ls compat/ios/build/ZuCompleluxe-*-ios-arm64-64bit.ipa | head -n 1)"
+          file compat/ios/build/full_device/ZuCompleluxe.app/ZuCompleluxe
+          lipo -info compat/ios/build/full_device/ZuCompleluxe.app/ZuCompleluxe
+          DLL_COUNT=$(unzip -Z1 "$IPA" | grep -c '^Payload/ZuCompleluxe.app/assets/modules/.*\.dll$' || true)
+          echo "Bundled sidecar DLL count in IPA: $DLL_COUNT"
+          test "$DLL_COUNT" -eq 21
+          unzip -l "$IPA" | head -n 30
+
+      - name: Build and live-test on iOS Simulator (screenshot + logs)
+        run: |
+          bash compat/ios/build_ios.sh --full --sim
+          SIM_APP="compat/ios/build/full_sim/ZuCompleluxe.app"
+          codesign --verify --deep --strict "$SIM_APP"
+          file "$SIM_APP/ZuCompleluxe"
+          UDID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          cands = []
+          for rt, devs in data.get("devices", {}).items():
+              if "iOS" not in rt:
+                  continue
+              for d in devs:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      cands.append((rt, d.get("name", ""), d["udid"]))
+          cands.sort(key=lambda x: (x[0], x[1]))
+          if not cands:
+              sys.exit(1)
+          print(cands[-1][2])
+          print(f"Selected simulator: {cands[-1][0]} / {cands[-1][1]} ({cands[-1][2]})", file=sys.stderr)
+          ')"
+          rm -f ios_sim_portrait.png ios_sim.log
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$SIM_APP"
+          LAUNCH_OUT="$(xcrun simctl launch "$UDID" com.rizkybayuu.zucompleluxe)"
+          echo "Launch output: $LAUNCH_OUT"
+          PID="$(echo "$LAUNCH_OUT" | awk '{print $2}')"
+          sleep 6
+          echo "=== Checking process & crash reports ==="
+          xcrun simctl spawn "$UDID" launchctl list | grep -i zucompleluxe || true
+          ps -p "$PID" -o pid,comm,state || { echo "FAIL: ZuCompleluxe PID $PID exited early"; exit 1; }
+          if ls ~/Library/Logs/DiagnosticReports/*ZuCompleluxe* >/dev/null 2>&1; then
+            echo "FAIL: Crash report found!"
+            ls -la ~/Library/Logs/DiagnosticReports/*ZuCompleluxe*
+            exit 1
+          fi
+          xcrun simctl io "$UDID" screenshot ios_sim_portrait.png
+          file ios_sim_portrait.png
+          ls -lh ios_sim_portrait.png
+          xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "ZuCompleluxe"' > ios_sim.log 2>&1 || true
+          tail -n 60 ios_sim.log || true
+          xcrun simctl shutdown "$UDID" || true
+
+      - name: Upload iOS Simulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZuCompleluxe-iOS-Sim-Evidence
+          path: |
+            ios_sim_portrait.png
+            ios_sim.log
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZuCompleluxe-iOS-arm64
+          path: compat/ios/build/ZuCompleluxe-*-ios-arm64-64bit.ipa

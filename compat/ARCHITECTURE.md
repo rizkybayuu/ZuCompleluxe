@@ -25,8 +25,8 @@
 - `compat/pe_runtime/`: Reference desktop PE loader and Win32 runtime shim components.
 - `compat/android/`: Android 2-APK patcher UI, on-device APK builder/signer, OpenMPT+AAudio JNI, and `build_android.sh` pipeline.
 - `compat/linux/`: Linux native build configuration (`CMakeLists.txt`).
-- `compat/macos/`: macOS Cocoa/Metal host layer (planned).
-- `compat/ios/`: iOS UIKit/Metal host layer (planned).
+- `compat/macos/`: Native macOS Cocoa/SDL2/OpenGL 2.1 shell (`CMakeLists.txt`, `build_macos.sh`, `zc_macos_bridge.m`, `zc_macos_app_builder.c`, `zc_macos_updater.c`).
+- `compat/ios/`: Unified iOS/iPadOS UIKit/GLES2/CoreAudio shell (`CMakeLists.txt`, `build_ios.sh`, `zc_ios_glview.m`, `zc_ios_audio.c`, Zero-JIT + optional `CS_DEBUGGED` `.zcaot`).
 
 ## Legal & License Boundary
 

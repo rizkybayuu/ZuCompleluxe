@@ -166,6 +166,18 @@ static int file_exists_ci_rel(const char *dir, const char *sub_dir, const char *
 }
 
 static bool detect_system_dark_mode(void) {
+#if defined(__APPLE__)
+    FILE *mp = popen("defaults read -g AppleInterfaceStyle 2>/dev/null", "r");
+    if (mp) {
+        char out[128] = {0};
+        if (fgets(out, sizeof(out), mp) != NULL) {
+            pclose(mp);
+            return (strcasestr(out, "Dark") != NULL);
+        }
+        pclose(mp);
+    }
+    return false;
+#else
     const char *gtk = getenv("GTK_THEME");
     if (gtk && strcasestr(gtk, "dark") != NULL) return true;
     FILE *pp = popen("gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null", "r");
@@ -180,6 +192,7 @@ static bool detect_system_dark_mode(void) {
         }
     }
     return true; /* Dark default on Linux when desktop preference is neutral */
+#endif
 }
 
 static void extract_pe_version_info(const char *exe_path, const char *game_dir, ZdcMeta *meta) {
@@ -585,8 +598,13 @@ static void save_conf_sidecars(const char *game_dir, int is_lite) {
 static void open_url_bg(const char *url) {
     pid_t pid = fork();
     if (pid == 0) {
+#if defined(__APPLE__)
+        const char *argv[] = {"open", url, NULL};
+        execvp("open", (char *const *)argv);
+#else
         const char *argv[] = {"xdg-open", url, NULL};
         execvp("xdg-open", (char *const *)argv);
+#endif
         _exit(127);
     }
 }
@@ -993,8 +1011,8 @@ static Clay_RenderCommandArray build_checker_layout(
 ) {
     static char s_patch_buf[64];
     static char s_res_str[48];
-    if (is_lite) snprintf(s_patch_buf, sizeof(s_patch_buf), "ZuCompleluxe v0.8.3 Lite");
-    else         snprintf(s_patch_buf, sizeof(s_patch_buf), "ZuCompleluxe v0.8.3");
+    if (is_lite) snprintf(s_patch_buf, sizeof(s_patch_buf), "ZuCompleluxe v0.9 Lite");
+    else         snprintf(s_patch_buf, sizeof(s_patch_buf), "ZuCompleluxe v0.9");
     snprintf(s_res_str, sizeof(s_res_str), "%d x %d", res->w, res->h);
 
     bool is_custom_assets = (res->has_zres && (res->w != 640 || res->h != 480));
@@ -1356,9 +1374,15 @@ int zc_linux_show_dll_checker(const char *exe_path, const char *game_dir, int is
         if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
     }
 
+#if defined(__APPLE__)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
@@ -1366,8 +1390,8 @@ int zc_linux_show_dll_checker(const char *exe_path, const char *game_dir, int is
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
     const char *title = is_lite
-        ? "ZuCompleluxe v0.8.3 Lite - Module & Dependency Checker"
-        : "ZuCompleluxe v0.8.3 - Module & Dependency Checker";
+        ? "ZuCompleluxe v0.9 Lite - Module & Dependency Checker"
+        : "ZuCompleluxe v0.9 - Module & Dependency Checker";
 
     Uint32 wflags = SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
     SDL_Window *win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,

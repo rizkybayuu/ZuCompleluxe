@@ -1,9 +1,19 @@
-# iOS Native Shell (`compat/ios/`)
+# iOS / iPadOS Native Shell (`compat/ios/`)
 
-Thin iOS / iPadOS shell linking against `compat/common/` and `compat/engine/`.
+Unified single-app iOS/iPadOS shell reusing `compat/common/`, `compat/native_runtime/`, and shared Clay UI.
 
-## Planned Stack
-- **Window & Input**: UIKit (`CAMetalLayer` / `CAEAGLLayer` + multi-touch aiming/swapping)
-- **Rendering**: Metal / OpenGL ES (33 **Affinity blend modes** shaders)
-- **Audio**: `libopenmpt` (`.mo3`) + `AVAudioEngine` / CoreAudio
-- **Storage**: `UIDocumentPickerViewController` (folder access via security-scoped bookmarks to the user's PC *Zuma Deluxe* folder in Files / iCloud Drive, zero bundled PopCap assets)
+## Stack
+- **Minimum OS**: iOS 13.0+ (iPhone & iPad)
+- **Window & Input**: UIKit + `CAEAGLLayer` (`EAGLContext` OpenGL ES 2.0) + multi-touch aiming/shooting + two-finger/button ball swap
+- **Runtime / Zero-JIT Policy**: Stock non-jailbroken iOS automatically runs in strict **W^X Zero-JIT mode** (`zc_x86_patch_exec.c` + native C blitter/WebP acceleration). When `CS_DEBUGGED` is detected (AltJIT, SideStore, StikJIT, Xcode debugger, or Simulator), `.zcaot` bundles activate via `MAP_JIT`
+- **Audio**: CoreAudio `AudioQueue` (`AudioToolbox`) + optional embedded `libopenmpt`
+- **Storage**: `UIDocumentPickerViewController` with persistent security-scoped bookmarks + Files app sharing (`UIFileSharingEnabled=YES`, zero bundled PopCap assets)
+
+## Build
+```bash
+# Unsigned device .ipa (sideload via AltStore, SideStore, Sideloadly, TrollStore, or Xcode)
+bash compat/ios/build_ios.sh --full --device
+
+# iOS Simulator .app (launch with xcrun simctl)
+bash compat/ios/build_ios.sh --full --sim
+```
