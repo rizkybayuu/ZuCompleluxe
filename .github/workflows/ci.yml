@@ -211,9 +211,9 @@ jobs:
 
   build-ios:
     name: iOS - UIKit/GLES2 IPA & Simulator (arm64)
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 25
-    needs: [build-and-verify, build-macos]
+    needs: [build-and-verify]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -230,7 +230,7 @@ jobs:
           path: |
             compat/ios/deps/device
             compat/ios/deps/sim
-          key: ios-static-deps-v2
+          key: ios-static-deps-v2-${{ runner.arch }}
 
       - name: Build and audit ZuCompleluxe.ipa (iOS arm64 Full)
         run: |
