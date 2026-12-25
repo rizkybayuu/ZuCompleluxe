@@ -134,6 +134,7 @@ jobs:
   build-macos:
     name: macOS - Cocoa/OpenGL App Bundle
     runs-on: macos-26
+    timeout-minutes: 15
     needs: build-and-verify
     steps:
       - name: Checkout repository
@@ -172,14 +173,36 @@ jobs:
           test "$DLL_COUNT" -eq 21
           codesign --verify --deep --strict "$APP"
           echo "=== CLI smoke checks ==="
-          PATCH_HELP="$("$APP/Contents/MacOS/zucompleluxe-patcher" --help 2>&1 || true)"
-          RUN_HELP="$("$APP/Contents/MacOS/zucompleluxe-runner" --help 2>&1 || true)"
-          echo "$PATCH_HELP" | head -n 8
-          echo "$RUN_HELP" | head -n 8
-          echo "$PATCH_HELP" | grep -qi "macOS"
-          echo "$RUN_HELP" | grep -qi "Native macOS"
-          ! echo "$PATCH_HELP" | grep -qi "Native Linux"
-          ! echo "$RUN_HELP" | grep -qi "Native Linux"
+          run_with_sample() {
+            local bin="$1" out="$2"
+            rm -f "$out"
+            "$bin" --help >"$out" 2>&1 &
+            local pid=$!
+            for i in $(seq 1 15); do
+              if ! kill -0 "$pid" 2>/dev/null; then
+                wait "$pid" || true
+                return 0
+              fi
+              sleep 1
+            done
+            echo "TIMEOUT: $bin --help still running (pid=$pid); capturing sample..."
+            sample "$pid" 2 -file /tmp/hang_sample.txt 2>&1 || true
+            head -n 120 /tmp/hang_sample.txt 2>&1 || true
+            echo "=== otool -l $bin ==="
+            otool -l "$bin" | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX|LC_RPATH' || true
+            echo "=== codesign -dvvv $bin ==="
+            codesign -dvvv --entitlements :- "$bin" 2>&1 || true
+            kill -9 "$pid" 2>/dev/null || true
+            return 124
+          }
+          run_with_sample "$APP/Contents/MacOS/zucompleluxe-patcher" /tmp/patch_help.txt
+          cat /tmp/patch_help.txt | head -n 8
+          grep -qi "macOS" /tmp/patch_help.txt
+          ! grep -qi "Native Linux" /tmp/patch_help.txt
+          run_with_sample "$APP/Contents/MacOS/zucompleluxe-runner" /tmp/run_help.txt
+          cat /tmp/run_help.txt | head -n 8
+          grep -qi "Native macOS" /tmp/run_help.txt
+          ! grep -qi "Native Linux" /tmp/run_help.txt
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
@@ -190,6 +213,7 @@ jobs:
   build-ios:
     name: iOS - UIKit/GLES2 IPA & Simulator (arm64)
     runs-on: macos-26
+    timeout-minutes: 25
     needs: [build-and-verify, build-macos]
     steps:
       - name: Checkout repository
