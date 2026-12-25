@@ -9,11 +9,18 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor blackColor];
+    self.view.backgroundColor = [UIColor colorWithRed:0.086 green:0.106 blue:0.133 alpha:1.0];
     self.glView = [[ZcIosGLView alloc] initWithFrame:self.view.bounds];
-    self.glView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.glView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.glView setPresentationController:self];
     [self.view addSubview:self.glView];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.glView.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [self.glView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [self.glView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [self.glView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+    ]];
     [self.glView startDisplayLoop];
 }
 

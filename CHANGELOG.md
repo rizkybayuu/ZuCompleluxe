@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added CoreAudio `AudioQueue` (`AudioToolbox`) mixer (`zc_ios_audio.{h,c}`) implementing `zc_audio_openmpt.h` with SFX voice mixing and optional embedded `libopenmpt`.
   - Added `compat/ios/CMakeLists.txt`, `compat/ios/build_ios.sh` (supporting `--device` unsigned/sideloadable `.ipa` and `--sim` Simulator `.app`), and `Info.plist.in` (iOS 13.0+, iPhone & iPad).
 - **Apple CI Pipelines (`.github/workflows/ci.yml`)**:
-  - Uploaded built Win32 sidecar modules from `build-and-verify` and added `build-macos` and `build-ios` jobs on `macos-14`.
+  - Uploaded built Win32 sidecar modules from `build-and-verify` and added `build-macos` and `build-ios` jobs on `macos-26` (Apple Silicon `.app` audit, `.ipa` packaging, and live iOS Simulator verification).
 
 ### Changed
 - **Cross-Platform Runtime & Renderer Portability (`compat/common/`, `compat/native_runtime/`, `compat/android/patcher/jni/zc_clay_gles.{h,c}`, `compat/linux/`)**:
