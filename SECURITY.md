@@ -1,23 +1,26 @@
 # Security & Code Signing Policy (`ZuCompleluxe`)
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+> [!NOTE]
+> **Windows Authenticode Status (SignPath Foundation):** **NOT yet active.** Initial application to the [SignPath Foundation](https://signpath.org/) program (powered by [SignPath.io](https://about.signpath.io/)) was deferred pending broader public community adoption and visibility. This policy and dormant CI workflow are retained in preparation for future re-application. Until approved, official Windows `.exe` archives are verified via **SHA-256 (`SHA256SUMS.txt`)**, **GPG2 detached signatures (`.asc`, `KEYS.asc`)**, and **0/0 VirusTotal scans**.
 
 ## Code Signing Policy
 
 ### Scope of Signed Artifacts
 
-Official release binaries built from [`https://gitlab.com/rizkybayuu/ZuCompleluxe`](https://gitlab.com/rizkybayuu/ZuCompleluxe) cover all three supported platforms:
+Official release binaries built from [`https://gitlab.com/rizkybayuu/ZuCompleluxe`](https://gitlab.com/rizkybayuu/ZuCompleluxe) (and mirrored publicly on GitHub) cover all five supported platforms:
 
 | Platform | Signed Artifact(s) | Signing Authority / Mechanism | Certificate / Verification Details |
 | :--- | :--- | :--- | :--- |
-| **Windows** (x86 / x64) | `ZuCompleluxe.exe` (standalone installer/patcher with 21 embedded clean-room sidecar DLLs) | **SignPath Foundation** (HSM Authenticode via automated GitLab CI) | Subject / Issuer: `SignPath Foundation`; helper runtime binaries embedded inside compressed `.zdll` resources are built in the same pipeline from clean-room C99 sources. |
-| **Linux** (`x86_64`) | `ZuCompleluxe.AppImage`, `SHA256SUMS.txt` | **Sigstore `cosign`** (keyless GitLab CI OIDC `.sigstore.json`) + **GPG2** detached signature (`.asc`) | Verified against `https://gitlab.com/rizkybayuu/ZuCompleluxe` OIDC identity and `SHA256SUMS.txt`. |
-| **Android** (`arm64-v8a`, `x86_64`) | `ZuCompleluxe.apk` (`com.rizkybayuu.zucompleluxe`) | **APK Signature Scheme v2 + v3** (v1 JAR signing disabled) | Signer DN: `CN=Rizky Bayuu, OU=ZuCompleluxe, O=ZuCompleluxe, C=ID`<br>SHA-256 Digest: `2B:00:87:AF:6A:84:59:F2:CE:94:DB:34:8B:87:3E:05:BA:10:B5:E6:AE:AD:B2:CB:5F:A9:57:D3:61:85:41:73` |
+| **Windows** (x86 / x64) | `ZuCompleluxe.exe` (standalone installer/patcher with 21 embedded clean-room sidecar DLLs) | **SHA-256 + GPG2 (`.asc`)** *[Active]*; **SignPath Foundation** HSM Authenticode *[Planned / Pending Re-Application]* | Verify `sha256sum -c SHA256SUMS.txt` and `gpg --verify *.asc` using `KEYS.asc`. Once SignPath Foundation approves re-application, Subject/Issuer will be `SignPath Foundation`; helper runtime binaries embedded inside `.zdll` resources are built in the same pipeline from clean-room C99 sources. |
+| **Linux** (`x86_64`) | `ZuCompleluxe.AppImage`, `SHA256SUMS.txt` | **Sigstore `cosign`** (keyless GitLab CI OIDC `.sigstore.json`) + **GPG2** detached signature (`.asc`) + **SHA-256** | Verified against `https://gitlab.com/rizkybayuu/ZuCompleluxe` OIDC identity and `SHA256SUMS.txt`. |
+| **Android** (`arm64-v8a`, `x86_64`) | `ZuCompleluxe.apk` (`com.rizkybayuu.zucompleluxe`) | **APK Signature Scheme v2 + v3** (`v1` JAR signing disabled) | Signer DN: `CN=Rizky Bayuu, OU=ZuCompleluxe, O=ZuCompleluxe, C=ID`<br>SHA-256 Digest: `2B:00:87:AF:6A:84:59:F2:CE:94:DB:34:8B:87:3E:05:BA:10:B5:E6:AE:AD:B2:CB:5F:A9:57:D3:61:85:41:73` |
+| **macOS** (`arm64` / `x86_64`) | `ZuCompleluxe.app` (`com.rizkybayuu.zucompleluxe`) | **Ad-hoc / self-signed (`Entitlements.plist`)** + **SHA-256 / GPG2 (`.asc`)** | Verify via `codesign --verify --deep --strict ZuCompleluxe.app`, `SHA256SUMS.txt`, and `KEYS.asc`. |
+| **iOS & iPadOS** (`arm64`) | `ZuCompleluxe-*-ios-arm64-64bit.ipa` | **Unsigned sideloadable `.ipa`** + **SHA-256 / GPG2 (`.asc`)** | Signed at install time by AltStore / SideStore / Sideloadly / TrollStore / Xcode. |
 
 ### Build Provenance
 
 - Every signed binary is compiled exclusively from tagged commits or protected branches on automated **GitLab CI/CD** pipelines (`.gitlab-ci.yml`) directly from public source in this repository.
-- Artifacts are transferred directly from GitLab CI build jobs to SignPath HSM without manual local tampering or third-party uploaders.
+- When SignPath Foundation signing is enabled/approved, artifacts are transferred directly from GitLab CI build jobs to SignPath HSM without manual local tampering or third-party uploaders.
 
 ### Team Roles & Access Control
 

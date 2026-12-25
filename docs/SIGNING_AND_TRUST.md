@@ -25,6 +25,9 @@ Configure the following variables on [`https://gitlab.com/rizkybayuu/ZuComplelux
 
 ## 2. Windows Trust (`SignPath Foundation` + Microsoft WDSI)
 
+> [!NOTE]
+> **Current Status:** SignPath Foundation application is **pending re-application** (the initial submission was deferred pending broader public community visibility/adoption). The `sign_windows_signpath` CI job remains dormant until `SIGNPATH_ORGANIZATION_ID` and `SIGNPATH_API_TOKEN` are configured. Meanwhile, Windows release packages are authenticated via **`SHA256SUMS.txt`**, **GPG2 detached signatures (`.asc`, `KEYS.asc`)**, and **0/0 VirusTotal scans**.
+
 ### Step A — Apply to SignPath Foundation (\$0 Official Authenticode)
 1. Apply at **SignPath Foundation**: <https://signpath.org/> (sign in or link with your **GitLab.com** account).
 2. Recommended: submit **`https://gitlab.com/rizkybayuu/ZuCompleluxe-lite`** first (or both public GitLab repos), as SignPath reviews strictly for zero third-party commercial binaries/assets.
