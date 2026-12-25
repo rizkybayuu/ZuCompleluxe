@@ -475,6 +475,7 @@ static const char *find_default_assets_dir(const char *self_dir, char *buf, size
     }
 
     const char *rel_candidates[] = {
+        "%s/../Resources/assets",
         "%s/../share/zucompleluxe/assets",
         "%s/assets",
         "%s/../assets",

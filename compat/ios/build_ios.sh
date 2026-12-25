@@ -70,6 +70,7 @@ build_static_deps() {
         tar -xzf "$work/libpng.tar.gz" -C "$work"
         cmake -S "$work/libpng-1.6.43" -B "$work/b_png" \
             -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_PROCESSOR="$IOS_ARCH" \
             -DCMAKE_OSX_SYSROOT="$SYSROOT" \
             -DCMAKE_OSX_ARCHITECTURES="$IOS_ARCH" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
@@ -85,6 +86,7 @@ build_static_deps() {
         tar -xzf "$work/jpeg.tar.gz" -C "$work"
         cmake -S "$work/libjpeg-turbo-3.0.3" -B "$work/b_jpeg" \
             -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_PROCESSOR="$IOS_ARCH" \
             -DCMAKE_OSX_SYSROOT="$SYSROOT" \
             -DCMAKE_OSX_ARCHITECTURES="$IOS_ARCH" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
@@ -113,6 +115,7 @@ build_static_deps() {
         tar -xzf "$work/ft.tar.gz" -C "$work"
         cmake -S "$work/freetype-2.13.2" -B "$work/b_ft" \
             -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_PROCESSOR="$IOS_ARCH" \
             -DCMAKE_OSX_SYSROOT="$SYSROOT" \
             -DCMAKE_OSX_ARCHITECTURES="$IOS_ARCH" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
@@ -129,6 +132,7 @@ build_static_deps() {
         tar -xzf "$work/webp.tar.gz" -C "$work"
         cmake -S "$work/libwebp-1.4.0" -B "$work/b_webp" \
             -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_PROCESSOR="$IOS_ARCH" \
             -DCMAKE_OSX_SYSROOT="$SYSROOT" \
             -DCMAKE_OSX_ARCHITECTURES="$IOS_ARCH" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
@@ -147,6 +151,7 @@ build_static_deps
 echo "=== Building $APP_NAME $VERSION for iOS ($TARGET_MODE/$IOS_ARCH) ==="
 cmake -S "$SCRIPT_DIR" -B "$BUILD_DIR" \
     -DCMAKE_SYSTEM_NAME=iOS \
+    -DCMAKE_SYSTEM_PROCESSOR="$IOS_ARCH" \
     -DCMAKE_OSX_SYSROOT="$SYSROOT" \
     -DCMAKE_OSX_ARCHITECTURES="$IOS_ARCH" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
