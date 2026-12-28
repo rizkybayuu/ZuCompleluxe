@@ -995,7 +995,8 @@ static void declare_classic_group_title(int idx, const char *title, const ZdcPal
             .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
             .offset = { 10.0f, -8.0f },
             .zIndex = 2,
-            .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH
+            .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
+            .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT
         }
     }) {
         CLAY_TEXT(cs(title), {
