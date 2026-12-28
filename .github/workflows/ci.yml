@@ -170,7 +170,7 @@ jobs:
           done
           DLL_COUNT=$(find "$APP/Contents/Resources/assets/modules" -name '*.dll' | wc -l | tr -d ' ')
           echo "Bundled sidecar DLL count: $DLL_COUNT"
-          test "$DLL_COUNT" -eq 21
+          test "$DLL_COUNT" -eq 23
           codesign --verify --deep --strict "$APP"
           echo "=== CLI smoke checks ==="
           run_with_sample() {
@@ -240,7 +240,7 @@ jobs:
           lipo -info compat/ios/build/full_device/ZuCompleluxe.app/ZuCompleluxe
           DLL_COUNT=$(unzip -Z1 "$IPA" | grep -c '^Payload/ZuCompleluxe.app/assets/modules/.*\.dll$' || true)
           echo "Bundled sidecar DLL count in IPA: $DLL_COUNT"
-          test "$DLL_COUNT" -eq 21
+          test "$DLL_COUNT" -eq 23
           unzip -l "$IPA" | head -n 30
 
       - name: Build and live-test on iOS Simulator (screenshot + logs)
