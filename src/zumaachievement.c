@@ -1680,9 +1680,9 @@ static void ensure_images_loaded_stepped(void *app, ZacPreloadStepCb step_cb)
 
     g_img_ach_bg        = load_ach_ui_stem(app, "ach_screen_bg");
     if (step_cb) step_cb(app, 1);
-    g_img_rew_bg        = load_ach_ui_stem(app, "ach_rewards_bg");
+    g_img_rew_bg        = g_img_ach_bg;
     if (step_cb) step_cb(app, 1);
-    g_img_border_ov     = load_ach_ui_stem(app, "ach_border_overlay");
+    g_img_border_ov     = NULL;
     if (step_cb) step_cb(app, 1);
     g_img_btn_back      = load_ach_ui_stem(app, "ach_btn_back_3state");
     if (step_cb) step_cb(app, 1);
@@ -6627,10 +6627,22 @@ static void draw_modal_screen(void *g, void *app)
     }
     clip[0] = saved_clip[0]; clip[1] = saved_clip[1]; clip[2] = saved_clip[2]; clip[3] = saved_clip[3];
 
-    /* 4. Interior border mask overlay (clamps scrolled rows & scrollbar strictly inside carved gold border!) */
-    if (sl->content_mask_enabled && g_img_border_ov &&
-        zhu_img_width(g_img_border_ov) > 0 && zhu_img_height(g_img_border_ov) > 0) {
-        draw_img_stretch(g, g_img_border_ov, 0, 0, cw, ch, 0, 0, zhu_img_width(g_img_border_ov), zhu_img_height(g_img_border_ov));
+    /* 4. Single-asset outer frame masking using ach_screen_bg.jpg directly (no separate overlay file) */
+    if (sl->content_mask_enabled && g_img_ach_bg &&
+        zhu_img_width(g_img_ach_bg) > 0 && zhu_img_height(g_img_ach_bg) > 0) {
+        int bgw = zhu_img_width(g_img_ach_bg), bgh = zhu_img_height(g_img_ach_bg);
+        int l = vp.left, t = vp.top, r = vp.right, b = vp.bottom;
+        if (l < 0) l = 0; if (t < 0) t = 0; if (r > cw) r = cw; if (b > ch) b = ch;
+        int sl_l = (l * bgw) / cw, sl_t = (t * bgh) / ch;
+        int sl_r = (r * bgw) / cw, sl_b = (b * bgh) / ch;
+        if (t > 0 && sl_t > 0)
+            draw_img_stretch(g, g_img_ach_bg, 0, 0, cw, t, 0, 0, bgw, sl_t);
+        if (b < ch && sl_b < bgh)
+            draw_img_stretch(g, g_img_ach_bg, 0, b, cw, ch - b, 0, sl_b, bgw, bgh - sl_b);
+        if (l > 0 && sl_l > 0 && b > t && sl_b > sl_t)
+            draw_img_stretch(g, g_img_ach_bg, 0, t, l, b - t, 0, sl_t, sl_l, sl_b - sl_t);
+        if (r < cw && sl_r < bgw && b > t && sl_b > sl_t)
+            draw_img_stretch(g, g_img_ach_bg, r, t, cw - r, b - t, sl_r, sl_t, bgw - sl_r, sl_b - sl_t);
     }
 
     /* 5. Progress bar & V3 header buttons */
@@ -8299,7 +8311,7 @@ static void zac_synth_log_cb(const char *msg)
 static int zac_is_ach_synth_stem(const char *stem)
 {
     static const char *const k_exact[] = {
-        "ach_screen_bg", "ach_rewards_bg", "ach_border_overlay", "ach_content_mask",
+        "ach_screen_bg",
         "ach_toast_bg", "ach_btn_back_3state", "ach_btn_rewards_3state", "ach_btn_card_3state",
         "ach_tile_frames_44", "ach_tier_pips_8",
         "ach_mm_trophies_6x3_sheet", "ach_card_trophies_6x1_sheet",

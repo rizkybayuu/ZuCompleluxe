@@ -1499,8 +1499,6 @@ bool zc_generate_scaled_ui_assets(const char *zuma_dir, int target_w, int target
         { "ach_mm_trophies_6x3_sheet",   6, 3 },
         { "_ach_mm_trophies_6x3_sheet",  6, 3 },
         { "ach_screen_bg",               1, 1 },
-        { "ach_rewards_bg",              1, 1 },
-        { "ach_border_overlay",          1, 1 },
         { "ach_content_mask",            1, 1 },
         { "ach_toast_bg",                1, 1 },
         { "ach_btn_back_3state",         3, 1 },

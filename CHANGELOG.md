@@ -53,8 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Updated `zc_audio_sdl2.c` for `.dylib` `libopenmpt` probing and guarded Linux `/proc`, `APPIMAGE`, `zenity`/`kdialog`, `xdg-open`, and `gsettings` paths cleanly under `__APPLE__`.
 
 ### Fixed
-- **Frog Eyeblink Alpha Mask Preservation (`src/zumaachievement.c`)**:
-  - Preserved paired `_ach_frog_<skin>_eyeblink.jpg` alpha masks in `cached_images/` (since vanilla `images/EYEBLINK.gif` has no `_EYEBLINK.gif` mask and is opaque), and added a defensive opaque-donor black-corner keying fallback in `zac_apply_unified_frog_alpha()` so cached frog blinks never render a solid black rectangle.
+- **Frog Eyeblink Full-RGB Synthesis & Alpha Mask Preservation (`src/zumaachievement.c`, `src/app/zc_ach_assets.c`)**:
+  - Removed the early skip (`if (av <= 0.002f) continue;`) in `build_frog_eyeblink_rgba()` so the full `58x40` RGB canvas is populated without black JPEG halo artifacts, preserved paired `_ach_frog_<skin>_eyeblink.jpg` alpha masks in `cached_images/`, and added a defensive opaque-donor black-corner keying fallback in `zac_apply_unified_frog_alpha()`.
+- **Single Achievement Background Consolidation (`src/zumaachievement.c`, `src/app/zc_ach_assets.c`, `src/app/zc_image_scaler.c`, `compat/common/zc_android_image_scaler.c`, `assets/patch-only/images/`)**:
+  - Consolidated `ach_rewards_bg.jpg`, `ach_border_overlay.*`, and `ach_content_mask.png` into a single `ach_screen_bg.jpg` (outer border masking now draws the 4 perimeter strips directly from `ach_screen_bg.jpg`).
 - **Redesigned Black, Navy & Brown (from Purple) Ball & Powerup Recolor (`src/zuma_alg_synth.h`, `src/zumaextracolor.dll.c`)**:
   - Added `zas_hsv_dark_palette_transform()` in `zuma_alg_synth.h` and switched Brown's donor from Green to Purple so Black, Navy, and Brown spheres, all 5 powerups, and `baDotz_extra` remain clearly distinguishable.
 - **Trophy Click-Row Bottom Alpha Uniformity (`src/app/zc_ach_assets.c`, `assets/full-game/imagescustomres/_ach_mm_trophies_6x3_sheet.jpg`)**:
