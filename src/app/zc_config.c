@@ -375,7 +375,8 @@ static const struct {
     { 140, "zumaerrorreport.dll" },
     { 141, "zumaextraskin.dll"   },
     { 142, "zumacustompath.dll"  },
-    { 143, "zumacolorramp.dll"   }
+    { 143, "zumacolorramp.dll"   },
+    { 144, "zumaachievement.dll" }
 };
 
 static void read_sidecars_section(const char *inf_path, bool comp[ZC_COMP_COUNT]) {

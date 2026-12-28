@@ -27,6 +27,7 @@ set(ZC_IOS_SOURCES
     "${ZC_COMPAT_ROOT}/common/zc_android_image_scaler.c"
     "${ZC_COMPAT_ROOT}/common/zc_android_pe_patcher.c"
     "${ZC_REPO_ROOT}/src/app/zc_proc_assets.c"
+    "${ZC_REPO_ROOT}/src/app/zc_ach_assets.c"
     "${ZC_REPO_ROOT}/src/app/zc_pe_core.c"
     "${ZC_REPO_ROOT}/src/app/zc_pe_upx.c"
     "${ZC_REPO_ROOT}/src/app/zc_site_resolver.c"

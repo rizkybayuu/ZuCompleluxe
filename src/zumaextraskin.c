@@ -124,6 +124,7 @@ typedef struct {
     char dispname[ZEV_ID_LEN];  /* e.g. "Storm", or "Default" (Gauntlet skin button label) */
     char thumbnail[ZEV_PATH_LEN];
     char image[ZEV_PATH_LEN];   /* optional background image override */
+    uint8_t in_stage_progression; /* 1 if assigned in an active <StageProgression> */
     ZevResolvedOverrides *ov;   /* lazy-allocated <Variant ... /> shorthand overrides */
 } ZevVariantDef;
 
@@ -136,6 +137,7 @@ typedef struct {
     ZevVariantDef variants[ZEV_MAX_VARIANTS]; /* [0] is "" ("Default") unless explicit variants are declared */
     int num_variants;
     int has_explicit_variants;
+    uint8_t prog_has_empty_var; /* 1 if an active <StageProgression> referenced this map with empty var */
     ZevCondSlot sprites[ZEV_MAX_ELEMS_PER_LIST]; /* Sprite + Cutout */
     int num_sprites;
     ZevCondSlot bgalphas[ZEV_MAX_ELEMS_PER_LIST];
@@ -1086,6 +1088,7 @@ static void ensure_xml_parsed_locked(void)
     fclose(f);
 
     ZevMapDef *cur_map = NULL;
+    int prog_seen = 0;
     const char *p = buf;
     while (*p) {
         const char *lt = strchr(p, '<');
@@ -1316,6 +1319,12 @@ static void ensure_xml_parsed_locked(void)
                 g_num_aliases++;
             }
         } else if (tlen == 16 && _strnicmp(tag_start, "StageProgression", 16) == 0) {
+            char prog_id[ZEV_ID_LEN] = {0};
+            extract_xml_attr(attr_area, gt, "id", prog_id, sizeof(prog_id));
+            int is_primary = (prog_seen == 0 && !prog_id[0]) ? 1 : 0;
+            int prog_counts = (is_primary || GetModuleHandleA("zumaextraadv.dll") != NULL) ? 1 : 0;
+            prog_seen++;
+
             for (int st = 1; st <= 13; st++) {
                 char skey[16], vkey[16];
                 char sbuf[1024] = {0}, vbuf[1024] = {0};
@@ -1323,24 +1332,38 @@ static void ensure_xml_parsed_locked(void)
                 snprintf(vkey, sizeof(vkey), "var%d", st);
                 if (extract_xml_attr(attr_area, gt, skey, sbuf, sizeof(sbuf)) && sbuf[0]) {
                     int sidx = st - 1;
+                    char tmp_boards[ZEV_MAX_STAGE_SLOTS][ZEV_ID_LEN];
+                    char tmp_vars[ZEV_MAX_STAGE_SLOTS][ZEV_ID_LEN];
                     int sc = 0;
-                    split_csv_slots(sbuf, g_stage_boards[sidx], ZEV_MAX_STAGE_SLOTS, &sc, 0);
-                    g_stage_counts[sidx] = sc;
-                    memset(g_stage_vars[sidx], 0, sizeof(g_stage_vars[sidx]));
+                    memset(tmp_boards, 0, sizeof(tmp_boards));
+                    memset(tmp_vars, 0, sizeof(tmp_vars));
+                    split_csv_slots(sbuf, tmp_boards, ZEV_MAX_STAGE_SLOTS, &sc, 0);
                     if (extract_xml_attr(attr_area, gt, vkey, vbuf, sizeof(vbuf)) && vbuf[0]) {
                         int vc = 0;
-                        split_csv_slots(vbuf, g_stage_vars[sidx], ZEV_MAX_STAGE_SLOTS, &vc, 1);
+                        split_csv_slots(vbuf, tmp_vars, ZEV_MAX_STAGE_SLOTS, &vc, 1);
                     }
-                    /* Ensure every variant mentioned in StageProgression is known on its map */
+                    if (is_primary) {
+                        memcpy(g_stage_boards[sidx], tmp_boards, sizeof(tmp_boards));
+                        memcpy(g_stage_vars[sidx], tmp_vars, sizeof(tmp_vars));
+                        g_stage_counts[sidx] = sc;
+                    }
+                    /* Ensure every variant mentioned in StageProgression is known on its map,
+                     * and mark active progression variants so unused variants are flagged Custom Skin. */
                     for (int sl = 0; sl < sc; sl++) {
-                        if (g_stage_vars[sidx][sl][0] && g_stage_boards[sidx][sl][0]) {
-                            ZevMapDef *m = find_map_for_level(g_stage_boards[sidx][sl]);
-                            if (!m) {
-                                char gfx[ZEV_ID_LEN];
-                                resolve_graphics_id(g_stage_boards[sidx][sl], gfx, sizeof(gfx));
-                                m = find_or_create_map(gfx);
-                            }
-                            if (m) find_or_add_variant(m, g_stage_vars[sidx][sl]);
+                        if (!tmp_boards[sl][0]) continue;
+                        ZevMapDef *m = find_map_for_level(tmp_boards[sl]);
+                        if (!m) {
+                            char gfx[ZEV_ID_LEN];
+                            resolve_graphics_id(tmp_boards[sl], gfx, sizeof(gfx));
+                            m = find_or_create_map(gfx);
+                        }
+                        if (!m) continue;
+                        if (tmp_vars[sl][0]) {
+                            ZevVariantDef *v = find_or_add_variant(m, tmp_vars[sl]);
+                            if (v && prog_counts) v->in_stage_progression = 1;
+                        } else if (prog_counts) {
+                            m->prog_has_empty_var = 1;
+                            if (m->num_variants > 0) m->variants[0].in_stage_progression = 1;
                         }
                     }
                 }
@@ -1349,6 +1372,11 @@ static void ensure_xml_parsed_locked(void)
     }
 
     free(buf);
+    for (int mi = 0; mi < g_num_maps; mi++) {
+        if (g_maps[mi].prog_has_empty_var && g_maps[mi].num_variants > 0) {
+            g_maps[mi].variants[0].in_stage_progression = 1;
+        }
+    }
     logf_("XML parsed: %d maps, %d aliases", g_num_maps, g_num_aliases);
 }
 
@@ -1430,28 +1458,25 @@ static int get_unlocked_variants_for_board(
         GetPrivateProfileStringA(prof_name, level_id, "", raw, sizeof(raw), ini);
     }
 
+    char toks[ZEV_MAX_VARIANTS][ZEV_ID_LEN];
+    int ntok = 0;
     if (raw[0]) {
-        char toks[ZEV_MAX_VARIANTS][ZEV_ID_LEN];
-        int ntok = 0;
         split_csv_slots(raw, toks, ZEV_MAX_VARIANTS, &ntok, 1);
-        for (int t = 0; t < ntok && count < max_vars; t++) {
-            if (!toks[t][0]) continue;
-            /* Verify variant actually exists on this map */
-            int exists = 0;
-            for (int mv = 1; mv < m->num_variants; mv++) {
-                if (strcmp(m->variants[mv].id, toks[t]) == 0) {
-                    exists = 1;
+    }
+
+    /* Preserve XML declaration order; auto-unlock Custom Skins (variants never in StageProgression) */
+    for (int i = 1; i < m->num_variants && count < max_vars; i++) {
+        int unlocked = !m->variants[i].in_stage_progression;
+        if (!unlocked) {
+            for (int t = 0; t < ntok; t++) {
+                if (toks[t][0] && strcmp(m->variants[i].id, toks[t]) == 0) {
+                    unlocked = 1;
                     break;
                 }
             }
-            if (!exists) continue;
-            int dup = 0;
-            for (int k = 0; k < count; k++) {
-                if (strcmp(out_vars[k], toks[t]) == 0) { dup = 1; break; }
-            }
-            if (!dup) {
-                safe_copy(out_vars[count++], sizeof(out_vars[0]), toks[t]);
-            }
+        }
+        if (unlocked) {
+            safe_copy(out_vars[count++], sizeof(out_vars[0]), m->variants[i].id);
         }
     }
 
@@ -2567,10 +2592,16 @@ static void __fastcall hk_Practice_SyncLevel(void *ps)
     g_ps_unlocked_count = get_unlocked_variants_for_board(pProf, level_id, g_ps_unlocked, ZEV_MAX_VARIANTS);
     if (g_ps_unlocked_count <= 1) {
         g_ps_visible = 0;
-        g_ps_board_id[0] = '\0';
-        if (g_ps_unlocked_count == 1 && g_ps_unlocked[0][0]) {
-            swap_practice_thumbnail_for_variant(ps, level_id, g_ps_unlocked[0]);
-            update_practice_dispname_for_variant(ps, level_id, g_ps_unlocked[0]);
+        g_ps_sel_idx = 0;
+        if (g_ps_unlocked_count == 1) {
+            safe_copy(g_ps_board_id, sizeof(g_ps_board_id), level_id);
+            g_ps_board_id[sizeof(g_ps_board_id) - 1] = '\0';
+            if (g_ps_unlocked[0][0]) {
+                swap_practice_thumbnail_for_variant(ps, level_id, g_ps_unlocked[0]);
+                update_practice_dispname_for_variant(ps, level_id, g_ps_unlocked[0]);
+            }
+        } else {
+            g_ps_board_id[0] = '\0';
         }
         return;
     }
@@ -2598,6 +2629,54 @@ static void __fastcall hk_Practice_SyncLevel(void *ps)
     if (g_ps_visible) {
         compute_concept_a_rects(ps, &g_ps_rects);
     }
+}
+
+ZEV_API int __cdecl ZEV_IsVariantCustom(const char *level_id, const char *var_id)
+{
+    if (!level_id || !level_id[0] || !var_id) return 0;
+    char norm[ZEV_ID_LEN];
+    norm_var_id(var_id, norm, sizeof(norm));
+    if (!norm[0]) return 0;
+
+    ensure_cs();
+    EnterCriticalSection(&g_cs);
+    ensure_xml_parsed_locked();
+    ZevMapDef *m = find_map_for_level(level_id);
+    int is_custom = 0;
+    if (m) {
+        for (int i = 0; i < m->num_variants; i++) {
+            if (strcmp(m->variants[i].id, norm) == 0) {
+                is_custom = m->variants[i].in_stage_progression ? 0 : 1;
+                break;
+            }
+        }
+    }
+    LeaveCriticalSection(&g_cs);
+    return is_custom;
+}
+
+ZEV_API int __cdecl ZEV_IsPracticeSkinCustom(const void *pPracticeScreen)
+{
+    const int vc80 = zuma_abi_is_vc80();
+    if (!pPracticeScreen || IsBadReadPtr(pPracticeScreen, vc80 ? 0x168u : 0x130u)) return 0;
+
+    int cur_idx    = *(const int *)((const uint8_t *)pPracticeScreen + (vc80 ? 0x120u : 0xECu));
+    uint8_t locked = *(const uint8_t *)((const uint8_t *)pPracticeScreen + (vc80 ? 0x160u : 0x12Cu));
+    const char *level_id = msvc_cstr((const uint8_t *)pPracticeScreen + (vc80 ? 0x124u : 0xF0u));
+    if (locked || cur_idx <= 0 || !level_id || !level_id[0]) return 0;
+
+    char active_var[ZEV_ID_LEN] = {0};
+    if (pPracticeScreen == g_ps_cur && g_ps_unlocked_count > 0 &&
+        g_ps_board_id[0] && _stricmp(g_ps_board_id, level_id) == 0 &&
+        g_ps_sel_idx >= 0 && g_ps_sel_idx < g_ps_unlocked_count) {
+        safe_copy(active_var, sizeof(active_var), g_ps_unlocked[g_ps_sel_idx]);
+    } else {
+        get_selected_skin_for_board(level_id, active_var, sizeof(active_var));
+        if (!active_var[0]) {
+            get_base_variant_for_level(level_id, active_var, sizeof(active_var));
+        }
+    }
+    return ZEV_IsVariantCustom(level_id, active_var);
 }
 
 static void draw_stone_arrow_left(void *g, void *img, int dx, int dy, int dw, int dh)

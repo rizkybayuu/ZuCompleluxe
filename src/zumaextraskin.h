@@ -21,6 +21,8 @@ ZEV_API int __cdecl ZEV_GetCurveOverride(const void *pLevelDesc, int curve_idx_1
 ZEV_API int __cdecl ZEV_GetSkullRotOverride(const void *pLevelDesc, int curve_idx_1based, int *out_rot);
 ZEV_API int __cdecl ZEV_GetDirOverride(const void *pLevelDesc, char *out_buf, int cap);
 ZEV_API int __cdecl ZEV_GetDispNameOverride(const void *pLevelDesc, char *out_buf, int cap);
+ZEV_API int __cdecl ZEV_IsVariantCustom(const char *level_id, const char *var_id);
+ZEV_API int __cdecl ZEV_IsPracticeSkinCustom(const void *pPracticeScreen);
 
 #ifdef __cplusplus
 }

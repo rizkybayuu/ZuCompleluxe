@@ -83,6 +83,7 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
     )
     zc_add_sidecar_dll(zumaextracolor "${ZC_MODULES_OUT}"
         SOURCES src/zumaextracolor.dll.c
+        LIBS m
     )
     zc_add_sidecar_dll(zumacustommap "${ZC_MODULES_OUT}"
         SOURCES src/zumacustommap.dll.c
@@ -91,18 +92,21 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
         SOURCES src/zumacplxcredit.dll.c
     )
     zc_add_sidecar_dll(zumatestingkit "${ZC_MODULES_OUT}"
-        SOURCES src/zumatestingkit.dll.c
+        SOURCES src/zumatestingkit.dll.c src/app/zc_proc_assets.c
+        LIBS m
     )
+    target_include_directories(zumatestingkit PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/src/app")
     zc_add_sidecar_dll(zumadisplay "${ZC_MODULES_OUT}"
         SOURCES src/zumadisplay.dll.c
         DEFS TARGET_W=${ZUCOMPLELUXE_TARGET_W} TARGET_H=${ZUCOMPLELUXE_TARGET_H}
         LIBS user32 gdi32
     )
     zc_add_sidecar_dll(zumareshandler "${ZC_MODULES_OUT}"
-        SOURCES src/zumareshandler.dll.c
+        SOURCES src/zumareshandler.dll.c src/app/zc_proc_assets.c
         DEFS TARGET_W=${ZUCOMPLELUXE_TARGET_W} TARGET_H=${ZUCOMPLELUXE_TARGET_H}
-        LIBS user32 gdi32
+        LIBS user32 gdi32 m
     )
+    target_include_directories(zumareshandler PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/src/app")
     zc_add_sidecar_dll(zumapriority "${ZC_MODULES_OUT}"
         SOURCES src/zumapriority.c src/zumapriority.def
         LIBS m
@@ -150,12 +154,22 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
         SOURCES src/zumacolorramp.c src/zumacolorramp.def
     )
     target_include_directories(zumacolorramp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    zc_add_sidecar_dll(zumaachievement "${ZC_MODULES_OUT}"
+        SOURCES src/zumaachievement.c src/app/zc_ach_assets.c src/zumaachievement.def
+        DEFS ZC_ACH_USE_TINY_INFLATE
+        LIBS gdi32 user32 kernel32 advapi32 m
+    )
+    target_include_directories(zumaachievement PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/src/app")
+    zc_add_sidecar_dll(zumaextraadv "${ZC_MODULES_OUT}"
+        SOURCES src/zumaextraadv.c src/zumaextraadv.def
+    )
+    target_include_directories(zumaextraadv PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
     list(APPEND ZC_CORE_SIDECAR_TARGETS
         zumadllchecker zumaextracurve zumaextracolor zumacustommap
         zumacplxcredit zumatestingkit zumadisplay zumareshandler
         zumapriority zumablends zumapathattr zumaoverlay
-        zumaextraoption zumacolorblind zumaerrorreport zumaextraskin zumacustompath zumacolorramp
+        zumaextraoption zumacolorblind zumaerrorreport zumaextraskin zumacustompath zumacolorramp zumaachievement zumaextraadv
     )
 
     set(_LOCAL_WEBP_INC "${CMAKE_CURRENT_SOURCE_DIR}/builder/libwebp/include")
@@ -279,7 +293,7 @@ set(ZC_PACKED_MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.build/staged_modules")
 set(ZC_FULL_PACK_MODULES
     zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextracurve zumaextracolor
     zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler
-    zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumaerrorreport zumaextraskin zumacustompath zumacolorramp
+    zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumaerrorreport zumaextraskin zumacustompath zumacolorramp zumaachievement zumaextraadv
 )
 set(ZC_PACKED_ZDLL_OUTPUTS "")
 foreach(_mod IN LISTS ZC_FULL_PACK_MODULES)

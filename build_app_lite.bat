@@ -160,6 +160,10 @@ if not exist "bin\modules\zumacolorramp.dll" (
     gcc.exe -m32 -O2 -mstackrealign -s -shared -Wall -Werror=int-conversion -Isrc -o "bin\modules\zumacolorramp.dll" "src\zumacolorramp.c" "src\zumacolorramp.def" -static -Wl,--kill-at -Wl,--enable-stdcall-fixup
     if errorlevel 1 exit /b 1
 )
+if not exist "bin\modules\zumaachievement.dll" (
+    gcc.exe -m32 -O2 -mstackrealign -s -shared -Wall -Werror=int-conversion -Isrc -o "bin\modules\zumaachievement.dll" "src\zumaachievement.c" "src\zumaachievement.def" -static -lgdi32 -luser32 -lkernel32 -ladvapi32 -Wl,--kill-at -Wl,--enable-stdcall-fixup
+    if errorlevel 1 exit /b 1
+)
 
 for %%M in (zumadllchecker zumacplxcredit zumatestingkit zumareshandler zumaerrorreport) do (
     .build\zc_zdll_pack.exe pack ".build\lite_modules\%%M.dll" ".build\packed_lite_modules\%%M.zdll"
@@ -169,7 +173,7 @@ for %%M in (zumadllchecker zumacplxcredit zumatestingkit zumareshandler zumaerro
         exit /b 1
     )
 )
-for %%M in (zumaextracurve zumaextracolor zumacustommap zumadisplay zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumacustompath zumacolorramp) do (
+for %%M in (zumaextracurve zumaextracolor zumacustommap zumadisplay zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumacustompath zumacolorramp zumaachievement) do (
     .build\zc_zdll_pack.exe pack "bin\modules\%%M.dll" ".build\packed_lite_modules\%%M.zdll"
     if errorlevel 1 (
         echo [ERROR] Failed to pack shared module: %%M.dll
@@ -218,6 +222,7 @@ gcc.exe -Os -g0 -static -mwindows -fno-asynchronous-unwind-tables -fno-unwind-ta
     src\app\zc_asset_patcher.c ^
     src\app\zc_image_scaler.c ^
     src\app\zc_proc_assets.c ^
+    src\app\zc_ach_assets.c ^
     !BEARSSL_OBJS! ^
     .build\zucompleluxe_lite_res.o ^
     -o "ZuCompleluxe-lite.exe" ^

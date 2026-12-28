@@ -354,7 +354,8 @@ static void sync_target_zucomplexconf(const char *game_dir, const bool comp[ZC_A
         { 140, "zumaerrorreport.dll" },
         { 141, "zumaextraskin.dll"   },
         { 142, "zumacustompath.dll"  },
-        { 143, "zumacolorramp.dll"   }
+        { 143, "zumacolorramp.dll"   },
+        { 144, "zumaachievement.dll" }
     };
     if (!game_dir || !game_dir[0] || !comp) return;
     char prop_dir[1152], inf_path[1200], legacy_inf[1200];

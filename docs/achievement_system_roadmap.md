@@ -155,10 +155,10 @@ All **85 Achievements** are organized into **5 Tiers**, assigning clear prestige
 | 45 | `ENG_COLOR_8` | **Chromatic Expansion** | Win a level with **8 active sphere colors** (`zumaextracolor.dll`). | Level completion check with `ZEC_NumColors(...) >= 8` | Silver |
 | 46 | `ENG_COLOR_10` | **Deca-Spectrum** | Win a level with **10 active sphere colors**. | Level completion check with `ZEC_NumColors(...) >= 10` | Gold |
 | 47 | `ENG_COLOR_12_DEATHLESS` | **The Twelve Sacred Hues** | Win a **12-color** level without losing a single life. | `ZEC_NumColors(...) >= 12 && deaths_in_level == 0` on victory | Platinum |
-| 48 | `ENG_PATH_4` | **Quad-Track Conductor** | Win a level with **4 simultaneous active paths** (`zumaextracurve.dll`). | Active curve count (`3 + ZEP_ExtraCount() >= 4`) on victory | Silver |
-| 49 | `ENG_PATH_6` | **Hexa-Labyrinth** | Win a level with **6 simultaneous active paths**. | Active curve count (`3 + ZEP_ExtraCount() >= 6`) on victory | Gold |
-| 50 | `ENG_PATH_8` | **Octa-Path Octopus** | Win a level with **8 simultaneous active paths**. | Active curve count (`3 + ZEP_ExtraCount() >= 8`) on victory | Platinum |
-| 51 | `ENG_PATH_10` | **Deca-Path Architect** | Win a level or custom `levels.xml` map using the engine ceiling of **10 simultaneous paths**. | Active curve count (`3 + ZEP_ExtraCount() == 10`) on victory | Cosmic |
+| 48 | `ENG_PATH_3` | **Tri-Track Conductor** | Win a level with **3+ simultaneous active paths** (`zumaextracurve.dll`). | Active curve count (`num_curves + ZEP_ExtraCount() >= 3`) on victory | Silver |
+| 49 | `ENG_PATH_5` | **Penta-Labyrinth** | Win a level with **5+ simultaneous active paths**. | Active curve count (`num_curves + ZEP_ExtraCount() >= 5`) on victory | Gold |
+| 50 | `ENG_PATH_7` | **Hepta-Vortex Master** | Win a level with **7+ simultaneous active paths**. | Active curve count (`num_curves + ZEP_ExtraCount() >= 7`) on victory | Platinum |
+| 51 | `ENG_PATH_8` | **Octa-Path Sovereign** | Win a level with **8+ simultaneous active paths** (official campaign maximum: Final Boss `13-8 Neptune`). | Active curve count (`num_curves + ZEP_ExtraCount() >= 8`) on victory | Cosmic |
 | 52 | `ENG_PORTAL_KILL` | **Quantum Leap** | Destroy a sphere segment within **2 seconds** after it exits a **Teleportation Portal** (`zumapathattr.dll`). | Per-ball `ZPV1_FLAG_TELEPORT` snap timestamp delta `<= 200` ticks | Silver |
 | 53 | `ENG_COLORBLIND_STAGE` | **Sight of the Ancients** | Complete an entire stage with **Colorblind Mode** (`ZCB_IsEnabled()`) turned ON. | Stage completion check with `ZCB_IsEnabled() == 1` | Bronze |
 

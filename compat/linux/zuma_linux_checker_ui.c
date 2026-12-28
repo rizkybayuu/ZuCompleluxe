@@ -21,9 +21,9 @@
 #define MIN_TARGET_W          480
 #define MIN_TARGET_H          320
 #define ZDC_CLIENT_W          656
-#define MODULE_COUNT          21
-#define GAMEPLAY_MODULE_COUNT 19
-#define RES_MODULE_START      19
+#define MODULE_COUNT          22
+#define GAMEPLAY_MODULE_COUNT 20
+#define RES_MODULE_START      20
 #define RES_MODULE_COUNT      2
 
 typedef struct {
@@ -58,7 +58,8 @@ static ZcChkModule g_chk_mods[MODULE_COUNT] = {
     { "zumaextraskin.dll",   "zumaextraskin.dll",   "Parameterized Level Variants & Skins",    false, false, false, true, false },
     { "zumacustompath.dll",  "zumacustompath.dll",  "Relative Level Asset Path Engine",        false, false, false, true, false },
     { "zumacolorramp.dll",   "zumacolorramp.dll",   "Dynamic Color Ramp-Up & Balance Engine",  false, false, false, true, false },
-    /* Category 3: Resolution & Display Driver Modules (19..20) */
+    { "zumaachievement.dll", "zumaachievement.dll", "Achievements, Trophies & Rewards Engine", false, false, false, true, false },
+    /* Category 3: Resolution & Display Driver Modules (20..21) */
     { "zumadisplay.dll",     "zumadisplay.dll",     "Display & Window Driver (F11/DD)",      false, false, false, true, false },
     { "zumareshandler.dll",  "zumareshandler.dll",  "Resolution & UI Layout Patcher",        false, false, false, true, false },
 };
@@ -84,8 +85,9 @@ static const int k_mod_to_compmask_idx[MODULE_COUNT] = {
     141, /* 16: zumaextraskin.dll  */
     142, /* 17: zumacustompath.dll */
     143, /* 18: zumacolorramp.dll  */
-      7, /* 19: zumadisplay.dll    */
-      8  /* 20: zumareshandler.dll */
+    144, /* 19: zumaachievement.dll*/
+      7, /* 20: zumadisplay.dll    */
+      8  /* 21: zumareshandler.dll */
 };
 
 typedef struct {

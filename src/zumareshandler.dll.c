@@ -17,6 +17,8 @@
 #include <stdbool.h>
 #include "zuma_hook_util.h"
 #include "zuma_conf_path.h"
+#include "zuma_res_merger.h"
+#include "zc_proc_assets.h"
 
 #ifndef TARGET_W
 #define TARGET_W 800
@@ -471,25 +473,70 @@ static void *CreateOutscreenTileFromSlice(void *app, const uint32_t *src_bits, i
     return mem;
 }
 
+static uint8_t *zrh_copy_img_to_rgb(void *img, int *out_w, int *out_h) {
+    if (!img || IsBadReadPtr(img, zhu_img_min_bytes())) return NULL;
+    int w = zhu_img_width(img), h = zhu_img_height(img);
+    const uint32_t *bits = zhu_img_get_bits(img);
+    if (w <= 0 || h <= 0 || !bits) return NULL;
+    size_t np = (size_t)w * (size_t)h;
+    uint8_t *rgb = (uint8_t *)malloc(np * 3u);
+    if (!rgb) return NULL;
+    for (size_t i = 0; i < np; ++i) {
+        uint32_t px = bits[i];
+        rgb[i * 3u + 0] = (uint8_t)((px >> 16) & 0xFFu);
+        rgb[i * 3u + 1] = (uint8_t)((px >>  8) & 0xFFu);
+        rgb[i * 3u + 2] = (uint8_t)( px        & 0xFFu);
+    }
+    *out_w = w; *out_h = h;
+    return rgb;
+}
+
+static uint8_t *zrh_copy_img_to_gray(void *img, int *out_w, int *out_h) {
+    if (!img || IsBadReadPtr(img, zhu_img_min_bytes())) return NULL;
+    int w = zhu_img_width(img), h = zhu_img_height(img);
+    const uint32_t *bits = zhu_img_get_bits(img);
+    if (w <= 0 || h <= 0 || !bits) return NULL;
+    size_t np = (size_t)w * (size_t)h;
+    uint8_t *g = (uint8_t *)malloc(np);
+    if (!g) return NULL;
+    for (size_t i = 0; i < np; ++i) {
+        uint32_t px = bits[i];
+        uint8_t a = (uint8_t)((px >> 24) & 0xFFu);
+        uint8_t r = (uint8_t)((px >> 16) & 0xFFu);
+        uint8_t gr = (uint8_t)((px >>  8) & 0xFFu);
+        uint8_t b = (uint8_t)( px        & 0xFFu);
+        g[i] = (a < 255u && r == 255u && gr == 255u && b == 255u) ? a : (uint8_t)((r * 77u + gr * 150u + b * 29u) >> 8);
+    }
+    *out_w = w; *out_h = h;
+    return g;
+}
+
+static void *zrh_load_donor_img(void *fn_get_img, void *app, const char *stem, int look_alpha) {
+    if (!fn_get_img || !app || !stem) return NULL;
+    ZHU_MsvcString ms;
+    zhu_init_temp_msvc_string(&ms, stem);
+    return zhu_call_sexy_get_image(fn_get_img, app, &ms, look_alpha);
+}
+
 static void *s_pOutscreenTiles[3] = { NULL, NULL, NULL };
-static bool InitOutscreenImages(void) {
+static bool InitOutscreenImagesForApp(void *app) {
     if (s_pOutscreenTiles[0] && !IsBadReadPtr(s_pOutscreenTiles[0], 0x20)) {
         return true;
     }
     s_pOutscreenTiles[0] = s_pOutscreenTiles[1] = s_pOutscreenTiles[2] = NULL;
 
-    void **app_ptr = GetAppPtr();
-    if (!app_ptr || !*app_ptr) return false;
-    void *app = *app_ptr;
+    if (!app) {
+        void **app_ptr = GetAppPtr();
+        if (!app_ptr || !*app_ptr) return false;
+        app = *app_ptr;
+    }
 
     void *fn_get_img = zhu_get_sexy_get_image(LogF);
     void *loaded = NULL;
     int lw = 0, lh = 0;
     const uint32_t *src_bits = NULL;
     if (fn_get_img) {
-        ZHU_MsvcString ms;
-        zhu_init_temp_msvc_string(&ms, "images/outscreen");
-        loaded = zhu_call_sexy_get_image(fn_get_img, app, &ms, 0);
+        loaded = zrh_load_donor_img(fn_get_img, app, "images/outscreen", 0);
         if (loaded && !IsBadReadPtr(loaded, zhu_img_min_bytes())) {
             lw = zhu_img_width(loaded);
             lh = zhu_img_height(loaded);
@@ -515,11 +562,57 @@ static bool InitOutscreenImages(void) {
         }
     }
 
+    /* Pure-math retail outscreen strip synthesis when images/outscreen is missing */
+    if (fn_get_img) {
+        int hb_w = 0, hb_h = 0, hf_w = 0, hf_h = 0, mb_w = 0, mb_h = 0, at_w = 0, at_h = 0, sy_w = 0, sy_h = 0;
+        uint8_t *hb_rgb = zrh_copy_img_to_rgb(zrh_load_donor_img(fn_get_img, app, "images/helpback", 0), &hb_w, &hb_h);
+        uint8_t *hf_rgb = zrh_copy_img_to_rgb(zrh_load_donor_img(fn_get_img, app, "images/helpfront", 0), &hf_w, &hf_h);
+        uint8_t *mb_rgb = zrh_copy_img_to_rgb(zrh_load_donor_img(fn_get_img, app, "images/Menubar", 0), &mb_w, &mb_h);
+        uint8_t *at_rgb = zrh_copy_img_to_rgb(zrh_load_donor_img(fn_get_img, app, "images/advtemple1", 0), &at_w, &at_h);
+        uint8_t *sy_g   = zrh_copy_img_to_gray(zrh_load_donor_img(fn_get_img, app, "images/_baSymbol", 0), &sy_w, &sy_h);
+        if (hb_rgb && hf_rgb && mb_rgb && at_rgb) {
+            uint8_t *strip_rgb = (uint8_t *)malloc(480u * 160u * 3u);
+            uint32_t *strip_argb = (uint32_t *)malloc(480u * 160u * sizeof(uint32_t));
+            if (strip_rgb && strip_argb) {
+                ZcProcImg i_hb  = { hb_w, hb_h, hb_rgb };
+                ZcProcImg i_hf  = { hf_w, hf_h, hf_rgb };
+                ZcProcImg i_mb  = { mb_w, mb_h, mb_rgb };
+                ZcProcImg i_at1 = { at_w, at_h, at_rgb };
+                ZcProcImg i_sym = { sy_w, sy_h, sy_g };
+                if (zc_proc_generate_outscreen_strip(&i_hb, &i_hf, &i_mb, &i_at1,
+                                                     (sy_g && sy_w >= 384 && sy_h >= 32) ? &i_sym : NULL,
+                                                     strip_rgb)) {
+                    for (size_t i = 0; i < 480u * 160u; ++i) {
+                        strip_argb[i] = 0xFF000000u |
+                            ((uint32_t)strip_rgb[i * 3u + 0] << 16) |
+                            ((uint32_t)strip_rgb[i * 3u + 1] <<  8) |
+                            (uint32_t)strip_rgb[i * 3u + 2];
+                    }
+                    s_pOutscreenTiles[0] = CreateOutscreenTileFromSlice(app, strip_argb, 480, 0);
+                    s_pOutscreenTiles[1] = CreateOutscreenTileFromSlice(app, strip_argb, 480, 160);
+                    s_pOutscreenTiles[2] = CreateOutscreenTileFromSlice(app, strip_argb, 480, 320);
+                    if (s_pOutscreenTiles[0] && s_pOutscreenTiles[1] && s_pOutscreenTiles[2]) {
+                        free(strip_rgb); free(strip_argb);
+                        free(hb_rgb); free(hf_rgb); free(mb_rgb); free(at_rgb); free(sy_g);
+                        LogF("[ZRES] InitOutscreenImages: synthesized 3-theme 480x160 outscreen strip from retail donors.");
+                        return true;
+                    }
+                }
+            }
+            free(strip_rgb); free(strip_argb);
+        }
+        free(hb_rgb); free(hf_rgb); free(mb_rgb); free(at_rgb); free(sy_g);
+    }
+
     s_pOutscreenTiles[0] = CreateOutscreenTileFromSlice(app, NULL, 0, 0);
     s_pOutscreenTiles[1] = s_pOutscreenTiles[0];
     s_pOutscreenTiles[2] = s_pOutscreenTiles[0];
     LogF("[ZRES] InitOutscreenImages: images/outscreen missing (%dx%d), using dark basalt fallback.", lw, lh);
     return s_pOutscreenTiles[0] != NULL;
+}
+
+static bool InitOutscreenImages(void) {
+    return InitOutscreenImagesForApp(NULL);
 }
 
 #ifndef THISCALL
@@ -738,8 +831,28 @@ static void GetActiveBackdropClipBox(int W, int H, int cw, int ch, int *out_clip
         void *help    = zrh_app_help(app);
         void *loading = zrh_app_loading(app);
 
-        /* 1. Modal dialogs: HelpScreen (Instruction) -> adaptive backdrop (DevTester or Normal) */
-        if (IsWidgetVisibleInWM(wm, help)) {
+        /* 0. Achievement / Rewards modal overlay: treat identically to HelpScreen (centered 4:3 + outscreen borders) */
+        typedef int (__cdecl *fZACIsModalOpen)(void);
+        typedef void *(__cdecl *fZACGetBackdrop)(void);
+        static fZACIsModalOpen s_fnZacModal = NULL;
+        static fZACGetBackdrop s_fnZacBg = NULL;
+        static int s_zac_checked = 0;
+        if (!s_zac_checked) {
+            HMODULE hZac = GetModuleHandleA("zumaachievement.dll");
+            if (hZac) {
+                s_fnZacModal = (fZACIsModalOpen)GetProcAddress(hZac, "ZAC_IsModalOpen");
+                s_fnZacBg    = (fZACGetBackdrop)GetProcAddress(hZac, "ZAC_GetActiveBackdrop");
+                s_zac_checked = 1;
+            }
+        }
+        int zac_modal_open = (s_fnZacModal && s_fnZacModal() != 0) ? 1 : 0;
+
+        /* 1. Modal dialogs: Achievements/Rewards OR HelpScreen (Instruction) -> centered 4:3 + outscreen borders */
+        if (zac_modal_open) {
+            screen_name = "AchievementsModal";
+            bg_img = s_fnZacBg ? s_fnZacBg() : NULL;
+            /* Keep vis_w = cw, vis_h = ch unless modal backdrop itself is wider than cw */
+        } else if (IsWidgetVisibleInWM(wm, help)) {
             screen_name = "HelpScreen";
             typedef void *(__cdecl *fZTKGetHelpBackdrop)(void);
             static fZTKGetHelpBackdrop s_fnZtkHelpBg = NULL;
@@ -811,15 +924,19 @@ static void GetActiveBackdropClipBox(int W, int H, int cw, int ch, int *out_clip
         if (bg_img && !IsBadReadPtr(bg_img, img_sz)) {
             raw_w = zhu_img_width(bg_img);
             raw_h = zhu_img_height(bg_img);
-            if (raw_w > 0) {
+            if (raw_w > 0 && raw_w <= 8192 && raw_h > 0 && raw_h <= 8192) {
                 vis_w = (raw_w > W) ? W : raw_w;
-            }
-            if (raw_h > 0 && !is_adv) {
-                vis_h = (raw_h > H) ? H : raw_h;
+                if (!is_adv) {
+                    vis_h = (raw_h > H) ? H : raw_h;
+                }
+            } else {
+                bg_img = NULL;
+                raw_w = 0;
+                raw_h = 0;
             }
             if (is_adv && IMG_ADVTEMPLE1 && !IsBadReadPtr(IMG_ADVTEMPLE1, img_sz)) {
                 int t1_w = zhu_img_width(IMG_ADVTEMPLE1);
-                if (t1_w > 0 && t1_w < vis_w) {
+                if (t1_w > 0 && t1_w <= 8192 && t1_w < vis_w) {
                     vis_w = t1_w;
                 }
             }
@@ -1136,6 +1253,28 @@ static void CollectAndPromotePopupDialogs(void *wm)
     }
 }
 
+typedef int  (__cdecl *fZAC_HasActiveToast)(void);
+typedef void (__cdecl *fZAC_DrawGlobalToast)(void *g);
+typedef int  (__cdecl *fZAC_DrawStyledWelcomeText)(void *g, const void *msvc_str, int x, int y);
+
+static HMODULE                   s_zac_mod = NULL;
+static fZAC_HasActiveToast       s_fnZacHasToast = NULL;
+static fZAC_DrawGlobalToast      s_fnZacDrawToast = NULL;
+static fZAC_DrawStyledWelcomeText s_fnZacWelcome = NULL;
+static void *g_zac_toast_anchor = NULL;
+static int   g_zac_toast_drawn_frame = 0;
+
+static void zrh_ensure_zac_exports(void)
+{
+    HMODULE h = GetModuleHandleA("zumaachievement.dll");
+    if (h != s_zac_mod) {
+        s_zac_mod = h;
+        s_fnZacHasToast  = h ? (fZAC_HasActiveToast)(uintptr_t)GetProcAddress(h, "ZAC_HasActiveToast") : NULL;
+        s_fnZacDrawToast = h ? (fZAC_DrawGlobalToast)(uintptr_t)GetProcAddress(h, "ZAC_DrawGlobalToast") : NULL;
+        s_fnZacWelcome   = h ? (fZAC_DrawStyledWelcomeText)(uintptr_t)GetProcAddress(h, "ZAC_DrawStyledWelcomeText") : NULL;
+    }
+}
+
 static void FC hk_draw_widget_proxy(void *w, void *g)
 {
     if (!w) return;
@@ -1144,12 +1283,9 @@ static void FC hk_draw_widget_proxy(void *w, void *g)
     fWidgetDraw fnDraw = vt ? (fWidgetDraw)vt[zrh_vt_draw()] : NULL;
     if (!fnDraw) return;
 
-    if (g && IsActivePopupDialogWidget(w)) {
-        int saved_clip[4];
-        int *clip = zrh_gfx_clip(g);
-        memcpy(saved_clip, clip, sizeof(saved_clip));
-        int full_w = g_W > 0 ? g_W : TARGET_W;
-        int full_h = g_H > 0 ? g_H : TARGET_H;
+    int full_w = g_W > 0 ? g_W : TARGET_W;
+    int full_h = g_H > 0 ? g_H : TARGET_H;
+    if (g) {
         void *img = *(void **)((char *)g + 4);
         if (img && !IsBadReadPtr(img, zhu_img_min_bytes())) {
             int iw = zhu_img_width(img);
@@ -1159,16 +1295,38 @@ static void FC hk_draw_widget_proxy(void *w, void *g)
                 full_h = ih;
             }
         }
+    }
+
+    if (g && IsActivePopupDialogWidget(w)) {
+        int saved_clip[4];
+        int *clip = zrh_gfx_clip(g);
+        memcpy(saved_clip, clip, sizeof(saved_clip));
         clip[0] = 0;
         clip[1] = 0;
         clip[2] = full_w;
         clip[3] = full_h;
         fnDraw(w, g);
         memcpy(clip, saved_clip, sizeof(saved_clip));
-        return;
+    } else {
+        fnDraw(w, g);
     }
 
-    fnDraw(w, g);
+    if (g && w == g_zac_toast_anchor && !g_zac_toast_drawn_frame && s_fnZacDrawToast) {
+        g_zac_toast_drawn_frame = 1;
+        int saved_clip[4];
+        int *clip = zrh_gfx_clip(g);
+        memcpy(saved_clip, clip, sizeof(saved_clip));
+        int saved_tx = zrh_gfx_get_trans_x(g);
+        int saved_ty = zrh_gfx_get_trans_y(g);
+        zrh_gfx_set_trans(g, 0, 0);
+        clip[0] = 0;
+        clip[1] = 0;
+        clip[2] = full_w;
+        clip[3] = full_h;
+        s_fnZacDrawToast(g);
+        zrh_gfx_set_trans(g, saved_tx, saved_ty);
+        memcpy(clip, saved_clip, sizeof(saved_clip));
+    }
 }
 
 static int Unclip(void *wm, Saved *sv, int max)
@@ -1259,6 +1417,23 @@ static unsigned char hk_drawscreen_impl(void *wm)
     unsigned char r = 0;
     CollectAndPromotePopupDialogs(wm);
     n = Unclip(wm, sv, 512);
+    zrh_ensure_zac_exports();
+    g_zac_toast_anchor = NULL;
+    g_zac_toast_drawn_frame = 0;
+    if (s_fnZacHasToast && s_fnZacHasToast() && wm) {
+        unsigned *sent = zrh_wm_list_head(wm), *nd;
+        int guard = 0;
+        int off_dirty = zrh_off_dirty();
+        int off_vis   = zrh_off_visible();
+        if (sent) {
+            for (nd = (unsigned *)sent[0]; nd && nd != sent && guard < MAX_WM_WIDGETS; nd = (unsigned *)nd[0], guard++) {
+                char *w = *(char **)(nd + 2);
+                if (!w || !w[off_vis]) continue;
+                w[off_dirty] = 1;
+                g_zac_toast_anchor = w;
+            }
+        }
+    }
     if (P && P->drawscreen) {
         if (zrh_is_steam()) {
             __asm__ volatile (
@@ -1371,6 +1546,16 @@ static void ResolveTargetFromPE(void) {
     if (P && P->target_w >= 480 && P->target_h >= 320) {
         s_target_w = (int)P->target_w;
         s_target_h = (int)P->target_h;
+    }
+    if (s_target_w != 640 || s_target_h != 480) {
+        char gdir[MAX_PATH] = {0};
+        zuma_get_game_dir(gdir, MAX_PATH);
+        if (!zhu_has_customres_assets_in_dir(gdir)) {
+            LogF("[ZRES] imagescustomres/ not present -> auto-fallback to native 640x480 (mod images/ only; PE target was %dx%d).",
+                 s_target_w, s_target_h);
+            s_target_w = 640;
+            s_target_h = 480;
+        }
     }
 }
 
@@ -2353,6 +2538,8 @@ static void THISCALL hk_DrawMMSunFace(void *g, void *img, int x, int y) {
 static void THISCALL hk_DrawMMWelcomeText(void *g, void *str, int x, int y) {
     if (!g_layout.mm_welcome_visible) return;
     EnsureGraphicsFns();
+    zrh_ensure_zac_exports();
+    if (s_fnZacWelcome && s_fnZacWelcome(g, str, x, y)) return;
     if (g_pfnDrawString) g_pfnDrawString(g, str, x, y);
 }
 
@@ -4180,71 +4367,8 @@ __attribute__((naked)) static void hk_safe_redraw_asm(void) {
     );
 }
 
-static const char s_zrh_res_extra[] = "properties\\resources_extra.xml";
-
-static void RedirectResourceManifest(void) {
-    if (GetFileAttributesA(s_zrh_res_extra) == INVALID_FILE_ATTRIBUTES) return;
-    HMODULE hExe = GetModuleHandleA(NULL);
-    if (!hExe) return;
-    if (!zrh_is_vc80()) {
-        uint32_t *pMov  = (uint32_t *)((char *)hExe + 0x6E3CC);
-        uint32_t *pPush = (uint32_t *)((char *)hExe + 0x6E3F4);
-        DWORD old_prot;
-        if (VirtualProtect(pMov, sizeof(uint32_t), PAGE_EXECUTE_READWRITE, &old_prot)) {
-            *pMov = (uint32_t)s_zrh_res_extra;
-            VirtualProtect(pMov, sizeof(uint32_t), old_prot, &old_prot);
-        }
-        if (VirtualProtect(pPush, sizeof(uint32_t), PAGE_EXECUTE_READWRITE, &old_prot)) {
-            *pPush = (uint32_t)s_zrh_res_extra;
-            VirtualProtect(pPush, sizeof(uint32_t), old_prot, &old_prot);
-        }
-        LogF("[ZRH] Redirected properties\\resources.xml -> %s", s_zrh_res_extra);
-        return;
-    }
-
-    char *base = (char *)hExe;
-    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
-    IMAGE_NT_HEADERS *nt  = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
-    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
-    static const char *const kOrigPaths[2] = { "properties\\resources.xml", "properties/resources.xml" };
-    uint32_t orig_va = 0;
-    for (WORD s = 0; s < nt->FileHeader.NumberOfSections && !orig_va; s++) {
-        if (sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE) continue;
-        DWORD sz = sec[s].Misc.VirtualSize ? sec[s].Misc.VirtualSize : sec[s].SizeOfRawData;
-        const char *data = base + sec[s].VirtualAddress;
-        for (int k = 0; k < 2 && !orig_va; k++) {
-            size_t len = strlen(kOrigPaths[k]) + 1u;
-            if (sz < len) continue;
-            for (DWORD i = 0; i <= sz - len; i++) {
-                if (memcmp(data + i, kOrigPaths[k], len) == 0) {
-                    orig_va = (uint32_t)(uintptr_t)(data + i);
-                    break;
-                }
-            }
-        }
-    }
-    if (!orig_va) return;
-
-    int patched = 0;
-    for (WORD s = 0; s < nt->FileHeader.NumberOfSections; s++) {
-        if (!(sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
-        DWORD sz = sec[s].Misc.VirtualSize ? sec[s].Misc.VirtualSize : sec[s].SizeOfRawData;
-        uint8_t *code = (uint8_t *)(base + sec[s].VirtualAddress);
-        for (DWORD i = 0; i + 5 <= sz; i++) {
-            if ((code[i] == 0x68 || code[i] == 0xB8 || code[i] == 0xB9 || code[i] == 0xBA ||
-                 code[i] == 0xBB || code[i] == 0xBE || code[i] == 0xBF) &&
-                *(uint32_t *)(code + i + 1) == orig_va) {
-                DWORD old_prot;
-                if (VirtualProtect(code + i + 1, sizeof(uint32_t), PAGE_EXECUTE_READWRITE, &old_prot)) {
-                    *(uint32_t *)(code + i + 1) = (uint32_t)(uintptr_t)s_zrh_res_extra;
-                    VirtualProtect(code + i + 1, sizeof(uint32_t), old_prot, &old_prot);
-                    patched++;
-                }
-            }
-        }
-    }
-    LogF("[ZRH] Redirected properties\\resources.xml (VC80 orig=0x%08X sites=%d) -> %s", orig_va, patched, s_zrh_res_extra);
-}
+/* Dual-manifest merging (properties\resources.xml + properties\resources_extra.xml)
+ * is handled via KERNEL32 IAT virtual XML merger in zuma_res_merger.h. */
 
 /* Dynamic Engine Extraction via Unique Bytecode Attributes (Zero Hardcoded Addresses) */
 static void InitEngineDefaultsFromMemory(void) {
@@ -4516,7 +4640,7 @@ static void ApplyUIPatches(void) {
     if (s_ui_patched) return;
     s_ui_patched = 1;
 
-    RedirectResourceManifest();
+    zuma_install_res_merger_hook("ZRH", LogF);
     InstallFillRectHook();
 
     const int is_vc80 = zrh_is_vc80();
@@ -7196,6 +7320,29 @@ __declspec(dllexport) void __cdecl ZRH_GameToScreenCoords(int gx, int gy, int *s
     if (sy) *sy = gy + oy;
 }
 
+__declspec(dllexport) void __cdecl ZRH_DrawOutscreenBorders(void *g, int W, int H, int clip_xo, int clip_yo, int vis_w, int vis_h)
+{
+    if (!g || W <= 0 || H <= 0) return;
+    int saved_clip[4];
+    int *clip = zrh_gfx_clip(g);
+    memcpy(saved_clip, clip, sizeof(saved_clip));
+    int saved_tx = zrh_gfx_get_trans_x(g);
+    int saved_ty = zrh_gfx_get_trans_y(g);
+    zrh_gfx_set_trans(g, 0, 0);
+    clip[0] = 0; clip[1] = 0; clip[2] = W; clip[3] = H;
+    int *col = zrh_gfx_color(g);
+    col[0] = 0; col[1] = 0; col[2] = 0; col[3] = 255;
+    if (clip_xo > 0) FillBlack((unsigned char *)g, 0, 0, clip_xo, H);
+    if (W > clip_xo + vis_w) FillBlack((unsigned char *)g, clip_xo + vis_w, 0, W - (clip_xo + vis_w), H);
+    if (clip_yo > 0) FillBlack((unsigned char *)g, clip_xo, 0, vis_w, clip_yo);
+    if (H > clip_yo + vis_h) FillBlack((unsigned char *)g, clip_xo, clip_yo + vis_h, vis_w, H - (clip_yo + vis_h));
+    if (clip_xo > 0 || clip_yo > 0) {
+        DrawOutscreenBorders(g, W, H, clip_xo, clip_yo, vis_w, vis_h);
+    }
+    zrh_gfx_set_trans(g, saved_tx, saved_ty);
+    memcpy(clip, saved_clip, sizeof(saved_clip));
+}
+
 __declspec(dllexport) int __cdecl ZRH_IsFullscreen(void)
 {
     HMODULE hDisp = GetModuleHandleA("zumadisplay.dll");
@@ -7206,14 +7353,19 @@ __declspec(dllexport) int __cdecl ZRH_IsFullscreen(void)
 
 __declspec(dllexport) void __cdecl ZRH_GetDimensions(int *w, int *h)
 {
-    if (w) *w = TARGET_W;
-    if (h) *h = TARGET_H;
+    if (w) *w = (g_W > 0) ? g_W : TARGET_W;
+    if (h) *h = (g_H > 0) ? g_H : TARGET_H;
 }
 
 __declspec(dllexport) void __cdecl ZRH_ApplyPatches(void)
 {
     InitResolutionState();
     ApplyUIPatches();
+}
+
+__declspec(dllexport) void __cdecl ZRH_PreloadAssets(void *app)
+{
+    InitOutscreenImagesForApp(app);
 }
 
 /* ========================================================

@@ -462,7 +462,8 @@ static const struct {
     { 140, "zumaerrorreport.dll" },
     { 141, "zumaextraskin.dll"   },
     { 142, "zumacustompath.dll"  },
-    { 143, "zumacolorramp.dll"   }
+    { 143, "zumacolorramp.dll"   },
+    { 144, "zumaachievement.dll" }
 };
 
 static bool dir_exists_unlocked(const char *path) {
@@ -6111,8 +6112,8 @@ static void declare_modal_card_contents_unlocked(const zc_palette_t *th, float m
                                 ? "Any W x H Resolution, Dynamic Widescreen UI Layout, 32-bit RGBA"
                                 : "Any W x H Resolution, Universal WebP Loader & Player, Stacked Overlays, 32-bit RGBA",
                             s_ui.is_lite
-                                ? "17 Active DLLs: zumadllchecker, zumaextracolor (12-Ball Colors), zumaextracurve (4-10 Curves), zumapriority, zumablends (33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr, zumaextraoption, zumacolorblind, zumaerrorreport, zumaextraskin, zumacustompath, zumacolorramp.\n(Omitted in Lite: zumawebploader, zumawebpplayer, zumaoverlay, zumatransition)"
-                                : "21 Active DLLs: zumadllchecker, zumaextracolor, zumaextracurve, zumapriority, zumablends (33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr, zumawebploader, zumawebpplayer, zumaoverlay, zumatransition, zumaextraoption, zumacolorblind, zumaerrorreport, zumaextraskin, zumacustompath, zumacolorramp",
+                                ? "18 Active DLLs: zumadllchecker, zumaextracolor (12-Ball Colors), zumaextracurve (4-10 Curves), zumapriority, zumablends (33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr, zumaextraoption, zumacolorblind, zumaerrorreport, zumaextraskin, zumacustompath, zumacolorramp, zumaachievement.\n(Omitted in Lite: zumawebploader, zumawebpplayer, zumaoverlay, zumatransition)"
+                                : "22 Active DLLs: zumadllchecker, zumaextracolor, zumaextracurve, zumapriority, zumablends (33 Affinity Blends), zumacustommap, zumacplxcredit, zumatestingkit, zumadisplay, zumareshandler, zumapathattr, zumawebploader, zumawebpplayer, zumaoverlay, zumatransition, zumaextraoption, zumacolorblind, zumaerrorreport, zumaextraskin, zumacustompath, zumacolorramp, zumaachievement",
                             "GPLv3 License (Copyleft Open Source)",
                             "Copyright (c) 2026 Rizky Bayuu. All rights reserved."
                         };

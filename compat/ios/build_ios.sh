@@ -24,7 +24,7 @@ if [ "$EDITION" = "lite" ]; then
         "zumadllchecker.dll" "zumacustommap.dll" "zumacplxcredit.dll" "zumatestingkit.dll"
         "zumadisplay.dll" "zumareshandler.dll" "zumapriority.dll" "zumablends.dll"
         "zumapathattr.dll" "zumaextraoption.dll" "zumacolorblind.dll" "zumaerrorreport.dll"
-        "zumaextraskin.dll" "zumacustompath.dll" "zumacolorramp.dll"
+        "zumaextraskin.dll" "zumacustompath.dll" "zumacolorramp.dll" "zumaachievement.dll"
         "zumaextracurve.dll" "zumaextracolor.dll"
     )
 else
@@ -34,7 +34,7 @@ else
         "zumadllchecker.dll" "zumacustommap.dll" "zumacplxcredit.dll" "zumatestingkit.dll"
         "zumadisplay.dll" "zumareshandler.dll" "zumapriority.dll" "zumablends.dll"
         "zumapathattr.dll" "zumaextraoption.dll" "zumacolorblind.dll" "zumaerrorreport.dll"
-        "zumaextraskin.dll" "zumacustompath.dll" "zumacolorramp.dll"
+        "zumaextraskin.dll" "zumacustompath.dll" "zumacolorramp.dll" "zumaachievement.dll"
         "zumawebploader.dll" "zumawebpplayer.dll" "zumaoverlay.dll" "zumatransition.dll"
         "zumaextracurve.dll" "zumaextracolor.dll"
     )

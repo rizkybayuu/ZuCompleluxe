@@ -148,6 +148,12 @@ if errorlevel 1 (
     if "%~1"=="" pause
     exit /b 1
 )
+gcc.exe -m32 -O2 -mstackrealign -s -shared -Wall -Werror=int-conversion -Isrc -o "bin\modules\zumaachievement.dll" "src\zumaachievement.c" "src\zumaachievement.def" -static -lgdi32 -luser32 -lkernel32 -ladvapi32 -Wl,--kill-at -Wl,--enable-stdcall-fixup
+if errorlevel 1 (
+    echo [ERROR] Sidecar build failed: zumaachievement.dll
+    if "%~1"=="" pause
+    exit /b 1
+)
 gcc.exe -m32 -O2 -mstackrealign -s -shared -Wall -Werror=int-conversion -Isrc -Ibuilder\libwebp\include -o "bin\modules\zumawebploader.dll" "src\zumawebploader.c" "src\zumawebp_player.c" "src\zumawebploader.def" -static builder\libwebp\lib\libwebpdemux.a builder\libwebp\lib\libwebpdecoder.a -lm -Wl,--kill-at -Wl,--enable-stdcall-fixup
 if errorlevel 1 (
     echo [ERROR] Sidecar build failed: zumawebploader.dll
@@ -175,7 +181,7 @@ if errorlevel 1 (
 
 if exist ".build\staged_modules" rd /s /q ".build\staged_modules"
 mkdir ".build\staged_modules"
-for %%M in (zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextracurve zumaextracolor zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumaerrorreport zumaextraskin zumacustompath zumacolorramp) do (
+for %%M in (zumadllchecker zumawebploader zumawebpplayer zumaoverlay zumatransition zumaextracurve zumaextracolor zumacustommap zumacplxcredit zumatestingkit zumadisplay zumareshandler zumapriority zumablends zumapathattr zumaextraoption zumacolorblind zumaerrorreport zumaextraskin zumacustompath zumacolorramp zumaachievement) do (
     .build\zc_zdll_pack.exe stage "bin\modules\%%M.dll" ".build\staged_modules\%%M.dll"
     if errorlevel 1 (
         echo [ERROR] Failed to stage module: %%M.dll
@@ -224,6 +230,7 @@ gcc.exe -O2 -g0 -static -mwindows -fno-asynchronous-unwind-tables -fno-unwind-ta
     src\app\zc_asset_patcher.c ^
     src\app\zc_image_scaler.c ^
     src\app\zc_proc_assets.c ^
+    src\app\zc_ach_assets.c ^
     !BEARSSL_OBJS! ^
     .build\zucompleluxe_res.o ^
     -o "ZuCompleluxe.exe" ^
