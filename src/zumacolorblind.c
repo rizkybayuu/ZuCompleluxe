@@ -39,6 +39,8 @@
 #include "zuma_hook_util.h"
 #include "zuma_conf_path.h"
 #include "zuma_alg_synth.h"
+#include "zc_tiny_inflate.h"
+#include "zcb_embedded_symbols.h"
 
 /* ------------------------------ Typedefs ------------------------------ */
 
@@ -1040,8 +1042,35 @@ static volatile LONG s_zcb_in_synth = 0;
 
 static ZasImageLibImg *zcb_synth_symbol_sheet(int cw, int ch)
 {
-    ZasImageLibImg *img = zas_alloc_image(12 * cw, ch, logf_);
+    const unsigned char *zdata = NULL;
+    size_t zlen = 0, raw_len = 0;
+    int ew = 12 * cw, eh = ch;
+    if (cw == 32 && ch == 32) {
+        zdata = k_zcb_sym_384x32_z; zlen = ZCB_SYM_Z_LEN; raw_len = ZCB_SYM_RAW_LEN;
+    } else if (cw == 15 && ch == 15) {
+        zdata = k_zcb_dotsym_180x15_z; zlen = ZCB_DOTSYM_Z_LEN; raw_len = ZCB_DOTSYM_RAW_LEN;
+    }
+
+    ZasImageLibImg *img = zas_alloc_image(ew, eh, logf_);
     if (!img) return NULL;
+
+    if (zdata && raw_len == (size_t)ew * (size_t)eh) {
+        uint8_t *raw = (uint8_t *)malloc(raw_len);
+        if (raw) {
+            size_t out_n = raw_len;
+            if (zc_zlib_uncompress(raw, &out_n, zdata, zlen) == 0 && out_n == raw_len) {
+                for (size_t i = 0; i < raw_len; ++i) {
+                    uint8_t v = raw[i];
+                    img->mBits[i] = ((uint32_t)v << 24) | ((uint32_t)v << 16) | ((uint32_t)v << 8) | (uint32_t)v;
+                }
+                free(raw);
+                logf_("Loaded embedded official symbol sheet %dx%d (%dpx cells)", ew, eh, cw);
+                return img;
+            }
+            free(raw);
+        }
+    }
+
     double aa = (cw <= 16) ? 0.16 : 0.08;
     for (int c = 0; c < 12; ++c) {
         for (int y = 0; y < ch; ++y) {
@@ -1078,16 +1107,16 @@ static void * __cdecl hk_zcb_ImageLibGetImage(void *msvc_str, int look_for_alpha
 
     ZasImageLibImg *out = NULL;
     if (strcmp(stem, "basymbol") == 0 || strcmp(stem, "_basymbol") == 0) {
-        out = zas_try_load_cached(orig, stem, look_for_alpha);
+        out = zas_try_load_cached(orig, "_baSymbol", look_for_alpha);
         if (!out) {
             out = zcb_synth_symbol_sheet(32, 32);
-            if (out) zas_save_cached_image(stem, out, logf_);
+            if (out) zas_save_cached_image_ex("_baSymbol", out, 1, logf_);
         }
     } else if (strcmp(stem, "badotsymbol") == 0 || strcmp(stem, "_badotsymbol") == 0) {
-        out = zas_try_load_cached(orig, stem, look_for_alpha);
+        out = zas_try_load_cached(orig, "_baDotSymbol", look_for_alpha);
         if (!out) {
             out = zcb_synth_symbol_sheet(15, 15);
-            if (out) zas_save_cached_image(stem, out, logf_);
+            if (out) zas_save_cached_image_ex("_baDotSymbol", out, 1, logf_);
         }
     }
 
