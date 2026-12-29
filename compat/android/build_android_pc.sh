@@ -79,7 +79,7 @@ done
 
 BUILD_BASE="$SCRIPT_DIR/build"
 WORK_BASE="${ANDROID_WORK_BASE:-/tmp/zc_android_pc_work}"
-APP_VERSION="${APP_VERSION:-v0.9.0.1}"
+APP_VERSION="${APP_VERSION:-v0.9.1}"
 TOOLS_DIR="$WORK_BASE/tools"
 KEYSTORE="${ANDROID_RELEASE_KEYSTORE:-$CROSS_ROOT/zucompleluxe-release.keystore}"
 KEY_ALIAS="${ANDROID_KEY_ALIAS:-zucompleluxe}"
@@ -505,6 +505,15 @@ lite_po_files = [
     "images/_ach_card_trophies_6x1_sheet.jpg",
     "images/ach_reward_icons_40.jpg",
     "images/_ach_reward_icons_40.jpg",
+    "images/ach_mm_trophies_6x3_sheet.jpg",
+    "images/_ach_mm_trophies_6x3_sheet.jpg",
+    "images/ach_vfx_bomb.jpg", "images/_ach_vfx_bomb.jpg",
+    "images/ach_vfx_combo.jpg", "images/_ach_vfx_combo.jpg",
+    "images/ach_vfx_end_trail.jpg", "images/_ach_vfx_end_trail.jpg",
+    "images/ach_vfx_laser.jpg", "images/_ach_vfx_laser.jpg",
+    "images/ach_vfx_path_start.jpg", "images/_ach_vfx_path_start.jpg",
+    "images/ach_vfx_pop.jpg", "images/_ach_vfx_pop.jpg",
+    "images/ach_vfx_trail.jpg", "images/_ach_vfx_trail.jpg",
     "images/ach_reward_icons_locked_40.jpg",
     "images/_ach_reward_icons_locked_40.jpg",
     "images/ach_frog_emerald.jpg", "images/_ach_frog_emerald.jpg",

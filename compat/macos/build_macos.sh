@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-VERSION="v0.9.0.1"
+VERSION="v0.9.1"
 EDITION="full"
 ARCH_MODE="$(uname -m)"
 MAKE_ARCHIVE=1
@@ -98,6 +98,14 @@ if [ -d "$REPO_ROOT/assets/patch-only" ]; then
 fi
 if [ "$EDITION" = "full" ] && [ -d "$REPO_ROOT/assets/full-game" ]; then
     cp -Rf "$REPO_ROOT/assets/full-game" "$RES_DIR/assets/full-game"
+elif [ "$EDITION" = "lite" ]; then
+    if [ -d "$REPO_ROOT/.build/lite_fullgame" ] && [ -f "$REPO_ROOT/.build/lite_fullgame/levels/levels.xml" ]; then
+        cp -Rf "$REPO_ROOT/.build/lite_fullgame" "$RES_DIR/assets/full-game"
+    elif [ -d "$REPO_ROOT/assets/full-game" ]; then
+        cp -Rf "$REPO_ROOT/assets/full-game" "$RES_DIR/assets/full-game"
+        rm -rf "$RES_DIR/assets/full-game/imagescustomres/transitions"
+        find "$RES_DIR/assets/full-game" -type f -iname "*.webp" -delete
+    fi
 fi
 for m in "${MODULES[@]}"; do
     if [ -f "$REPO_ROOT/bin/modules/$m" ]; then
