@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ZuCompleluxe
-    VERSION 0.9.1
+    VERSION 0.9.2
     DESCRIPTION "ZuCompleluxe - Reverse-Engineering & Standalone Patcher Framework for Zuma Deluxe"
     LANGUAGES C RC
 )
@@ -17,7 +17,8 @@ endif()
 option(ZUCOMPLELUXE_BUILD_SIDECARS "Build 32-bit sidecar DLL modules into bin/modules/" ON)
 set(ZUCOMPLELUXE_TARGET_W "1200" CACHE STRING "Default custom viewport width")
 set(ZUCOMPLELUXE_TARGET_H "675" CACHE STRING "Default custom viewport height")
-set(ZUCOMPLELUXE_VERSION_STR "v0.9.1" CACHE STRING "Embedded sidecar version string")
+unset(ZUCOMPLELUXE_VERSION_STR CACHE)
+set(ZUCOMPLELUXE_VERSION_STR "v${PROJECT_VERSION}")
 
 include(cmake/sources.cmake)
 
@@ -139,6 +140,7 @@ if(ZUCOMPLELUXE_BUILD_SIDECARS)
     target_include_directories(zumacolorblind PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     zc_add_sidecar_dll(zumaerrorreport "${ZC_MODULES_OUT}"
         SOURCES src/zumaerrorreport.c src/zumaerrorreport.def res/zumaerrorreport.rc
+        DEFS "ZUCOMPLELUXE_VERSION=\"${ZUCOMPLELUXE_VERSION_STR}\""
         LIBS user32 gdi32 shell32 advapi32 kernel32
     )
     target_include_directories(zumaerrorreport PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

@@ -46,6 +46,8 @@ int    ZWL_API __stdcall ZWL_ResolvePath(const char *req_name, char *out_path, s
 int    ZWL_API __stdcall ZWL_QueryByImage(const void *dd_img, ZWL_ImageInfo *out_info);
 int    ZWL_API __stdcall ZWL_Subscribe(ZWL_EventCallback cb, void *userdata);
 void   ZWL_API __stdcall ZWL_Unsubscribe(ZWL_EventCallback cb, void *userdata);
+void   ZWL_API __cdecl   ZWL_PushBypassCustomres(void);
+void   ZWL_API __cdecl   ZWL_PopBypassCustomres(void);
 
 #ifdef __cplusplus
 }

@@ -34,6 +34,33 @@ typedef void  (__attribute__((thiscall)) *ZWL_DDImgDtorFn)(void *self);
 /* ------------------------------ Logging ------------------------------ */
 
 static int s_log_count = 0;
+static DWORD g_zwl_tls_bypass_customres = TLS_OUT_OF_INDEXES;
+
+void ZWL_API __cdecl ZWL_PushBypassCustomres(void)
+{
+    if (g_zwl_tls_bypass_customres == TLS_OUT_OF_INDEXES) {
+        DWORD slot = TlsAlloc();
+        if (slot != TLS_OUT_OF_INDEXES) {
+            if (InterlockedCompareExchange((volatile LONG *)&g_zwl_tls_bypass_customres, (LONG)slot, (LONG)TLS_OUT_OF_INDEXES) != (LONG)TLS_OUT_OF_INDEXES) {
+                TlsFree(slot);
+            }
+        }
+    }
+    if (g_zwl_tls_bypass_customres != TLS_OUT_OF_INDEXES) {
+        uintptr_t depth = (uintptr_t)TlsGetValue(g_zwl_tls_bypass_customres);
+        TlsSetValue(g_zwl_tls_bypass_customres, (LPVOID)(depth + 1u));
+    }
+}
+
+void ZWL_API __cdecl ZWL_PopBypassCustomres(void)
+{
+    if (g_zwl_tls_bypass_customres != TLS_OUT_OF_INDEXES) {
+        uintptr_t depth = (uintptr_t)TlsGetValue(g_zwl_tls_bypass_customres);
+        if (depth > 0u) {
+            TlsSetValue(g_zwl_tls_bypass_customres, (LPVOID)(depth - 1u));
+        }
+    }
+}
 
 static void logf_(const char *fmt, ...)
 {
@@ -140,7 +167,9 @@ int ZWL_API __stdcall ZWL_ResolvePath(
         out_canon_stem[stem_cap - 1] = 0;
     }
 
-    int customres_active = (GetModuleHandleA("zumareshandler.dll") != NULL);
+    int bypass_customres = (g_zwl_tls_bypass_customres != TLS_OUT_OF_INDEXES &&
+                            TlsGetValue(g_zwl_tls_bypass_customres) != NULL);
+    int customres_active = (!bypass_customres && GetModuleHandleA("zumareshandler.dll") != NULL);
 
     /* 1. If explicit file exists with .webp suffix, accept directly unless imagescustomres has an override */
     if (customres_active && _strnicmp(stem, "images/", 7) == 0) {
@@ -731,10 +760,19 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID r)
 {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hinst);
+        if (g_zwl_tls_bypass_customres == TLS_OUT_OF_INDEXES) {
+            g_zwl_tls_bypass_customres = TlsAlloc();
+        }
         install_hooks();
         logf_("zumawebploader.dll loaded (Universal .webp->.png->.jpg->.gif Loader active)");
     } else if (reason == DLL_PROCESS_DETACH) {
-        if (r == NULL) uninstall_hooks();
+        if (r == NULL) {
+            uninstall_hooks();
+            if (g_zwl_tls_bypass_customres != TLS_OUT_OF_INDEXES) {
+                TlsFree(g_zwl_tls_bypass_customres);
+                g_zwl_tls_bypass_customres = TLS_OUT_OF_INDEXES;
+            }
+        }
     }
     return TRUE;
 }

@@ -5,3 +5,5 @@ EXPORTS
     ZWL_QueryByImage
     ZWL_Subscribe
     ZWL_Unsubscribe
+    ZWL_PushBypassCustomres
+    ZWL_PopBypassCustomres

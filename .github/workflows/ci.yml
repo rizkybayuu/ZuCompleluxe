@@ -138,7 +138,7 @@ jobs:
   build-macos:
     name: macOS - Cocoa/OpenGL App Bundle
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 30
     needs: build-and-verify
     steps:
       - name: Checkout repository
