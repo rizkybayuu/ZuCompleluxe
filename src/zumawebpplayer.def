@@ -9,3 +9,4 @@ EXPORTS
     ZWP_SetSlotFrame
     ZWP_SetSlotPaused
     ZWP_DecodeFrameOntoWork
+    ZWP_CopyOrFlattenToDst

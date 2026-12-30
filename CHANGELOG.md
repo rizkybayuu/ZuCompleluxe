@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v0.9.3] - 2026-12-30
+
+### Added
+- **Sidecar #24 - Loading-Screen Tips Popup (`zumapopup.dll`)**:
+  - Added a 9-slice stone `dialogbox` tips popup during the loading screen with delayed appearance, randomized tips, hover-pause, `<` / `>` / `X` controls, gold countdown timer bar, and a collapsible `? TIPS` Cancun pill at the top-right corner on both 16:9 and 4:3 layouts.
+  - Made panel geometry, frame scale, button dimensions, timing (`delayMs`, `durationMs`), and `? TIPS` pill coordinates fully configurable via `<LoadingPopup>` in `properties/layout.xml`.
+  - Added automatic sprite visual-bounds detection (`detect_btn_visual_bounds`) with adaptive 3-slice rendering and optical centering for both tall Vanilla/Compleluxe buttons (`vis_h=38`) and compact mod button skins (`vis_h <= 34`).
+- **Android & iOS Synchronous Native Crash Catcher & Error Report UI (`zuma_runner_jni.c`, `zc_win32_native.{h,c}`, `zc_ios_glview.m`)**:
+  - Installed ART `libsigchain`-safe synchronous signal handlers (`SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL`) with `sigaltstack` and `sigsetjmp` on both the Android main emulator thread and worker pthreads (chaining non-emulator/Java signals to prior handlers).
+  - Extracts live ARM64 AOT guest registers (`EAX..EDI`, `EIP`, guest fault VA, faulting module + RVA), writes `crash.txt`, and surfaces the native `showErrorReportDialog` UI instead of silently force-closing.
+  - Added pure-POSIX synchronous fault capture (`SIGSEGV`/`SIGBUS`/`SIGFPE`/`SIGILL` + `sigaltstack` + `sigsetjmp`) and native `UIAlertController` crash dialog (with Copy Crash Log) on iOS (`zc_ios_glview.m`).
+- **Android ADPF Performance Hinting (`zuma_runner_jni.c`)**:
+  - Dynamically loads `APerformanceHintManager` from `libandroid.so` (API 33+) on the emulator thread with a `16.67 ms` frame target so Android EAS schedules heavy 1200x675 gameplay onto big cores.
+- **Documentation (`docs/`)**:
+  - Added complete `docs/achievement_system_specification.md` (15 exports, CPU/SIMD procedural rendering & Prismatic/Cosmic `mBits` math, 6 baked VFX canvases, 7 strips, 5 titles, 3 mutators, 1200x675 Trophy Card, `ZacSaveFile` v2, and `layout.xml` schema), updated `docs/sidecar_dll_overview.md` (`24` Full / `20` Lite modules with `ImageBase` map), and cross-linked `docs/achievement_system_roadmap.md` Section 6.
+
+### Changed
+- **ARM64 / Native Runtime Performance Overhaul (`ZC_AOT_BUNDLE_VERSION = 7`)**:
+  - Replaced MinGW `__thread` (`__emutls_get_address` + spinlock) TLS storms in `zumawebpplayer.c` and `zumaoverlay.c` with native Win32 TLS / static fast-paths and fast-exit guards when `AnimatedWebP=0` or `g_total_parents == 0`.
+  - Separated colliding preferred `ImageBase` addresses across sidecar DLLs (`zumablends.dll`, `zumacolorramp.dll`, `zumaextraadv.dll`, `zumapopup.dll`) so 100% of sidecar DLLs load without relocation and execute full AOT code.
+  - Extended `zc_aot_compiler.c` with PE `.reloc` (`IMAGE_REL_BASED_HIGHLOW`) auto-seeding for naked asm stubs, `0x53`/`0x52` prologues (`56 53`, `51 52`), `8B 41` thunks, and post-trampoline resume targets; added native ARM64 `0xF7 /4,/5,/6,/7` (`MUL`/`IMUL`/`DIV`/`IDIV`) and x86_64 `0xF7 /4,/5` emitters.
+  - Added native ARM64 `hook_BgStars_UpdateLoop` (`0x00412201`, eliminating ~1.89M interpreted instructions/30 frames on `Background::Update`).
+  - Added `DDImage` (`va_dd_img_vt`) support in `MemoryImage::Blt`/`FillRect`/`StretchBlt`/`BltRotated`, ARM64 NEON paths for `pal8` `NormalBlt`, `StretchBlt`, and `axis0` `BltRotated` (including fast shadow darkening), plus native ARM64 NEON `ZWP_CopyOrFlattenToDst` hooking for WebP main and worker threads.
+  - Moved BGRA->RGBA swizzling into the OpenGL ES fragment shader (`.bgr`) with double-buffered framebuffer swaps and synchronized `MSVCRT.DLL!strncat` across all runtimes.
+  - Added 2-slot `s_cached_wpm[2]` pointer caching and fast early-returns in `zumapathattr.dll` (`CalcAvgRotation`/`CalcPerp`).
+
+### Fixed
+- **Achievement Path-Trail CPU Bug (`zumaachievement.c`)**: Fixed `clear_path_trail_kind()` zeroing ~64 KB of empty trail slots every 100 Hz tick (`kind == 0`), adding `.active` gating, dirty-flag tracking, and `(board, state)` sync caching.
+- **`WayPointMgr::CalcPerp` Crash Guard (`0x004074B4`, `zumapathattr.dll`)**: Added empty/OOB waypoint guards across `CalcPerp`, `CalcAvgRotation`, `GetPerp`, and `GetRot` preventing `0xC0000005` access violations.
+- **Module Checker Parity**: Synchronized all `24` Full sidecars (including `zumaextraadv.dll` and `zumapopup.dll`) across Windows, Linux, Android, macOS, and iOS checker UIs.
+- **Android & iOS Screen Recording, Discord Streaming & Game Mode**: Removed separate `taskAffinity`/`singleTask` and forced display-mode switching on Android `ZumaRunnerActivity`, moved emulator sleep to `onStop()`/`onStart()`, added `FLAG_KEEP_SCREEN_ON`, EGL swap recovery, 15 Hz idle keep-alive re-present, AAudio `AAUDIO_ALLOW_CAPTURE_BY_ALL` + async error reopen, Android `appCategory="game"` / `@xml/game_mode_config`, and iOS `AVAudioSessionCategoryPlayback` (`MixWithOthers`) + `GCSupportsGameMode`/`LSSupportsGameMode`.
+- **Unblocked Top-Edge Buttons, Back Key & Touch Click Semantics**: Upgraded Android insets (`WindowInsetsController` + `SHORT_EDGES` + fallback padding) and iOS edge deferral so system bars never block top-edge `BACK`/`REWARDS`/`CARD` buttons; mapped non-gameplay `KEYCODE_BACK` to `VK_ESCAPE`; refined touch input to hover on press and emit left-click on short release (420 ms long-press / 2-finger tap right-click without post-long-press double-click spam); added 6-gesture in-game parity on iOS and 420 ms long-press right-click in Launcher/Patcher/Checker UIs.
+
 ## [v0.9.2] - 2026-12-29
 
 ### Fixed

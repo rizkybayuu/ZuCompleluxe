@@ -459,8 +459,39 @@ typedef struct LastLoadMeta {
 } LastLoadMeta;
 
 #define MAX_LOAD_DEPTH 8
-static __thread LastLoadMeta t_load_stack[MAX_LOAD_DEPTH];
-static __thread int t_load_depth = 0;
+#define MAX_LOAD_THREADS 4
+typedef struct LoadThreadSlot {
+    volatile LONG tid;
+    LastLoadMeta  stack[MAX_LOAD_DEPTH];
+    int           depth;
+} LoadThreadSlot;
+
+static LoadThreadSlot s_load_slots[MAX_LOAD_THREADS];
+
+static LoadThreadSlot *zwl_load_slot(int create)
+{
+    LONG tid = (LONG)GetCurrentThreadId();
+    if (!tid) tid = 1;
+    for (int i = 0; i < MAX_LOAD_THREADS; i++) {
+        if (s_load_slots[i].tid == tid) return &s_load_slots[i];
+    }
+    if (!create) return NULL;
+    for (int i = 0; i < MAX_LOAD_THREADS; i++) {
+        if (InterlockedCompareExchange(&s_load_slots[i].tid, tid, 0) == 0) {
+            s_load_slots[i].depth = 0;
+            return &s_load_slots[i];
+        }
+    }
+    return &s_load_slots[0];
+}
+
+static void zwl_load_slot_maybe_release(LoadThreadSlot *slot)
+{
+    if (slot && slot != &s_load_slots[0] && slot->depth <= 0) {
+        slot->depth = 0;
+        InterlockedExchange(&slot->tid, 0);
+    }
+}
 
 /* ------------------------------ Exports & Hooks ------------------------------ */
 
@@ -480,8 +511,9 @@ void * ZWL_API __cdecl ZWL_LoadImage(const uint8_t *msvc_str, char allow_alpha)
     int is_webp = 0;
     int found = ZWL_ResolvePath(req, path, sizeof(path), &is_webp, canon_stem, sizeof(canon_stem));
 
-    if (t_load_depth > 0 && t_load_depth <= MAX_LOAD_DEPTH) {
-        LastLoadMeta *m = &t_load_stack[t_load_depth - 1];
+    LoadThreadSlot *ts = zwl_load_slot(0);
+    if (ts && ts->depth > 0 && ts->depth <= MAX_LOAD_DEPTH) {
+        LastLoadMeta *m = &ts->stack[ts->depth - 1];
         if (!m->attempted) {
             m->attempted = 1;
             if (found) {
@@ -528,8 +560,8 @@ void * ZWL_API __cdecl ZWL_LoadImage(const uint8_t *msvc_str, char allow_alpha)
     img[2] = (uint32_t)h;
     img[3] = (uint32_t)(uintptr_t)pix;
 
-    if (t_load_depth > 0 && t_load_depth <= MAX_LOAD_DEPTH) {
-        LastLoadMeta *m = &t_load_stack[t_load_depth - 1];
+    if (ts && ts->depth > 0 && ts->depth <= MAX_LOAD_DEPTH) {
+        LastLoadMeta *m = &ts->stack[ts->depth - 1];
         if (m->valid && _stricmp(m->req_name, req) == 0) {
             m->frame_count = frames > 0 ? frames : 1;
             m->width = w;
@@ -548,9 +580,13 @@ static ZHU_Hook s_hk_dd_dtor;
 static void *zwl_record_sexy_getimage_result(const char *req, void *dd_img, int pushed)
 {
     LastLoadMeta meta = {0};
-    if (pushed && t_load_depth > 0) {
-        t_load_depth--;
-        meta = t_load_stack[t_load_depth];
+    if (pushed) {
+        LoadThreadSlot *ts = zwl_load_slot(0);
+        if (ts && ts->depth > 0) {
+            ts->depth--;
+            meta = ts->stack[ts->depth];
+            zwl_load_slot_maybe_release(ts);
+        }
     }
 
     if (dd_img && !IsBadReadPtr(dd_img, zhu_img_min_bytes())) {
@@ -583,10 +619,13 @@ static void * __attribute__((thiscall)) hk_SexyGetImage(void *self, void *msvc_s
     zhu_read_msvc_string(msvc_str, req, sizeof(req));
 
     int pushed = 0;
-    if (t_load_depth < MAX_LOAD_DEPTH) {
-        memset(&t_load_stack[t_load_depth], 0, sizeof(LastLoadMeta));
-        t_load_depth++;
-        pushed = 1;
+    {
+        LoadThreadSlot *ts = zwl_load_slot(1);
+        if (ts && ts->depth < MAX_LOAD_DEPTH) {
+            memset(&ts->stack[ts->depth], 0, sizeof(LastLoadMeta));
+            ts->depth++;
+            pushed = 1;
+        }
     }
 
     ZWL_SexyGetImgFn orig = (ZWL_SexyGetImgFn)(uintptr_t)s_hk_sexy_getimg.trampoline;
@@ -600,10 +639,13 @@ static void * __attribute__((thiscall)) hk_SexyGetImage_VC80(void *self, void *m
     zhu_read_msvc_string(msvc_str, req, sizeof(req));
 
     int pushed = 0;
-    if (t_load_depth < MAX_LOAD_DEPTH) {
-        memset(&t_load_stack[t_load_depth], 0, sizeof(LastLoadMeta));
-        t_load_depth++;
-        pushed = 1;
+    {
+        LoadThreadSlot *ts = zwl_load_slot(1);
+        if (ts && ts->depth < MAX_LOAD_DEPTH) {
+            memset(&ts->stack[ts->depth], 0, sizeof(LastLoadMeta));
+            ts->depth++;
+            pushed = 1;
+        }
     }
 
     ZWL_SexyGetImgFn80 orig = (ZWL_SexyGetImgFn80)(uintptr_t)s_hk_sexy_getimg.trampoline;
@@ -678,10 +720,13 @@ static uint8_t __attribute__((thiscall)) hk_DoLoadImage(void *self, void *item)
     }
 
     int pushed = 0;
-    if (t_load_depth < MAX_LOAD_DEPTH) {
-        memset(&t_load_stack[t_load_depth], 0, sizeof(LastLoadMeta));
-        t_load_depth++;
-        pushed = 1;
+    {
+        LoadThreadSlot *ts = zwl_load_slot(1);
+        if (ts && ts->depth < MAX_LOAD_DEPTH) {
+            memset(&ts->stack[ts->depth], 0, sizeof(LastLoadMeta));
+            ts->depth++;
+            pushed = 1;
+        }
     }
 
     ZWL_DoLoadImgFn orig = (ZWL_DoLoadImgFn)(uintptr_t)s_hk_do_loadimg.trampoline;
@@ -694,8 +739,12 @@ static uint8_t __attribute__((thiscall)) hk_DoLoadImage(void *self, void *item)
 
     LastLoadMeta meta = {0};
     if (pushed) {
-        t_load_depth--;
-        meta = t_load_stack[t_load_depth];
+        LoadThreadSlot *ts = zwl_load_slot(0);
+        if (ts && ts->depth > 0) {
+            ts->depth--;
+            meta = ts->stack[ts->depth];
+            zwl_load_slot_maybe_release(ts);
+        }
     }
 
     void *dd_img = zhu_imgres_get_ddimage(item);

@@ -244,7 +244,8 @@ static int g_cs_init = 0;
 #define MAX_FAST_TRACK 128
 static void * volatile s_slot_imgs[MAX_FAST_TRACK];
 static volatile int    s_slot_img_count = 0;
-static __thread int    t_in_drawscreen = 0;
+static volatile LONG   s_global_enabled = 1;
+static int             t_in_drawscreen = 0;
 
 /* Negative/positive resolution caches so 100Hz ZWP_PreDraw / ZWP_AnimateSprites never storm disk GetFileAttributesA */
 #define MAX_BG_RESOLVE_CACHE 8
@@ -655,33 +656,32 @@ static ZHU_Hook s_hk_draw_fxy;
 
 static void __attribute__((thiscall)) hk_DrawImageXY(void *g, void *img, int x, int y)
 {
-    if (t_in_drawscreen > 0) touch_drawn_image(img);
+    if (s_global_enabled && t_in_drawscreen > 0 && s_slot_img_count > 0) touch_drawn_image(img);
     ZwpDrawImgXYFn orig = (ZwpDrawImgXYFn)(uintptr_t)s_hk_draw_xy.trampoline;
     if (orig) orig(g, img, x, y);
 }
 
 static void __attribute__((thiscall)) hk_DrawImageSrc(void *g, void *img, int x, int y, const void *src)
 {
-    if (t_in_drawscreen > 0) touch_drawn_image(img);
+    if (s_global_enabled && t_in_drawscreen > 0 && s_slot_img_count > 0) touch_drawn_image(img);
     ZwpDrawImgSrcFn orig = (ZwpDrawImgSrcFn)(uintptr_t)s_hk_draw_src.trampoline;
     if (orig) orig(g, img, x, y, src);
 }
 
 static void __attribute__((thiscall)) hk_DrawImageDstSrc(void *g, void *img, const void *dst, const void *src)
 {
-    if (t_in_drawscreen > 0) touch_drawn_image(img);
+    if (s_global_enabled && t_in_drawscreen > 0 && s_slot_img_count > 0) touch_drawn_image(img);
     ZwpDrawImgDstSrcFn orig = (ZwpDrawImgDstSrcFn)(uintptr_t)s_hk_draw_dst_src.trampoline;
     if (orig) orig(g, img, dst, src);
 }
 
 static void __attribute__((thiscall)) hk_DrawImageFXY(void *g, void *img, float x, float y)
 {
-    if (t_in_drawscreen > 0) touch_drawn_image(img);
+    if (s_global_enabled && t_in_drawscreen > 0 && s_slot_img_count > 0) touch_drawn_image(img);
     ZwpDrawImgFXYFn orig = (ZwpDrawImgFXYFn)(uintptr_t)s_hk_draw_fxy.trampoline;
     if (orig) orig(g, img, x, y);
 }
 
-static volatile LONG s_global_enabled = 1;
 static int s_webp_conf_loaded = 0;
 
 static void load_initial_webp_conf(void)

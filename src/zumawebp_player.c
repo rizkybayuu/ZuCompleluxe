@@ -558,6 +558,10 @@ static int decode_to_target_on_work(WebpPlayer *p, uint32_t want, int check_abor
 }
 
 #ifdef _WIN32
+__attribute__((noinline)) void __cdecl ZWP_CopyOrFlattenToDst(
+    uint32_t *dst, int dw, int dh,
+    const uint32_t *src, int sw, int sh,
+    int flatten, int src_has_alpha);
 static ZC_ALIGN_STACK DWORD WINAPI wp_worker_proc(LPVOID param)
 {
     WebpPlayer *p = (WebpPlayer *)param;
@@ -579,7 +583,7 @@ static ZC_ALIGN_STACK DWORD WINAPI wp_worker_proc(LPVOID param)
 #ifdef _WIN32
             if (ok && !p->stop_flag && p->back_pixels && (!p->direct_back || p->no_front_copy) &&
                 p->target_idx == want && !p->back_ready) {
-                memcpy(p->back_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+                ZWP_CopyOrFlattenToDst(p->back_pixels, p->w, p->h, p->work_canvas, p->w, p->h, 0, 0);
             }
 #endif
 
@@ -937,9 +941,10 @@ static __attribute__((target("sse2"))) ZC_ALIGN_STACK void wp_flatten_to_dst_sse
 }
 #endif
 
-static void wp_copy_or_flatten_to_dst(uint32_t *dst, int dw, int dh,
-                                      const uint32_t *src, int sw, int sh,
-                                      int flatten, int src_has_alpha)
+__attribute__((noinline)) void __cdecl ZWP_CopyOrFlattenToDst(
+    uint32_t *dst, int dw, int dh,
+    const uint32_t *src, int sw, int sh,
+    int flatten, int src_has_alpha)
 {
     if (!dst || !src || dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
     int copy_w = (sw < dw) ? sw : dw;
@@ -985,6 +990,13 @@ static void wp_copy_or_flatten_to_dst(uint32_t *dst, int dw, int dh,
         uint32_t *drow = dst + (size_t)y * dw;
         for (int x = 0; x < dw; x++) drow[x] = 0xFF000000u;
     }
+}
+
+static inline void wp_copy_or_flatten_to_dst(uint32_t *dst, int dw, int dh,
+                                             const uint32_t *src, int sw, int sh,
+                                             int flatten, int src_has_alpha)
+{
+    ZWP_CopyOrFlattenToDst(dst, dw, dh, src, sw, sh, flatten, src_has_alpha);
 }
 
 #ifdef _WIN32
@@ -1105,9 +1117,9 @@ int wp_set_frame(WebpPlayer *p, uint32_t target_idx, uint32_t now_ms, int prefet
 
     if (!decode_to_target_on_work(p, target_idx, 0)) return -1;
     if (p->no_front_copy) {
-        if (p->back_pixels) memcpy(p->back_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+        if (p->back_pixels) ZWP_CopyOrFlattenToDst(p->back_pixels, p->w, p->h, p->work_canvas, p->w, p->h, 0, 0);
     } else if (p->front_pixels) {
-        memcpy(p->front_pixels, p->work_canvas, (size_t)p->w * (size_t)p->h * 4u);
+        ZWP_CopyOrFlattenToDst(p->front_pixels, p->w, p->h, p->work_canvas, p->w, p->h, 0, 0);
     }
     p->cur_idx = target_idx;
     p->have = 1;
